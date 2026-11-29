@@ -668,6 +668,11 @@ impl InstanceBufferPool {
             }
         });
         let unchanged = entry.contents == byte_data;
+        // Identical bytes and camera with the same active count need no
+        // generation, camera, count, or GPU buffer updates.
+        if unchanged && camera == entry.camera && entry.count == needed as u32 {
+            return;
+        }
         let same_picture = entry.count == needed as u32
             && if camera == entry.camera {
                 unchanged
