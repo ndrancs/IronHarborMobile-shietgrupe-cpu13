@@ -48,7 +48,6 @@ jobs:
     env:
       BUILD_TYPE: "${{ inputs.build_type || (github.event_name == 'push' && startsWith(github.event.head_commit.message, 'release: B64') && 'release' || (github.event_name == 'push' && 'perf' || 'debug')) }}"
       PUBLISH_RELEASE: "${{ inputs.publish_release || (github.event_name == 'push' && startsWith(github.event.head_commit.message, 'release: B64')) }}"
-      HAS_RELEASE_API_TOKEN: ${{ secrets.ANDROID_RELEASE_GITHUB_TOKEN != '' }}
     steps:
       - name: Check out android-new
         uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
@@ -85,11 +84,6 @@ jobs:
             exit 1
           fi
           source_sha="$(git rev-parse HEAD)"
-          if [[ "$PUBLISH_RELEASE" == true && "$HAS_RELEASE_API_TOKEN" != true ]] && \
-             ! git diff --quiet origin/main "$source_sha" -- .github/workflows; then
-            echo "::error::This release target changes .github/workflows relative to main. GITHUB_TOKEN cannot create that release tag; add repository secret ANDROID_RELEASE_GITHUB_TOKEN with Contents: write and Workflows: write, or publish from main. No build was started."
-            exit 1
-          fi
           build_profile=fast
           if [[ "$BUILD_TYPE" == release || "$BUILD_TYPE" == perf ]]; then build_profile=shipping; fi
           validate=false
