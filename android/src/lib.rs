@@ -34,10 +34,16 @@ fn with_activity<R>(f: impl FnOnce(&mut jni::JNIEnv, &JObject) -> R) -> Option<R
     let vm = unsafe { JavaVM::from_raw(context.vm().cast()) }.ok()?;
     let mut env = vm.attach_current_thread().ok()?;
     // ndk-context borrows the loader-owned global reference. Wrap it without
-    // claiming ownership, then make a thread-local reference for this call.
+    // claiming ownership, then make a thread-local reference inside the frame
+    // so callback-returned strings and the activity reference are released.
     let global_activity = ManuallyDrop::new(unsafe { JObject::from_raw(context.context().cast()) });
-    let activity = env.new_local_ref(&*global_activity).ok()?;
-    Some(f(&mut env, &activity))
+    // android_main stays attached to the VM for the whole event loop. In
+    // particular, each Mod picker poll returns a local String, even when empty.
+    env.with_local_frame(16, |env| {
+        let activity = env.new_local_ref(&*global_activity)?;
+        Ok::<_, jni::errors::Error>(f(env, &activity))
+    })
+    .ok()
 }
 
 /// Display-inset hook for `vera20k::util::display_insets`.
@@ -1366,14 +1372,11 @@ fn android_main(app: AndroidApp) {
         register_folder_picker_native()
     );
 
-    // winit owns one event loop per :game process. Return normally so the
-    // android-activity loader can finish the Activity, detach JNI and release
-    // ndk-context in order. The Activity schedules process retirement after
-    // this cleanup window.
+    // winit owns one event loop per :game process. A second activity cannot
+    // rebuild it, so retire the process for a clean launcher relaunch.
     if !claim_event_loop() {
-        log::error!("android_main called again in a process whose event loop was already consumed");
-        log::logger().flush();
-        return;
+        log::error!("android_main called again; ending this process for a cold relaunch");
+        exit_android_process();
     }
 
     let event_loop: winit::event_loop::EventLoop<()> = match winit::event_loop::EventLoop::builder()
@@ -1422,9 +1425,20 @@ fn android_main(app: AndroidApp) {
         Ok(status) => log::warn!("VERA20k exited with status {status}"),
         Err(error) => log::error!("VERA20k stopped: {error:#}"),
     }
-    log::logger().flush();
+    // One process runs one game. Exiting here (rather than returning and letting
+    // Android cache the process) is what makes the launcher's next tap start
+    // from a clean slate: the event loop above cannot be rebuilt, so a cached
+    // process would serve the new activity nothing but its splash.
+    exit_android_process();
+}
 
-    // Returning is required for android-activity's JNI detach and context cleanup.
+fn exit_android_process() -> ! {
+    log::logger().flush();
+    // GameTextInput's process-wide destructor uses the activity thread's
+    // JNIEnv. Running it via exit(3) on android_main aborts in CheckJNI.
+    // SAFETY: the engine has finished or declined a second event loop. End
+    // this process directly so the next launch still gets a fresh loop.
+    unsafe { libc::_exit(0) }
 }
 
 /// Claims this process's single event loop.

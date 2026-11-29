@@ -231,6 +231,23 @@ pub(crate) fn visual_character(
     if state == 2 {
         return hidden_unless_sensed(owned_by_current_house, owner_present, query);
     }
+    // VERA: MO uses CloakingStages=1, so its active state-1/3 transition
+    // jumps directly from opaque to hidden as soon as progress advances.
+    // A sensed cloak-capable unit stays at the native 50% ghost for that
+    // transition; unsensed units and explicit sensor queries retain the
+    // ordinary answer. This is presentation-only and does not change the
+    // GetFireError/CloakingTick gates. TechnoClass::GetVisualState
+    // (0x00703860), with MO follow-up b9c5cd21b.
+    if cloaking_stages == 1
+        && matches!(state, 1 | 3)
+        && progress > 0
+        && !query.force_sensor
+        && query.graphical_client
+        && query.observer_present
+        && query.observer_senses_cell
+    {
+        return 3;
+    }
     if progress <= 0 {
         return 0;
     }
@@ -1558,5 +1575,41 @@ mod tests {
         cloak.tick(facts(152, true), &mut rng);
         assert_eq!(cloak.state(), 2, "cloak completed after 150 frames");
         assert_eq!(body(&cloak), 3, "completed cloak is a sensed ghost again");
+    }
+
+    /// MO's single-stage cloak otherwise hides a sensed unit during active
+    /// transitions as soon as progress becomes positive. Only the screen
+    /// query for an actual cloak runtime gets the steady ghost; sensor-query
+    /// callers and unsensed players keep the native result.
+    #[test]
+    fn mo_single_stage_cloak_transition_is_a_sensed_screen_ghost_only() {
+        let sensed_screen =
+            VisualCharacterQuery::screen(true, true, true, false, false, false);
+        let unsensed_screen =
+            VisualCharacterQuery::screen(true, true, false, false, false, false);
+        let sensor_query = VisualCharacterQuery::sensor(true, true, false);
+
+        for state in [1, 3] {
+            assert_eq!(
+                visual_character(state, 1, 1, false, false, false, true, sensed_screen),
+                3,
+                "state {state}: the sensed transition uses the 50% ghost"
+            );
+            assert_eq!(
+                visual_character(state, 1, 1, false, false, false, true, unsensed_screen),
+                5,
+                "state {state}: an unsensed transition stays hidden"
+            );
+            assert_eq!(
+                visual_character(state, 1, 1, false, false, false, true, sensor_query),
+                5,
+                "state {state}: explicit sensor callers keep their native answer"
+            );
+            assert_eq!(
+                visual_character(state, 1, 5, false, false, false, true, sensed_screen),
+                1,
+                "multi-stage units keep the ordinary cloak fade"
+            );
+        }
     }
 }

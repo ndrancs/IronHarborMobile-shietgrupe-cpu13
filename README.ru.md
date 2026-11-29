@@ -30,6 +30,8 @@ VERA20K делают игроки для игроков, и последнее �
 
 Что-то не получается? Загляни на [страницу помощи](https://vera20k.org/ru/help).
 
+Играешь на Nintendo Switch? Попробуй неофициальный [homebrew-порт](https://gitee.com/chumenzuoguai/vera20k-switch/releases) от chumenzuoguai.
+
 ## Цели проекта
 
 1. Сохранить игровой процесс, графику и атмосферу оригинальной Red Alert 2: Yuri's Revenge.
@@ -82,6 +84,8 @@ cp config.toml.example config.toml
 # Перед запуском отредактируй config.toml и укажи папку с игрой в ra2_dir:
 cargo run --release --bin vera20k
 ```
+
+Теперь игра должна запуститься. Удачи в разработке и тестировании!
 
 ## Как мы работаем
 
@@ -137,6 +141,14 @@ Phobos по-прежнему нужна версия игры, собранна�
   <a href="https://www.youtube.com/@haojunyang2337"><img src="docs/images/haojun0823.webp" width="64" height="64" align="left" alt="HaoJun Yang"></a>
   Канал <a href="https://www.youtube.com/@haojunyang2337">HaoJun Yang</a> показал VERA20K.<br>
   <a href="https://www.youtube.com/watch?v=ucz-EiMeW88">Red Alert 2 в VERA20K 0.41</a><br clear="all">
+</p>
+
+## Редакторы карт
+
+<p>
+  <a href="https://github.com/996666925/ra2-map-editor"><img src="https://avatars.githubusercontent.com/u/52450772?s=128" width="64" height="64" align="left" alt="996666925"></a>
+  <a href="https://github.com/996666925/ra2-map-editor">YR Map Editor</a><br>
+  Создавайте карты для Yuri’s Revenge и тестируйте их в VERA20K.<br clear="all">
 </p>
 
 ## Благодарности и правовая информация

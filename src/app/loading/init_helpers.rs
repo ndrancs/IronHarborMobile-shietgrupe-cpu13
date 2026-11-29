@@ -529,13 +529,19 @@ pub(crate) fn prepare_presentation_manifest(
     }
     // Mid-match growth collects the same coverage; only the scenario-start
     // crate remaps are load-only.
-    let mut coverage = sprite_atlas::EntityAtlasCoverage::collect(sim, rules, house_colors);
+    let static_coverage = sprite_atlas::EntityAtlasStaticCoverage::collect(sim, rules);
+    let mut coverage = sprite_atlas::EntityAtlasCoverage::collect_with_static(
+        sim,
+        rules,
+        house_colors,
+        &static_coverage,
+    );
     if let Some(rules) = rules {
         coverage
             .anim_remap_keys
             .extend(startup_crate_anim_remap_keys(rules));
     }
-    let extra_type_refs: Vec<&str> = coverage.extra_types.iter().map(String::as_str).collect();
+    let extra_type_refs = &coverage.extra_types;
     let sprite_work = palette.map(|pal| {
         sprite_atlas::prepare_sprite_atlas(
             gpu.device.limits().max_texture_dimension_2d,
@@ -547,7 +553,7 @@ pub(crate) fn prepare_presentation_manifest(
             rules,
             art,
             house_colors,
-            &extra_type_refs,
+            extra_type_refs,
             &coverage.anim_remap_keys,
             &coverage.cell_drawer_type_ids,
             &coverage.frozen_keys,

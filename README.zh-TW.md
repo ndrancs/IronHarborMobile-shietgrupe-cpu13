@@ -27,6 +27,8 @@ VERA20K 由玩家打造、為玩家而做，專案的方向由玩家說了算。
 
 遇到問題？請看[幫助頁面](https://vera20k.org/zh/help)。
 
+想在 Nintendo Switch 上玩？可以試試 chumenzuoguai 製作的非官方[自製軟體移植版](https://gitee.com/chumenzuoguai/vera20k-switch/releases)。
+
 ## 專案目標
 
 1. 保留原版《紅色警戒2：尤里的復仇》的玩法、畫面和氛圍。
@@ -76,6 +78,8 @@ cp config.toml.example config.toml
 # 執行前，編輯 config.toml，將 ra2_dir 設為你的遊戲資料夾：
 cargo run --release --bin vera20k
 ```
+
+現在遊戲應該會啟動。祝你開發和測試愉快！
 
 ## 我們如何開發
 
@@ -131,6 +135,14 @@ VERA20K 預設使用《尤里的復仇》原版規則。你可以在 **Options**
   <a href="https://www.youtube.com/@haojunyang2337"><img src="docs/images/haojun0823.webp" width="64" height="64" align="left" alt="HaoJun Yang"></a>
   <a href="https://www.youtube.com/@haojunyang2337">HaoJun Yang</a> 頻道介紹了 VERA20K。<br>
   <a href="https://www.youtube.com/watch?v=ucz-EiMeW88">在 VERA20K 0.41 中玩《紅色警戒 2》</a><br clear="all">
+</p>
+
+## 地圖編輯器
+
+<p>
+  <a href="https://github.com/996666925/ra2-map-editor"><img src="https://avatars.githubusercontent.com/u/52450772?s=128" width="64" height="64" align="left" alt="996666925"></a>
+  <a href="https://github.com/996666925/ra2-map-editor">YR Map Editor</a><br>
+  製作《尤里的復仇》地圖，並在 VERA20K 中試玩。<br clear="all">
 </p>
 
 ## 致謝與法律宣告

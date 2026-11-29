@@ -204,7 +204,7 @@ impl EntityAtlasGrowth {
             source.house_colors,
             static_coverage,
         );
-        let extra_type_refs: Vec<&str> = coverage.extra_types.iter().map(String::as_str).collect();
+        let extra_type_refs = &coverage.extra_types;
         if sprite_atlas::atlas_covers_world(
             sprite_atlas,
             sim.entities(),

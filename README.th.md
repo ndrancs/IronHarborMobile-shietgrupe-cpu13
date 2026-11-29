@@ -29,6 +29,8 @@ VERA20K สร้างโดยเกมเมอร์ เพื่อเก�
 
 ติดปัญหาอยู่ใช่ไหม ดูที่[หน้าช่วยเหลือ](https://vera20k.org/th/help)
 
+เล่นบน Nintendo Switch ใช่ไหม ลองเล่น[เวอร์ชัน homebrew ที่ไม่เป็นทางการ](https://gitee.com/chumenzuoguai/vera20k-switch/releases)ของ chumenzuoguai
+
 ## เป้าหมายของโครงการ
 
 1. คงรูปแบบการเล่น ภาพ และบรรยากาศของ Red Alert 2: Yuri's Revenge ต้นฉบับไว้
@@ -78,6 +80,8 @@ cp config.toml.example config.toml
 cargo run --release --bin vera20k
 ```
 
+ตอนนี้เกมน่าจะเปิดขึ้นมาแล้ว ขอให้สนุกกับการพัฒนาและทดสอบเกม!
+
 ## วิธีทำงานของเรา
 
 โค้ดส่วนใหญ่เขียนโดยเอเจนต์ AI ซึ่งใช้ Ghidra ศึกษาเอนจินต้นฉบับ
@@ -124,6 +128,14 @@ VERA20K ใช้กติกาของ Yuri's Revenge ภาคต้นฉ�
   <a href="https://www.youtube.com/@haojunyang2337"><img src="docs/images/haojun0823.webp" width="64" height="64" align="left" alt="HaoJun Yang"></a>
   ช่อง <a href="https://www.youtube.com/@haojunyang2337">HaoJun Yang</a> นำเสนอ VERA20K<br>
   <a href="https://www.youtube.com/watch?v=ucz-EiMeW88">Red Alert 2 ใน VERA20K 0.41</a><br clear="all">
+</p>
+
+## เครื่องมือแก้ไขแผนที่
+
+<p>
+  <a href="https://github.com/996666925/ra2-map-editor"><img src="https://avatars.githubusercontent.com/u/52450772?s=128" width="64" height="64" align="left" alt="996666925"></a>
+  <a href="https://github.com/996666925/ra2-map-editor">YR Map Editor</a><br>
+  สร้างแผนที่สำหรับ Yuri’s Revenge แล้วทดลองเล่นใน VERA20K<br clear="all">
 </p>
 
 ## เครดิตและข้อกฎหมาย

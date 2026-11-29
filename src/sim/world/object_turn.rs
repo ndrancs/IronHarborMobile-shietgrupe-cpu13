@@ -594,6 +594,14 @@ impl Simulation {
     }
 }
 
+/// One post-order read of the ground mover: the active kind and whether it
+/// is a Walk piggyback.
+#[derive(Clone, Copy)]
+struct GroundMoverFacts {
+    kind: Option<crate::rules::locomotor_type::LocomotorKind>,
+    walk_piggyback: bool,
+}
+
 impl Simulation {
     /// Component-based movement fixtures enter the same Process corridor as
     /// live object turns, or the tube turn that replaces it. This exposes no
@@ -671,21 +679,37 @@ impl Simulation {
         self.complete_pending_order(stable_id, rules, effects);
         // Walk75AC80..75AC93 keeps the walking controller installed for its
         // whole Process, including arrival and new-destination callbacks.
-        let guard_walk = self
+        // One post-order read answers the two guards the corridor would
+        // otherwise look up separately: the Walk piggyback latch and Mech's
+        // head.
+        let facts = self
             .substrate
             .entities
-            .get_mut_if(stable_id, |entity| {
-                entity.locomotor.as_ref().is_some_and(|loco| {
+            .get(stable_id)
+            .map(|entity| GroundMoverFacts {
+                kind: entity.locomotor.as_ref().map(|loco| loco.active_kind()),
+                walk_piggyback: entity.locomotor.as_ref().is_some_and(|loco| {
                     loco.active_kind() == crate::rules::locomotor_type::LocomotorKind::Walk
                         && loco.piggyback().is_some()
-                })
-            })
-            .and_then(|entity| entity.locomotor.as_mut())
-            .is_some_and(|loco| {
-                loco.set_walk_processing(true);
-                true
+                }),
             });
-        let result = self.process_ground_movement(stable_id, rules, overlay_registry, effects);
+        let guard_walk = facts.is_some_and(|facts| facts.walk_piggyback)
+            && self
+                .substrate
+                .entities
+                .get_mut_if(stable_id, |entity| {
+                    entity.locomotor.as_ref().is_some_and(|loco| {
+                        loco.active_kind() == crate::rules::locomotor_type::LocomotorKind::Walk
+                            && loco.piggyback().is_some()
+                    })
+                })
+                .and_then(|entity| entity.locomotor.as_mut())
+                .is_some_and(|loco| {
+                    loco.set_walk_processing(true);
+                    true
+                });
+        let result =
+            self.process_ground_movement(stable_id, facts, rules, overlay_registry, effects);
         if guard_walk
             && let Some(loco) = self
                 .substrate
@@ -701,17 +725,23 @@ impl Simulation {
     /// Drive4B050B..0557 / Ship69FC1B..FC67 samples the containing cell
     /// slope before any active-track, destination or turn return.
     fn sample_ground_locomotor_slope(&mut self, stable_id: u64) {
-        let slope = self.substrate.entities.get(stable_id).and_then(|entity| {
-            self.resolved_terrain
-                .as_ref()?
-                .cell(entity.position.rx(), entity.position.ry())
-                .map(|cell| cell.slope_type)
-        });
-        if let Some(slope) = slope
-            && let Some(entity) = self.substrate.entities.get_mut_if(stable_id, |entity| {
-                movement::slope_transition::process_entry_changes(entity, slope)
-            })
-        {
+        let Some(entity) = self.substrate.entities.get(stable_id) else {
+            return;
+        };
+        if movement::slope_transition::state_for_entity(entity).is_none() {
+            return;
+        }
+        let Some(slope) = self
+            .resolved_terrain
+            .as_ref()
+            .and_then(|terrain| terrain.cell(entity.position.rx(), entity.position.ry()))
+            .map(|cell| cell.slope_type)
+        else {
+            return;
+        };
+        if let Some(entity) = self.substrate.entities.get_mut_if(stable_id, |entity| {
+            movement::slope_transition::process_entry_changes(entity, slope)
+        }) {
             movement::slope_transition::sample_process_entry(
                 entity,
                 slope,
@@ -723,13 +753,18 @@ impl Simulation {
     fn process_ground_movement(
         &mut self,
         stable_id: u64,
+        facts: Option<GroundMoverFacts>,
         rules: &RuleSet,
         overlay_registry: Option<&crate::rules::overlay_types::OverlayTypeRegistry>,
         effects: &mut super::FrameEffects<'_>,
     ) -> Result<GroundLocomotorOutcome, super::FrameAdvanceError> {
         let sim = self;
         let mut outcome = GroundLocomotorOutcome::default();
-        if let Some(changed) = sim.process_mech_head(stable_id, rules, overlay_registry, effects)? {
+        if facts.is_some_and(|facts| {
+            facts.kind == Some(crate::rules::locomotor_type::LocomotorKind::Mech)
+        }) && let Some(changed) =
+            sim.process_mech_head(stable_id, rules, overlay_registry, effects)?
+        {
             outcome.bridge_state_changed |= changed;
             outcome.movement.movers_total += 1;
             return Ok(outcome);
@@ -1080,9 +1115,11 @@ impl Simulation {
             if let Some(check) = check {
                 sim.finish_sleep_check(stable_id, *check);
             }
+            // Sleep is asked here, at the end of the object's own turn: its
+            // owner note must be the power this turn ran under. The quiet
+            // and steady marks are asked after the pass
+            // (`mark_resting_after_pass`).
             sim.sleep_after_turn(stable_id, rules);
-            sim.quiet_after_turn(stable_id, rules);
-            sim.steady_after_turn(stable_id, rules);
             #[cfg(feature = "debug-tools")]
             if let Some(before) = debug_before
                 && let Some(entity) = sim.substrate.entities.get_mut(stable_id)
@@ -1112,6 +1149,7 @@ impl Simulation {
         self.finish_batched_scans();
         self.end_turn_streams();
         walked?;
+        self.mark_resting_after_pass(rules);
         Ok(outcome)
     }
 
@@ -1480,9 +1518,14 @@ impl Simulation {
         // Aircraft414DA8..414DB0 rereads Object+90 after the complete Foot
         // tail. A dead aircraft returns before descent, wake draws and the
         // remaining class suffix, regardless of which callback cleared Alive.
-        if sim.substrate.entities.get(stable_id).is_some_and(|entity| {
-            entity.category() == EntityCategory::Aircraft && !entity.lifecycle.object_alive()
-        }) {
+        let category = sim.substrate.entities.category_of(stable_id);
+        if category == Some(EntityCategory::Aircraft)
+            && sim
+                .substrate
+                .entities
+                .get(stable_id)
+                .is_some_and(|entity| !entity.lifecycle.object_alive())
+        {
             return Ok(outcome);
         }
         if sim.tick_ship_sinking(stable_id, rules, overlay_registry, &mut object_ctx.effects) {
@@ -1490,22 +1533,20 @@ impl Simulation {
         }
         // Aircraft414ED0..414F42 emits after sinking, before the off-map
         // removal below. Its independent child survives that removal.
-        sim.emit_aircraft_trailer(stable_id, rules, &mut object_ctx.effects)
-            .map_err(|cause| super::FrameAdvanceError {
-                tick: sim.session.tick(),
-                binary_frame: sim.session.binary_frame(),
-                entity_id: stable_id,
-                cause,
-            })?;
+        if category == Some(EntityCategory::Aircraft) {
+            sim.emit_aircraft_trailer(stable_id, rules, &mut object_ctx.effects)
+                .map_err(|cause| super::FrameAdvanceError {
+                    tick: sim.session.tick(),
+                    binary_frame: sim.session.binary_frame(),
+                    entity_id: stable_id,
+                    cause,
+                })?;
+        }
         // Infantry51BDE7..51BF80 follows the Foot tail: rate-zero fire
         // cancellation, its second Ready/Commence, Fear, firing51BF59,
         // sequencer51BF6A and locomotion actions51BF7B. Inline FireAt
         // consequences join the dynamic Logic suffix before its next slot.
-        let infantry = sim
-            .substrate
-            .entities
-            .get(stable_id)
-            .is_some_and(|entity| entity.category() == EntityCategory::Infantry);
+        let infantry = category == Some(EntityCategory::Infantry);
         if infantry {
             // Installed Ares InfantryClass_Update_Reload10047980 replaces
             // gamemd51BCB2: out of limbo, Reload(+424) before idle Scatter.
@@ -1556,11 +1597,13 @@ impl Simulation {
         }
         // AircraftClass::AI after FootClass::AI: past the map's edge the
         // aircraft may be removed (`0x00414F47..0x00414FDE`), ending its AI.
-        if sim.remove_aircraft_off_map(stable_id, rules, &mut object_ctx.effects) {
-            return Ok(outcome);
+        if category == Some(EntityCategory::Aircraft) {
+            if sim.remove_aircraft_off_map(stable_id, rules, &mut object_ctx.effects) {
+                return Ok(outcome);
+            }
+            // Aircraft414FDF..415046 follows removal, before its Ready/Commence.
+            sim.cleanup_aircraft_dummy_cells(stable_id, rules, &mut object_ctx.effects);
         }
-        // Aircraft414FDF..415046 follows removal, before its Ready/Commence.
-        sim.cleanup_aircraft_dummy_cells(stable_id, rules, &mut object_ctx.effects);
         // UnitClass::AI after FootClass::AI, before its second Ready/Commence.
         crate::sim::miner::miner_system::unit_ai_clear_harvesting(&mut sim.substrate, stable_id);
         // Unit7365E1 Fire_At_Target then7365E8 Facing_Update precede
@@ -1618,9 +1661,11 @@ impl Simulation {
                 &mut object_ctx.effects,
             );
         }
-        sim.aircraft_crash_smoke(stable_id, rules);
-        // Aircraft415136..415184, the last block of AircraftClass::AI.
-        sim.carryall_carry_cargo(stable_id, rules, overlay_registry, &mut object_ctx.effects);
+        if category == Some(EntityCategory::Aircraft) {
+            sim.aircraft_crash_smoke(stable_id, rules);
+            // Aircraft415136..415184, the last block of AircraftClass::AI.
+            sim.carryall_carry_cargo(stable_id, rules, overlay_registry, &mut object_ctx.effects);
+        }
         Ok(outcome)
     }
 }
