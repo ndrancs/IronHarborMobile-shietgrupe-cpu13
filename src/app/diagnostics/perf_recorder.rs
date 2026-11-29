@@ -72,7 +72,7 @@ impl Default for PerfRecorder {
 
 impl PerfRecorder {
     pub(crate) fn new() -> Self {
-        let writer = Self::open().map(BufWriter::new);
+        let writer = Self::open().map(|file| BufWriter::with_capacity(128 * 1024, file));
         Self {
             writer,
             frames: 0,
@@ -211,6 +211,9 @@ impl PerfRecorder {
     }
 
     pub(crate) fn record(&mut self, sample: PerfRow) {
+        if self.writer.is_none() {
+            return;
+        }
         // Build the row first: it mutably borrows self (process sampler). Only
         // then take the writer, so the two mutable borrows do not overlap.
         let row = self.row(sample);
