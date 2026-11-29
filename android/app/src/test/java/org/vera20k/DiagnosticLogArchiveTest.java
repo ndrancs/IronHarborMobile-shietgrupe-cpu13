@@ -59,9 +59,10 @@ public class DiagnosticLogArchiveTest {
         File files = temporary.newFolder("perf-files");
         File perf = new File(files, "perf");
         assertTrue(perf.mkdir());
-        Files.writeString(new File(perf, "perf-100-1.csv").toPath(), "old");
-        Files.writeString(new File(perf, "perf-200-1.csv").toPath(), "tick,working_set_mb\n1,2345.9\n");
-        Files.writeString(new File(perf, "private.csv").toPath(), "secret");
+        Files.write(new File(perf, "perf-100-1.csv").toPath(), "old".getBytes());
+        Files.write(new File(perf, "perf-200-1.csv").toPath(),
+                "tick,working_set_mb\n1,2345.9\n".getBytes());
+        Files.write(new File(perf, "private.csv").toPath(), "secret".getBytes());
         DiagnosticLogArchive.ExportBundle bundle = DiagnosticLogArchive.create(
                 files, temporary.newFolder("perf-cache"), "summary");
         try (ZipFile zip = new ZipFile(bundle.file)) {
