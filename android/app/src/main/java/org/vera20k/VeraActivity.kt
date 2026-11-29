@@ -140,9 +140,23 @@ class VeraActivity : GameActivity() {
         super.onPause()
     }
 
+    override fun onResume() {
+        super.onResume()
+        applyGameplayImmersiveMode()
+    }
+
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         if (!hasFocus) touchHudOverlay?.releaseHeldInputs()
         super.onWindowFocusChanged(hasFocus)
+        if (hasFocus) applyGameplayImmersiveMode()
+    }
+
+    private fun applyGameplayImmersiveMode() {
+        val extra = ImmersiveFullscreenSettings.INTENT_EXTRA
+        val enabled = ImmersiveFullscreenSettings.resolveLaunchValue(
+            if (intent.hasExtra(extra)) intent.getBooleanExtra(extra, true) else null,
+        )
+        GameImmersiveMode.apply(window, enabled)
     }
 
     /** Forward a HUD edge through GameActivity's regular native input callback. */
