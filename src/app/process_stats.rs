@@ -307,10 +307,11 @@ mod platform {
             return None;
         }
         let after_comm = stat.rsplit_once(") ")?.1;
-        let fields: Vec<&str> = after_comm.split_whitespace().collect();
-        // `fields[0]` is `state`, which is field 3, so field 14 is index 11.
-        let utime: f64 = fields.get(11)?.parse().ok()?;
-        let stime: f64 = fields.get(12)?.parse().ok()?;
+        // `fields[0]` is `state`, which is field 3. Read only the two
+        // counters instead of allocating a Vec for every perf sample.
+        let mut fields = after_comm.split_whitespace().skip(11);
+        let utime: f64 = fields.next()?.parse().ok()?;
+        let stime: f64 = fields.next()?.parse().ok()?;
         Some((utime + stime) / ticks_per_second as f64)
     }
 

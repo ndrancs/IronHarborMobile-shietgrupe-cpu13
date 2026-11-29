@@ -1586,6 +1586,8 @@ class LauncherActivity : Activity() {
         val report = buildString {
             appendLine("Iron Harbor Mobile diagnostics (based on YuriPlanet VERA20K)")
             appendLine("Version: ${appVersion()}")
+            appendLine("Android version code: ${packageManager.getPackageInfo(packageName, 0).longVersionCode}")
+            appendLine("Git source commit: ${getString(R.string.app_source_sha)}")
             appendLine("Device: ${Build.MANUFACTURER} ${Build.MODEL}")
             appendLine("Android: ${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT})")
             appendLine("ABI: ${Build.SUPPORTED_ABIS.joinToString()}")
@@ -1593,6 +1595,7 @@ class LauncherActivity : Activity() {
             appendLine("Actual renderer: inspect the engine startup log for adapter and fallback")
             appendLine("Available memory: ${memory.availMem / (1024 * 1024)} MB")
             appendLine("Native heap: ${Debug.getNativeHeapAllocatedSize() / (1024 * 1024)} MB")
+            appendLine("Performance CSV process working_set_mb is RSS on Android (resident pages), not PSS or GPU allocation; peak_working_set_mb is peak RSS.")
             appendLine("Installation configured: ${installation.configuredDirectory?.absolutePath ?: "no"}")
             appendLine("Engine logs: ${File(engineDataDirectory(), "Logs").absolutePath}")
             val preflight = File(engineDataDirectory(), "Logs/launcher-preflight-latest.txt")
@@ -1602,7 +1605,7 @@ class LauncherActivity : Activity() {
             } else {
                 appendLine("No launcher preflight timing has been recorded yet.")
             }
-            appendLine("The attached ZIP includes recognized engine logs, retained crash/ANR details when available, a bounded startup diagnostic report, and recent app-UID logcat.")
+            appendLine("The attached ZIP includes recognized engine logs, the newest performance CSV when recorded, retained crash/ANR details when available, a bounded startup diagnostic report, and recent app-UID logcat.")
             appendLine("The logcat capture cannot include system-wide logs or guarantee that entries remain available.")
             appendLine("No game assets are included in this report.")
         }

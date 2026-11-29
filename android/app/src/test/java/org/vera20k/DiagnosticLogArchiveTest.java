@@ -55,6 +55,24 @@ public class DiagnosticLogArchiveTest {
         }
     }
 
+    @Test public void exportsNewestRecognizedPerfCsvWithoutPrivateFiles() throws Exception {
+        File files = temporary.newFolder("perf-files");
+        File perf = new File(files, "perf");
+        assertTrue(perf.mkdir());
+        Files.writeString(new File(perf, "perf-100-1.csv").toPath(), "old");
+        Files.writeString(new File(perf, "perf-200-1.csv").toPath(), "tick,working_set_mb\n1,2345.9\n");
+        Files.writeString(new File(perf, "private.csv").toPath(), "secret");
+        DiagnosticLogArchive.ExportBundle bundle = DiagnosticLogArchive.create(
+                files, temporary.newFolder("perf-cache"), "summary");
+        try (ZipFile zip = new ZipFile(bundle.file)) {
+            assertEquals("tick,working_set_mb\n1,2345.9\n",
+                    new String(readEntry(zip, "perf/perf-200-1.csv")));
+            assertNull(zip.getEntry("perf/perf-100-1.csv"));
+            assertNull(zip.getEntry("perf/private.csv"));
+            assertTrue(new String(readEntry(zip, "contents.txt")).contains("process RSS"));
+        }
+    }
+
     @Test public void shareResolverAllowsOnlyAnExistingGeneratedZipInTheCacheExportFolder() throws Exception {
         File cache = temporary.newFolder("cache");
         File exports = new File(cache, "diagnostic-exports");
