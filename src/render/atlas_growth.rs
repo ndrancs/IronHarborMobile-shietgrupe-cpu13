@@ -294,15 +294,15 @@ pub(crate) fn gather_band<T: AsRef<[u8]>>(
     bytes_per_texel: u32,
     mut texels: impl FnMut(usize) -> T,
 ) -> Option<([u32; 2], [u32; 2], Vec<u8>)> {
-    let top = rects.iter().map(|(origin, _)| origin[1]).min()?;
-    let bottom = rects
-        .iter()
-        .map(|(origin, size)| origin[1] + size[1])
-        .max()?;
-    let right = rects
-        .iter()
-        .map(|(origin, size)| origin[0] + size[0])
-        .max()?;
+    let &(first_origin, first_size) = rects.first()?;
+    let mut top = first_origin[1];
+    let mut bottom = first_origin[1] + first_size[1];
+    let mut right = first_origin[0] + first_size[0];
+    for &(origin, size) in &rects[1..] {
+        top = top.min(origin[1]);
+        bottom = bottom.max(origin[1] + size[1]);
+        right = right.max(origin[0] + size[0]);
+    }
     let texel = bytes_per_texel as usize;
     let stride = right as usize * texel;
     let mut band = vec![0u8; stride * (bottom - top) as usize];
