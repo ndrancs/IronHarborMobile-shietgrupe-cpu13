@@ -818,21 +818,21 @@ jobs:
           cat > "$notes" <<EOF
           ## What's new since B64
 
-          - Updates the engine to upstream VERA20K `$UPSTREAM_SHA`, preserving Iron Harbor's Android launcher, controls, storage and renderer integrations.
-          - Keeps Mental Omega profile selection on MO INI roots and expansion archives, and confirms Ares INI behavior does not require an optional `ares.mix`.
+          - Updates the engine to upstream VERA20K $UPSTREAM_SHA, preserving Iron Harbor's Android launcher, controls, storage and renderer integrations.
+          - Keeps Mental Omega profile selection on MO INI roots and expansion archives, and confirms Ares INI behavior does not require an optional ares.mix.
           - Fixes the sensed single-stage Mental Omega cloak transition so it stays visible as the 50% ghost after cloak progress starts; unsensed visibility and targeting checks are unchanged.
 
           ## Compatibility
 
-          - Package: `org.ironharbor.mobile`; version code: `$version_code` (B64 was 271).
+          - Package: org.ironharbor.mobile; version code: $version_code (B64 was 271).
           - ARM64 APK signed with the existing Iron Harbor release certificate for in-place updates.
           - You provide your own legally obtained game files; none are included.
 
-          Fork source: `$SOURCE_SHA`
+          Fork source: $SOURCE_SHA
 
-          Upstream source: `$UPSTREAM_SHA`
+          Upstream source: $UPSTREAM_SHA
 
-          SHA-256: `$sha`
+          SHA-256: $sha
           EOF
           printf 'SHA-256: %s\nAPK: %s\nFork source: %s\nUpstream source: %s\n' \
             "$sha" "$(basename "$apk")" "$SOURCE_SHA" "$UPSTREAM_SHA" > dist/changelog.txt
