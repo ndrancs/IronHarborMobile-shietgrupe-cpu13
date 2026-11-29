@@ -1313,12 +1313,12 @@ pub(super) fn load_native_tmp_draw_heights(
             log::debug!("TMP draw dimensions unavailable: tile {id} has no registered filename");
             continue;
         };
-        let Some(bytes) = assets.get(name) else {
+        let Some(bytes) = assets.get_ref(name) else {
             missing += 1;
             log::debug!("TMP draw dimensions unavailable: tile {id} asset {name} is missing");
             continue;
         };
-        match TmpFile::pristine_header_fields_from_bytes(&bytes) {
+        match TmpFile::pristine_header_fields_from_bytes(bytes) {
             Ok(rows) => {
                 heights.insert(
                     id,
@@ -1448,11 +1448,11 @@ pub(super) fn load_tile_metadata(
         mark_invalid_subtile_metadata(&mut metadata, terrain_rules);
         return metadata;
     };
-    let Some(bytes) = asset_manager.get(filename) else {
+    let Some(bytes) = asset_manager.get_ref(filename) else {
         mark_invalid_subtile_metadata(&mut metadata, terrain_rules);
         return metadata;
     };
-    let Ok(tmp) = TmpFile::from_bytes(&bytes) else {
+    let Ok(tmp) = TmpFile::from_bytes(bytes) else {
         mark_invalid_subtile_metadata(&mut metadata, terrain_rules);
         return metadata;
     };
