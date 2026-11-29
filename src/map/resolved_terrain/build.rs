@@ -1347,12 +1347,10 @@ pub(super) fn cached_tile_metadata(
     terrain_rules: Option<&TerrainRules>,
     key: TileKey,
 ) -> TileMetadata {
-    if let Some(metadata) = cache.get(&key) {
-        return metadata.clone();
-    }
-    let metadata = load_tile_metadata(theater_data, asset_manager, terrain_rules, key);
-    cache.insert(key, metadata.clone());
-    metadata
+    cache
+        .entry(key)
+        .or_insert_with(|| load_tile_metadata(theater_data, asset_manager, terrain_rules, key))
+        .clone()
 }
 
 /// Apply only fields owned by the selected independent tactical TMP. Pixel
