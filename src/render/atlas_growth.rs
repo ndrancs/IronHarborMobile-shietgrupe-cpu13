@@ -238,14 +238,19 @@ pub(crate) fn place_on_growth_pages<T>(
         return (placed, unplaced);
     }
     sprites.sort_by_key(|sprite| std::cmp::Reverse(size(sprite)[1]));
-    if let Some(growth) = growth.as_mut() {
-        growth.shelf.start_new_shelf();
-    }
+    let mut started_shelf = false;
     for sprite in sprites {
         let [width, height] = size(&sprite);
         if width > max_dim || height > max_dim {
             unplaced.push(sprite);
             continue;
+        }
+        // Do not consume shelf space for refreshes containing only rejected sprites.
+        if !started_shelf {
+            if let Some(growth) = growth.as_mut() {
+                growth.shelf.start_new_shelf();
+            }
+            started_shelf = true;
         }
         let spot = growth
             .as_mut()
@@ -412,6 +417,19 @@ mod tests {
             5, 6, 0, 0, 0, 0,
         ]);
         assert!(gather_band(&[], 4, |_| [0u8; 0]).is_none());
+    }
+
+    #[test]
+    fn rejected_refresh_preserves_open_shelf() {
+        let mut shelf = ShelfCursor::new(16, 16);
+        assert_eq!(shelf.place(4, 4), Some([0, 0]));
+        let mut growth = Some(GrowthShelf { page: 0, shelf });
+        let (placed, rejected) = place_on_growth_pages(
+            &mut growth, vec![[17, 1]], |s| *s, 16, |_| unreachable!(),
+        );
+        assert!(placed.is_empty());
+        assert_eq!(rejected, vec![[17, 1]]);
+        assert_eq!(growth.unwrap().shelf, shelf);
     }
 
     fn bottom(placed: &[PagePlacements<[u32; 2]>]) -> u32 {
