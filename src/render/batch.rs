@@ -646,17 +646,20 @@ impl InstanceBufferPool {
         followed: impl FnOnce(&[u8], [f32; 2]) -> bool,
     ) {
         let needed: usize = records.len();
-        let previous_count = self.counts.insert(key, needed as u32);
         if needed == 0 {
-            // Repeated empty streams cannot change the generation. Avoid a
-            // second hash lookup for every already-empty stream/page.
-            if previous_count != Some(0)
-                && let Some(entry) = self.buffers.get_mut(&key)
-            {
-                entry.generation += 1;
+            // Never-populated pages have no buffer or generation to update.
+            // Keep them out of the count map until their first real upload.
+            if let Some(count) = self.counts.get_mut(&key) {
+                if *count != 0 {
+                    *count = 0;
+                    if let Some(entry) = self.buffers.get_mut(&key) {
+                        entry.generation += 1;
+                    }
+                }
             }
             return;
         }
+        let previous_count = self.counts.insert(key, needed as u32);
 
         let byte_data: &[u8] = bytemuck::cast_slice(records);
         let entry: &mut PooledBuffer = self.buffers.entry(key).or_insert_with(|| {
