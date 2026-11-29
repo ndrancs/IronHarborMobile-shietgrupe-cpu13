@@ -48,6 +48,7 @@ pub(crate) struct GrowthSource<'a> {
 #[derive(Default)]
 pub(crate) struct EntityAtlasGrowth {
     sprite: Option<Growth<ShpRasterOutput, ShpAtlasUpload>>,
+    palettes: Option<(String, crate::assets::pal_file::Palette, crate::assets::pal_file::Palette)>,
     /// Growths published so far. Each one draws sprites the previous picture
     /// lacked, so the redraw gate keys on it.
     published: u64,
@@ -201,10 +202,12 @@ impl EntityAtlasGrowth {
             return;
         }
         // Growth pages must key on the palettes the load-time pages used.
-        let Some((palette, cell_palette)) = crate::map::theater::load_theater_unit_and_iso_palettes(
-            source.asset_manager,
-            source.theater_name,
-        ) else {
+        if self.palettes.as_ref().is_none_or(|(name, _, _)| name != source.theater_name) {
+            self.palettes = crate::map::theater::load_theater_unit_and_iso_palettes(
+                source.asset_manager, source.theater_name,
+            ).map(|(unit, iso)| (source.theater_name.to_owned(), unit, iso));
+        }
+        let Some((_, palette, cell_palette)) = self.palettes.as_ref() else {
             log::warn!("Sprite atlas refresh skipped: theater palettes not found");
             return;
         };
@@ -214,7 +217,7 @@ impl EntityAtlasGrowth {
             source.max_texture_dimension_2d,
             sim.entities(),
             source.asset_manager,
-            &palette,
+            palette,
             source.theater_ext,
             source.theater_name,
             source.rules,
@@ -224,7 +227,7 @@ impl EntityAtlasGrowth {
             &coverage.anim_remap_keys,
             &coverage.cell_drawer_type_ids,
             &coverage.frozen_keys,
-            Some(&cell_palette),
+            Some(cell_palette),
             sprite_atlas,
             Some(sim.interner()),
         );
@@ -287,6 +290,7 @@ impl EntityAtlasGrowth {
     /// prepared against is freed or replaced.
     pub(crate) fn cancel(&mut self) {
         self.sprite = None;
+        self.palettes = None;
     }
 
     pub(crate) fn published(&self) -> u64 {
