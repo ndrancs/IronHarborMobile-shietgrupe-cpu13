@@ -388,6 +388,7 @@ struct PooledBuffer {
     capacity: usize,
     /// The bytes last uploaded, so a repeated stream is not uploaded again.
     contents: Vec<u8>,
+    count: u32,
     /// The camera those bytes' positions were uploaded for.
     camera: [f32; 2],
     /// Advances when what the stream draws changes.
@@ -435,9 +436,6 @@ pub struct InstanceBufferPool {
     /// Named buffers keyed by a static string (e.g., "terrain", "units") and,
     /// for streams split per atlas page, the page (0 for unpaged streams).
     buffers: HashMap<(&'static str, usize), PooledBuffer>,
-    /// Instance counts for each buffer written this frame.
-    /// Stored separately so `get()` can return count without needing the data.
-    counts: HashMap<(&'static str, usize), u32>,
     /// The staging chunks [`Self::record_uploads`] copies from, created on its
     /// first use. A chunk is reused once the GPU has copied out of it.
     belt: Option<wgpu::util::StagingBelt>,
@@ -549,7 +547,6 @@ impl InstanceBufferPool {
     pub fn new() -> Self {
         Self {
             buffers: HashMap::new(),
-            counts: HashMap::new(),
             belt: None,
             stroke_pieces: Vec::new(),
         }
@@ -649,17 +646,14 @@ impl InstanceBufferPool {
         if needed == 0 {
             // Never-populated pages have no buffer or generation to update.
             // Keep them out of the count map until their first real upload.
-            if let Some(count) = self.counts.get_mut(&key) {
-                if *count != 0 {
-                    *count = 0;
-                    if let Some(entry) = self.buffers.get_mut(&key) {
-                        entry.generation += 1;
-                    }
+            if let Some(entry) = self.buffers.get_mut(&key) {
+                if entry.count != 0 {
+                    entry.count = 0;
+                    entry.generation += 1;
                 }
             }
             return;
         }
-        let previous_count = self.counts.insert(key, needed as u32);
 
         let byte_data: &[u8] = bytemuck::cast_slice(records);
         let entry: &mut PooledBuffer = self.buffers.entry(key).or_insert_with(|| {
@@ -668,12 +662,13 @@ impl InstanceBufferPool {
                 buffer: Self::alloc_buffer(device, key.0, cap),
                 capacity: cap,
                 contents: Vec::new(),
+                count: 0,
                 camera,
                 generation: 0,
             }
         });
         let unchanged = entry.contents == byte_data;
-        let same_picture = previous_count == Some(needed as u32)
+        let same_picture = entry.count == needed as u32
             && if camera == entry.camera {
                 unchanged
             } else {
@@ -683,6 +678,7 @@ impl InstanceBufferPool {
             entry.generation += 1;
         }
         entry.camera = camera;
+        entry.count = needed as u32;
         if unchanged {
             return;
         }
@@ -739,12 +735,11 @@ impl InstanceBufferPool {
 
     /// Get one page of a stream uploaded with [`Self::upload_page`].
     pub fn get_page(&self, key: &'static str, page: usize) -> Option<(&wgpu::Buffer, u32)> {
-        let count: u32 = *self.counts.get(&(key, page))?;
-        if count == 0 {
+        let entry = self.buffers.get(&(key, page))?;
+        if entry.count == 0 {
             return None;
         }
-        let entry: &PooledBuffer = self.buffers.get(&(key, page))?;
-        Some((&entry.buffer, count))
+        Some((&entry.buffer, entry.count))
     }
 
     /// Allocate a GPU buffer with VERTEX + COPY_DST usage of `capacity` bytes.
