@@ -648,8 +648,10 @@ impl InstanceBufferPool {
         let needed: usize = records.len();
         let previous_count = self.counts.insert(key, needed as u32);
         if needed == 0 {
-            if let Some(entry) = self.buffers.get_mut(&key)
-                && previous_count != Some(0)
+            // Repeated empty streams cannot change the generation. Avoid a
+            // second hash lookup for every already-empty stream/page.
+            if previous_count != Some(0)
+                && let Some(entry) = self.buffers.get_mut(&key)
             {
                 entry.generation += 1;
             }
