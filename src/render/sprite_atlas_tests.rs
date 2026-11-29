@@ -4057,7 +4057,7 @@ fn cached_static_atlas_coverage_matches_fresh_coverage() {
     assert_eq!(fresh.anim_remap_keys, cached.anim_remap_keys);
     assert_eq!(fresh.cell_drawer_type_ids, cached.cell_drawer_type_ids);
     assert_eq!(fresh.frozen_keys, cached.frozen_keys);
-    assert!(cached.extra_types.iter().any(|id| id == "GACNST"));
+    assert!(cached.extra_types.iter().any(|id| *id == "GACNST"));
 }
 
 /// The atlas check reads what a tick changed, not the world: another object of
