@@ -1537,15 +1537,48 @@ fn entity_pairs<'a>(
         })
 }
 
+/// Match-stable atlas inputs derived from rules and resolved terrain. Live
+/// entity-atlas growth reuses these instead of rescanning all rules and map
+/// tile animations for every newly built object type.
+#[derive(Clone, Default)]
+pub(crate) struct EntityAtlasStaticCoverage {
+    extra_types: Vec<String>,
+    cell_drawer_type_ids: HashSet<String>,
+}
+
+impl EntityAtlasStaticCoverage {
+    pub(crate) fn collect(sim: &crate::sim::world::Simulation, rules: Option<&RuleSet>) -> Self {
+        let mut extra_types: Vec<String> = deployable_building_types(rules)
+            .into_iter()
+            .map(str::to_owned)
+            .collect();
+        extra_types.extend(
+            ares_shp_water_image_types(rules)
+                .into_iter()
+                .map(str::to_owned),
+        );
+        let cell_drawer_type_ids = sim
+            .resolved_terrain()
+            .into_iter()
+            .flat_map(|terrain| terrain.tile_animations())
+            .map(|anim| anim.anim_name.to_ascii_uppercase())
+            .collect();
+        Self {
+            extra_types,
+            cell_drawer_type_ids,
+        }
+    }
+}
+
 /// The world-derived inputs, beyond the live objects, that decide which SHP
 /// sprites the entity atlas must hold. Map load and mid-match growth both
 /// collect them here, so the two builds cannot cover different keys. Map load
 /// alone adds the scenario-start crate CellAnim remaps
 /// (`startup_crate_anim_remap_keys`), whose AnimObjects do not exist yet.
-pub(crate) struct EntityAtlasCoverage<'r> {
+pub(crate) struct EntityAtlasCoverage {
     /// Deploy targets and Ares SHP water images, pre-loaded in every house
     /// colour.
-    pub(crate) extra_types: Vec<&'r str>,
+    pub(crate) extra_types: Vec<String>,
     /// Live AnimClass palette variants.
     pub(crate) anim_remap_keys: HashSet<AnimRemapKey>,
     /// Terrain tile animations, drawn from the theater ISO palette.
@@ -1554,14 +1587,23 @@ pub(crate) struct EntityAtlasCoverage<'r> {
     pub(crate) frozen_keys: HashSet<ShpSpriteKey>,
 }
 
-impl<'r> EntityAtlasCoverage<'r> {
+impl EntityAtlasCoverage {
     pub(crate) fn collect(
         sim: &crate::sim::world::Simulation,
-        rules: Option<&'r RuleSet>,
+        rules: Option<&RuleSet>,
         house_colors: &HouseColorMap,
     ) -> Self {
-        let mut extra_types = deployable_building_types(rules);
-        extra_types.extend(ares_shp_water_image_types(rules));
+        let static_coverage = EntityAtlasStaticCoverage::collect(sim, rules);
+        Self::collect_with_static(sim, rules, house_colors, &static_coverage)
+    }
+
+    pub(crate) fn collect_with_static(
+        sim: &crate::sim::world::Simulation,
+        rules: Option<&RuleSet>,
+        house_colors: &HouseColorMap,
+        static_coverage: &EntityAtlasStaticCoverage,
+    ) -> Self {
+        let mut extra_types = static_coverage.extra_types.clone();
         // VERA: the types a module's `ImageOverride` draws objects as.
         if let Some(rules) = rules {
             for image in sim.ext_module_images() {
@@ -1570,19 +1612,14 @@ impl<'r> EntityAtlasCoverage<'r> {
                         .iter()
                         .any(|known| known.eq_ignore_ascii_case(&object.id))
                 {
-                    extra_types.push(&object.id);
+                    extra_types.push(object.id.clone());
                 }
             }
         }
         Self {
             extra_types,
             anim_remap_keys: collect_anim_remap_base_keys(sim, house_colors),
-            cell_drawer_type_ids: sim
-                .resolved_terrain()
-                .into_iter()
-                .flat_map(|terrain| terrain.tile_animations())
-                .map(|anim| anim.anim_name.to_ascii_uppercase())
-                .collect(),
+            cell_drawer_type_ids: static_coverage.cell_drawer_type_ids.clone(),
             frozen_keys: rules.map_or_else(HashSet::new, |rules| {
                 fogged_sprite_keys(
                     sim.fog().fogged_objects().values(),

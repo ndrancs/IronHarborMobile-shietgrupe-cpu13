@@ -535,6 +535,7 @@ pub(crate) fn prepare_presentation_manifest(
             .anim_remap_keys
             .extend(startup_crate_anim_remap_keys(rules));
     }
+    let extra_type_refs: Vec<&str> = coverage.extra_types.iter().map(String::as_str).collect();
     let sprite_work = palette.map(|pal| {
         sprite_atlas::prepare_sprite_atlas(
             gpu.device.limits().max_texture_dimension_2d,
@@ -546,7 +547,7 @@ pub(crate) fn prepare_presentation_manifest(
             rules,
             art,
             house_colors,
-            &coverage.extra_types,
+            &extra_type_refs,
             &coverage.anim_remap_keys,
             &coverage.cell_drawer_type_ids,
             &coverage.frozen_keys,

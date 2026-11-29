@@ -48,6 +48,10 @@ pub(crate) struct GrowthSource<'a> {
 #[derive(Default)]
 pub(crate) struct EntityAtlasGrowth {
     sprite: Option<Growth<ShpRasterOutput, ShpAtlasUpload>>,
+    /// Inputs fixed for a match: rules-derived deploy targets and water-image
+    /// types plus the resolved terrain's tile animations. These used to be
+    /// rescanned on the main thread for every live sprite-atlas growth.
+    static_coverage: Option<sprite_atlas::EntityAtlasStaticCoverage>,
     /// Growths published so far. Each one draws sprites the previous picture
     /// lacked, so the redraw gate keys on it.
     published: u64,
@@ -183,14 +187,24 @@ impl EntityAtlasGrowth {
         if self.sprite.is_some() {
             return;
         }
-        // Map load collects the same coverage (`prepare_presentation_manifest`).
-        let coverage =
-            sprite_atlas::EntityAtlasCoverage::collect(sim, source.rules, source.house_colors);
+        // These rules and resolved-terrain inputs are immutable for this
+        // match. Cache them across incremental growths; only live anim and fog
+        // coverage needs to be refreshed each time.
+        let static_coverage = self.static_coverage.get_or_insert_with(|| {
+            sprite_atlas::EntityAtlasStaticCoverage::collect(sim, source.rules)
+        });
+        let coverage = sprite_atlas::EntityAtlasCoverage::collect_with_static(
+            sim,
+            source.rules,
+            source.house_colors,
+            static_coverage,
+        );
+        let extra_type_refs: Vec<&str> = coverage.extra_types.iter().map(String::as_str).collect();
         if sprite_atlas::atlas_covers_world(
             sprite_atlas,
             sim.entities(),
             source.house_colors,
-            &coverage.extra_types,
+            &extra_type_refs,
             &coverage.anim_remap_keys,
             Some(sim.interner()),
         ) && sprite_atlas::atlas_covers_sprite_keys(
@@ -220,7 +234,7 @@ impl EntityAtlasGrowth {
             source.rules,
             source.rules.map(|rules| rules.art()),
             source.house_colors,
-            &coverage.extra_types,
+            &extra_type_refs,
             &coverage.anim_remap_keys,
             &coverage.cell_drawer_type_ids,
             &coverage.frozen_keys,
@@ -287,6 +301,7 @@ impl EntityAtlasGrowth {
     /// prepared against is freed or replaced.
     pub(crate) fn cancel(&mut self) {
         self.sprite = None;
+        self.static_coverage = None;
     }
 
     pub(crate) fn published(&self) -> u64 {

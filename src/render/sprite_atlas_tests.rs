@@ -3969,6 +3969,31 @@ fn spy_atlas_growth_tracks_each_active_disguise_and_its_house_color() {
     );
 }
 
+#[test]
+fn cached_static_atlas_coverage_matches_fresh_coverage() {
+    use crate::render::sprite_atlas::{EntityAtlasCoverage, EntityAtlasStaticCoverage};
+    use crate::rules::ini_parser::IniFile;
+    use crate::sim::world::Simulation;
+
+    let rules = RuleSet::from_ini(&IniFile::from_str(
+        "[VehicleTypes]\n0=AMCV\n[BuildingTypes]\n0=GACNST\n[AMCV]\nDeploysInto=GACNST\n[GACNST]\nStrength=1000\n",
+    ))
+    .unwrap();
+    let sim = Simulation::with_seed(3);
+    let colors = HouseColorMap::default();
+
+    let fresh = EntityAtlasCoverage::collect(&sim, Some(&rules), &colors);
+    let cached_static = EntityAtlasStaticCoverage::collect(&sim, Some(&rules));
+    let cached =
+        EntityAtlasCoverage::collect_with_static(&sim, Some(&rules), &colors, &cached_static);
+
+    assert_eq!(fresh.extra_types, cached.extra_types);
+    assert_eq!(fresh.anim_remap_keys, cached.anim_remap_keys);
+    assert_eq!(fresh.cell_drawer_type_ids, cached.cell_drawer_type_ids);
+    assert_eq!(fresh.frozen_keys, cached.frozen_keys);
+    assert!(cached.extra_types.iter().any(|id| id == "GACNST"));
+}
+
 /// The atlas check reads what a tick changed, not the world: another object of
 /// a covered type and a death ask for no full check, a new owner's colour
 /// does, and so do new colours.
