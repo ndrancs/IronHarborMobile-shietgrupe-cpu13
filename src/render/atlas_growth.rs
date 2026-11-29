@@ -157,7 +157,7 @@ pub(crate) fn plan_initial_shelves(
         }
         shelf.used_height()
     };
-    while one_page_height(width) > max_dim && width < max_dim {
+    while width < max_dim && one_page_height(width) > max_dim {
         width = width.saturating_mul(2).min(max_dim);
     }
 
