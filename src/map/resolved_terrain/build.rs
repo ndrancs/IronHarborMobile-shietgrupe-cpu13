@@ -1302,19 +1302,23 @@ pub(super) fn load_native_tmp_draw_heights(
         return LookupMap::default();
     };
     let mut heights = LookupMap::default();
+    let mut missing = 0usize;
+    let mut invalid = 0usize;
     for id in 0..theater.lookup.len() {
         let Ok(id) = u16::try_from(id) else {
             break;
         };
         let Some(name) = theater.lookup.filename(i32::from(id)) else {
-            log::warn!("TMP draw dimensions unavailable: tile {id} has no registered filename");
+            missing += 1;
+            log::debug!("TMP draw dimensions unavailable: tile {id} has no registered filename");
             continue;
         };
-        let Some(bytes) = assets.get(name) else {
-            log::warn!("TMP draw dimensions unavailable: tile {id} asset {name} is missing");
+        let Some(bytes) = assets.get_ref(name) else {
+            missing += 1;
+            log::debug!("TMP draw dimensions unavailable: tile {id} asset {name} is missing");
             continue;
         };
-        match TmpFile::pristine_header_fields_from_bytes(&bytes) {
+        match TmpFile::pristine_header_fields_from_bytes(bytes) {
             Ok(rows) => {
                 heights.insert(
                     id,
@@ -1324,8 +1328,14 @@ pub(super) fn load_native_tmp_draw_heights(
                     },
                 );
             }
-            Err(error) => log::warn!("TMP draw dimensions unavailable for {name}: {error}"),
+            Err(error) => {
+                invalid += 1;
+                log::debug!("TMP draw dimensions unavailable for {name}: {error}");
+            }
         }
+    }
+    if missing != 0 || invalid != 0 {
+        log::warn!("TMP draw dimensions unavailable: {missing} missing registrations/assets, {invalid} invalid headers (details at debug level)");
     }
     heights
 }
@@ -1337,12 +1347,10 @@ pub(super) fn cached_tile_metadata(
     terrain_rules: Option<&TerrainRules>,
     key: TileKey,
 ) -> TileMetadata {
-    if let Some(metadata) = cache.get(&key) {
-        return metadata.clone();
-    }
-    let metadata = load_tile_metadata(theater_data, asset_manager, terrain_rules, key);
-    cache.insert(key, metadata.clone());
-    metadata
+    cache
+        .entry(key)
+        .or_insert_with(|| load_tile_metadata(theater_data, asset_manager, terrain_rules, key))
+        .clone()
 }
 
 /// Apply only fields owned by the selected independent tactical TMP. Pixel
@@ -1438,11 +1446,11 @@ pub(super) fn load_tile_metadata(
         mark_invalid_subtile_metadata(&mut metadata, terrain_rules);
         return metadata;
     };
-    let Some(bytes) = asset_manager.get(filename) else {
+    let Some(bytes) = asset_manager.get_ref(filename) else {
         mark_invalid_subtile_metadata(&mut metadata, terrain_rules);
         return metadata;
     };
-    let Ok(tmp) = TmpFile::from_bytes(&bytes) else {
+    let Ok(tmp) = TmpFile::from_bytes(bytes) else {
         mark_invalid_subtile_metadata(&mut metadata, terrain_rules);
         return metadata;
     };

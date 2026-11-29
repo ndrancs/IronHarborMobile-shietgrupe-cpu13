@@ -3710,11 +3710,8 @@ pub(crate) fn prepare_sprite_atlas(
             atlas.entries.contains_key(key) || atlas.unrenderable.contains(key)
         })
     };
-    let mut new_keys: Vec<ShpSpriteKey> = needed
-        .iter()
-        .filter(|key| !resolved(key))
-        .cloned()
-        .collect();
+    let needed_count = needed.len();
+    let mut new_keys: Vec<ShpSpriteKey> = needed.into_iter().filter(|key| !resolved(key)).collect();
     new_keys.sort_unstable_by(|a, b| sprite_key_order(a).cmp(&sprite_key_order(b)));
     // VERA-only, experimental (docs/picture-model-art.md): the picture each
     // new key is drawn from, if any; such a key reads no SHP. Its palette
@@ -3726,9 +3723,9 @@ pub(crate) fn prepare_sprite_atlas(
     let picture_of = |index: usize| key_pictures.get(index).and_then(Option::as_ref);
     log::info!(
         "Sprite atlas: {} already resolved, {} new to render, {} total needed",
-        needed.len() - new_keys.len(),
+        needed_count - new_keys.len(),
         new_keys.len(),
-        needed.len(),
+        needed_count,
     );
 
     // Load anim.pal for world effect SHPs. Anim types (explosions, warp flashes,

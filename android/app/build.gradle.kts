@@ -31,8 +31,8 @@ val veraVersionName: String = rootProject.file("../Cargo.toml")
     .first { it.trimStart().startsWith("version = ") }
     .substringAfter('"')
     .substringBefore('"')
-val veraVersionCode = 268
-val veraBuildLabel = "B61"
+val veraVersionCode = 271
+val veraBuildLabel = "B64"
 val releaseStoreFile = System.getenv("ANDROID_RELEASE_STORE_FILE")
 val releaseStorePassword = System.getenv("ANDROID_RELEASE_STORE_PASSWORD")
 val releaseKeyAlias = System.getenv("ANDROID_RELEASE_KEY_ALIAS")
@@ -76,6 +76,7 @@ android {
         versionCode = veraVersionCode
         versionName = veraVersionName
         resValue("string", "app_build_label", veraBuildLabel)
+        resValue("string", "app_source_sha", System.getenv("SOURCE_SHA") ?: "unknown")
 
         // arm64 is the Play requirement and the only ABI worth a real device
         // build; x86_64 exists for the emulator. armeabi-v7a is deliberately
@@ -104,7 +105,7 @@ android {
     buildTypes {
         debug {
             isMinifyEnabled = false
-            applicationIdSuffix = ".debug"
+            applicationIdSuffix = if (providers.gradleProperty("ironHarborPerf").orNull == "true") ".perf" else ".debug"
         }
         release {
             // Keep JVM entry points named for the native JNI callbacks.

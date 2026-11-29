@@ -29,6 +29,7 @@ final class DiagnosticLogArchive {
     private static final long MAX_ANDROID_LOGCAT_BYTES = 2L * 1024 * 1024;
     private static final long MAX_DIAGNOSTIC_SUMMARY_BYTES = 512L * 1024;
     private static final long MAX_PREFLIGHT_BYTES = 256L * 1024;
+    private static final long MAX_PERF_CSV_BYTES = 8L * 1024 * 1024;
 
     private DiagnosticLogArchive() {}
 
@@ -53,6 +54,9 @@ final class DiagnosticLogArchive {
         }
 
         List<File> children = regularDirectChildren(new File(filesDir, "Logs"));
+        File perfCsv = regularDirectChildren(new File(filesDir, "perf")).stream()
+                .filter(file -> file.getName().matches("perf-[0-9]+-[0-9]+\\.csv"))
+                .max(Comparator.comparing(File::getName)).orElse(null);
         List<File> logs = new ArrayList<>();
         children.stream().filter(file -> isCampaignEngineLog(file.getName()))
                 .sorted(Comparator.comparingInt(DiagnosticLogArchive::engineLogOrder))
@@ -79,8 +83,11 @@ final class DiagnosticLogArchive {
                 putText(zip, "startup-diagnostics.txt", startupDiagnostics, MAX_STARTUP_REPORT_BYTES);
             }
             putText(zip, "contents.txt",
-                    contentsReport(logs, crashReports, panicReport, startupDiagnostics),
+                    contentsReport(logs, crashReports, panicReport, startupDiagnostics, perfCsv),
                     MAX_DIAGNOSTIC_SUMMARY_BYTES);
+            if (perfCsv != null) {
+                putBoundedFile(zip, "perf/" + perfCsv.getName(), perfCsv, MAX_PERF_CSV_BYTES);
+            }
             for (File log : logs) {
                 long limit = log.getName().equals("launcher-preflight-latest.txt")
                         ? MAX_PREFLIGHT_BYTES : MAX_ENGINE_LOG_BYTES;
@@ -189,12 +196,17 @@ final class DiagnosticLogArchive {
     }
 
     private static String contentsReport(
-            List<File> logs, List<File> crashReports, File panicReport, String startupDiagnostics) {
+            List<File> logs, List<File> crashReports, File panicReport,
+            String startupDiagnostics, File perfCsv) {
         StringBuilder contents = new StringBuilder(
                 "Included recognized diagnostic files and bounded best-effort Android logs:\n"
                         + "android-logcat.txt (filtered to this app UID; capture may be unavailable)\n");
         if (hasText(startupDiagnostics)) {
             contents.append("startup-diagnostics.txt (recent app exits and available crash/ANR traces)\n");
+        }
+        if (perfCsv != null) {
+            appendBoundedFile(contents, "perf/" + perfCsv.getName(), perfCsv, MAX_PERF_CSV_BYTES);
+            contents.append("perf working_set_mb and peak_working_set_mb are process RSS on Android, not PSS or GPU memory.\n");
         }
         if (logs.isEmpty() && crashReports.isEmpty() && panicReport == null) {
             contents.append("No saved engine logs or panic report were present.\n");

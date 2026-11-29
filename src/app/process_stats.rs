@@ -31,6 +31,7 @@ const THREAD_REFRESH: std::time::Duration = std::time::Duration::from_secs(1);
 #[derive(Debug, Default)]
 pub struct ProcessStatsSampler {
     last_cpu_seconds: f64,
+    cached: Option<ProcessStats>,
     last_instant: Option<Instant>,
     threads: u32,
     last_thread_poll: Option<Instant>,
@@ -45,6 +46,12 @@ impl ProcessStatsSampler {
     pub fn sample(&mut self) -> ProcessStats {
         let cores = logical_cores();
         let now = Instant::now();
+        if let Some(previous) = self.last_instant
+            && now.duration_since(previous) < std::time::Duration::from_millis(500)
+            && let Some(cached) = &self.cached
+        {
+            return cached.clone();
+        }
         let (cpu_seconds, working_set_bytes, peak_working_set_bytes) = platform::read_cpu_memory();
 
         let cpu_percent = match (self.last_instant, self.last_cpu_seconds) {
@@ -69,7 +76,7 @@ impl ProcessStatsSampler {
             self.last_thread_poll = Some(now);
         }
 
-        ProcessStats {
+        let stats = ProcessStats {
             cpu_percent,
             cpu_cores: cores,
             working_set_mb: bytes_to_mb(working_set_bytes),
@@ -77,7 +84,9 @@ impl ProcessStatsSampler {
             threads: self.threads,
             gpu_adapter: None,
             gpu_texture_mb: 0.0,
-        }
+        };
+        self.cached = Some(stats.clone());
+        stats
     }
 }
 
@@ -251,7 +260,7 @@ mod platform {
 
 // ----------------------------------------------------------------- linux
 
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "android"))]
 mod platform {
     /// CPU seconds (`utime + stime` from `/proc/self/stat`), working set and
     /// peak working set (resident pages, page size from `/proc/self/statm`).
@@ -298,10 +307,11 @@ mod platform {
             return None;
         }
         let after_comm = stat.rsplit_once(") ")?.1;
-        let fields: Vec<&str> = after_comm.split_whitespace().collect();
-        // `fields[0]` is `state`, which is field 3, so field 14 is index 11.
-        let utime: f64 = fields.get(11)?.parse().ok()?;
-        let stime: f64 = fields.get(12)?.parse().ok()?;
+        // `fields[0]` is `state`, which is field 3. Read only the two
+        // counters instead of allocating a Vec for every perf sample.
+        let mut fields = after_comm.split_whitespace().skip(11);
+        let utime: f64 = fields.next()?.parse().ok()?;
+        let stime: f64 = fields.next()?.parse().ok()?;
         Some((utime + stime) / ticks_per_second as f64)
     }
 
@@ -369,7 +379,7 @@ mod platform {
 
 // --------------------------------------------------------------- fallback
 
-#[cfg(not(any(windows, target_os = "linux", target_os = "macos")))]
+#[cfg(not(any(windows, target_os = "linux", target_os = "android", target_os = "macos")))]
 mod platform {
     pub(super) fn read_cpu_memory() -> (f64, u64, u64) {
         (0.0, 0, 0)

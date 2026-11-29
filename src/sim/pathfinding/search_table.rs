@@ -59,8 +59,12 @@ impl<T: Copy> SearchTable<T> {
 
     pub(super) fn set(&mut self, index: usize, value: T) {
         let word = index / 64;
+        // A nonzero word is already covered by the dirty range. Only the
+        // first write to a word can extend the range for the next reset.
+        if self.written[word] == 0 {
+            self.dirty = self.dirty.start.min(word)..self.dirty.end.max(word + 1);
+        }
         self.written[word] |= 1 << (index % 64);
-        self.dirty = self.dirty.start.min(word)..self.dirty.end.max(word + 1);
         self.values[index] = value;
     }
 

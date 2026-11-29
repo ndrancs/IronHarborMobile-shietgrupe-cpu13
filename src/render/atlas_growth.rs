@@ -157,7 +157,7 @@ pub(crate) fn plan_initial_shelves(
         }
         shelf.used_height()
     };
-    while one_page_height(width) > max_dim && width < max_dim {
+    while width < max_dim && one_page_height(width) > max_dim {
         width = width.saturating_mul(2).min(max_dim);
     }
 
@@ -238,14 +238,19 @@ pub(crate) fn place_on_growth_pages<T>(
         return (placed, unplaced);
     }
     sprites.sort_by_key(|sprite| std::cmp::Reverse(size(sprite)[1]));
-    if let Some(growth) = growth.as_mut() {
-        growth.shelf.start_new_shelf();
-    }
+    let mut started_shelf = false;
     for sprite in sprites {
         let [width, height] = size(&sprite);
         if width > max_dim || height > max_dim {
             unplaced.push(sprite);
             continue;
+        }
+        // Do not consume shelf space for refreshes containing only rejected sprites.
+        if !started_shelf {
+            if let Some(growth) = growth.as_mut() {
+                growth.shelf.start_new_shelf();
+            }
+            started_shelf = true;
         }
         let spot = growth
             .as_mut()
@@ -289,15 +294,15 @@ pub(crate) fn gather_band<T: AsRef<[u8]>>(
     bytes_per_texel: u32,
     mut texels: impl FnMut(usize) -> T,
 ) -> Option<([u32; 2], [u32; 2], Vec<u8>)> {
-    let top = rects.iter().map(|(origin, _)| origin[1]).min()?;
-    let bottom = rects
-        .iter()
-        .map(|(origin, size)| origin[1] + size[1])
-        .max()?;
-    let right = rects
-        .iter()
-        .map(|(origin, size)| origin[0] + size[0])
-        .max()?;
+    let &(first_origin, first_size) = rects.first()?;
+    let mut top = first_origin[1];
+    let mut bottom = first_origin[1] + first_size[1];
+    let mut right = first_origin[0] + first_size[0];
+    for &(origin, size) in &rects[1..] {
+        top = top.min(origin[1]);
+        bottom = bottom.max(origin[1] + size[1]);
+        right = right.max(origin[0] + size[0]);
+    }
     let texel = bytes_per_texel as usize;
     let stride = right as usize * texel;
     let mut band = vec![0u8; stride * (bottom - top) as usize];
@@ -412,6 +417,19 @@ mod tests {
             5, 6, 0, 0, 0, 0,
         ]);
         assert!(gather_band(&[], 4, |_| [0u8; 0]).is_none());
+    }
+
+    #[test]
+    fn rejected_refresh_preserves_open_shelf() {
+        let mut shelf = ShelfCursor::new(16, 16);
+        assert_eq!(shelf.place(4, 4), Some([0, 0]));
+        let mut growth = Some(GrowthShelf { page: 0, shelf });
+        let (placed, rejected) = place_on_growth_pages(
+            &mut growth, vec![[17, 1]], |s| *s, 16, |_| unreachable!(),
+        );
+        assert!(placed.is_empty());
+        assert_eq!(rejected, vec![[17, 1]]);
+        assert_eq!(growth.unwrap().shelf, shelf);
     }
 
     fn bottom(placed: &[PagePlacements<[u32; 2]>]) -> u32 {
