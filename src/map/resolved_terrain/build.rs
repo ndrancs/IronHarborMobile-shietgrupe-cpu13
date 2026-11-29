@@ -1302,16 +1302,20 @@ pub(super) fn load_native_tmp_draw_heights(
         return LookupMap::default();
     };
     let mut heights = LookupMap::default();
+    let mut missing = 0usize;
+    let mut invalid = 0usize;
     for id in 0..theater.lookup.len() {
         let Ok(id) = u16::try_from(id) else {
             break;
         };
         let Some(name) = theater.lookup.filename(i32::from(id)) else {
-            log::warn!("TMP draw dimensions unavailable: tile {id} has no registered filename");
+            missing += 1;
+            log::debug!("TMP draw dimensions unavailable: tile {id} has no registered filename");
             continue;
         };
         let Some(bytes) = assets.get(name) else {
-            log::warn!("TMP draw dimensions unavailable: tile {id} asset {name} is missing");
+            missing += 1;
+            log::debug!("TMP draw dimensions unavailable: tile {id} asset {name} is missing");
             continue;
         };
         match TmpFile::pristine_header_fields_from_bytes(&bytes) {
@@ -1324,8 +1328,14 @@ pub(super) fn load_native_tmp_draw_heights(
                     },
                 );
             }
-            Err(error) => log::warn!("TMP draw dimensions unavailable for {name}: {error}"),
+            Err(error) => {
+                invalid += 1;
+                log::debug!("TMP draw dimensions unavailable for {name}: {error}");
+            }
         }
+    }
+    if missing != 0 || invalid != 0 {
+        log::warn!("TMP draw dimensions unavailable: {missing} missing registrations/assets, {invalid} invalid headers (details at debug level)");
     }
     heights
 }
