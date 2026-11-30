@@ -1688,7 +1688,7 @@ class LauncherActivity : Activity() {
             val artist = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_ARTIST).orEmpty()
             val duration = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull()
             val time = duration?.let { "${it / 60_000}:${((it / 1_000) % 60).toString().padStart(2, '0')}" }
-            listOf(title, artist, time).filter(String::isNotBlank).joinToString("  /  ")
+            listOfNotNull(title, artist.takeIf { it.isNotBlank() }, time).joinToString("  /  ")
         } catch (_: Exception) {
             file.displayName
         } finally { runCatching { retriever.release() } }
