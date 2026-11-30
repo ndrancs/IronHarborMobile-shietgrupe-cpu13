@@ -10,7 +10,10 @@
          SAF copy import remains available without granting this permission. -->
     <uses-permission android:name="android.permission.MANAGE_EXTERNAL_STORAGE" />
 
-    <!-- The engine supports Vulkan and wgpu's OpenGL ES backend on Android. -->
+    <!-- OPPO/OnePlus Pencil double-click (side-key) broadcast. -->
+    <uses-permission android:name="com.oplus.ipemanager.permission.receiver.DOUBLE_CLICK" />
+
+    <!-- Iron Harbor supports user-selectable Vulkan and OpenGL ES backends. -->
     <uses-feature
         android:name="android.hardware.vulkan.level"
         android:version="0"

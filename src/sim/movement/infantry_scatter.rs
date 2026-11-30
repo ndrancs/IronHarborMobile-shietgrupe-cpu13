@@ -9,23 +9,33 @@ use crate::map::resolved_terrain::ResolvedTerrainGrid;
 use crate::rules::locomotor_type::LocomotorKind;
 use crate::rules::overlay_types::OverlayTypeRegistry;
 use crate::rules::ruleset::RuleSet;
+use crate::sim::ares_firestorm::FirestormHouses;
+use crate::sim::cell_rect::PlayfieldBounds;
 use crate::sim::cell_rect::cell_passability_map;
 use crate::sim::components::NavTargetRef;
 use crate::sim::entity_store::EntityStore;
+use crate::sim::house_diplomacy::HouseAlliances;
 use crate::sim::houses::Houses;
 use crate::sim::intern::StringInterner;
 use crate::sim::mission::{MissionId, MissionType};
+use crate::sim::movement::infantry_jumpjet_destination::prepare_jumpjet_infantry_destination;
 use crate::sim::movement::scatter::scatter_nearby_cell;
+use crate::sim::movement::scatter_cell::foot_scatter_neighbor;
+use crate::sim::occupancy::OccupancyGrid;
 use crate::sim::occupancy::RawCellOccupationGrid;
 use crate::sim::overlay_grid::OverlayGrid;
 use crate::sim::pathfinding::zone_map::ZoneGrid;
+use crate::sim::rng::SimRng;
 use crate::sim::scenario_session::ScenarioSession;
+use crate::sim::team_script_vm::TeamScriptVm;
 use crate::sim::terrain_object::TerrainObjectStore;
+use crate::sim::vision::FogState;
 use crate::sim::voxel_anim::VoxelAnimStore;
 use crate::sim::world::FrameEffects;
 use crate::sim::world::Simulation;
 use crate::sim::world::cell_overlay;
 use crate::sim::world::entity_object_type;
+use crate::sim::world::gated::DebugTools;
 use crate::sim::world::owner_is_human;
 
 /// Whether the Infantry class setter (`0x0051AA40`) is represented for this
@@ -250,7 +260,28 @@ impl Simulation {
                 frame_effects,
             );
         }
-        let Some(destination) = self.foot_scatter_neighbor(id, start, rules)? else {
+        let Some(destination) = foot_scatter_neighbor(
+            self.playfield_bounds(),
+            self.object_placement_scope_depth(),
+            &self.substrate.occupancy,
+            &self.substrate.raw_cell_occupation,
+            &self.substrate.entities,
+            &self.interner,
+            &self.terrain_objects,
+            &self.session,
+            &self.debug_tools,
+            &self.fog,
+            &self.house_alliances,
+            &self.team_script_vm,
+            &self.houses,
+            self.resolved_terrain.as_ref(),
+            self.overlay_grid.as_ref(),
+            &self.ares_firestorm,
+            id,
+            start,
+            rules,
+        )?
+        else {
             return Ok(false);
         };
         if let Some(infantry) = self.substrate.entities.get_mut(id) {
@@ -283,7 +314,29 @@ impl Simulation {
         if !self.infantry_scatter_admitted(id, flags, rules, frame_effects)? {
             return Ok(());
         }
-        let Some(destination) = self.select_infantry_scatter_away_from(id, source, rules)? else {
+        let Some(destination) = select_infantry_scatter_away_from(
+            self.playfield_bounds(),
+            self.object_placement_scope_depth(),
+            &self.substrate.occupancy,
+            &self.substrate.raw_cell_occupation,
+            &self.substrate.entities,
+            &self.interner,
+            &self.terrain_objects,
+            &self.session,
+            &self.debug_tools,
+            &mut self.scenario_rng,
+            &self.fog,
+            &self.house_alliances,
+            &self.team_script_vm,
+            &self.houses,
+            self.resolved_terrain.as_ref(),
+            self.overlay_grid.as_ref(),
+            &self.ares_firestorm,
+            id,
+            source,
+            rules,
+        )?
+        else {
             return Ok(());
         };
         if let Some(entity) = self.substrate.entities.get_mut(id) {
@@ -295,30 +348,68 @@ impl Simulation {
         self.infantry_scatter_destination(id, destination, rules, registry, false, frame_effects)
             .map(|_| ())
     }
+}
 
-    /// The away-from-a-coordinate direction of `InfantryClass::Scatter`
-    /// (`0x0051D258..0x0051D2D4`): the heading away from `source` rounded to
-    /// an octant plus `RandomRanged(0, 4) - 2`, then the shared Foot walk
-    /// ([`Self::foot_scatter_neighbor`]).
-    fn select_infantry_scatter_away_from(
-        &mut self,
-        id: u64,
-        source: (i32, i32),
-        rules: &RuleSet,
-    ) -> Result<Option<(u16, u16)>, String> {
-        let Some(infantry) = self.substrate.entities.get(id) else {
-            return Ok(None);
-        };
-        let current = super::foot_coordinate::current_coordinate(infantry);
-        let start = super::scatter_cell::source_start_direction(
-            (current.x, current.y),
-            source,
-            super::scatter_cell::OctantJitter::Infantry,
-            &mut self.scenario_rng,
-        );
-        self.foot_scatter_neighbor(id, start, rules)
-    }
+/// The away-from-a-coordinate direction of `InfantryClass::Scatter`
+/// (`0x0051D258..0x0051D2D4`): the heading away from `source` rounded to
+/// an octant plus `RandomRanged(0, 4) - 2`, then the shared Foot walk
+/// ([`Self::foot_scatter_neighbor`]).
+fn select_infantry_scatter_away_from(
+    playfield_bounds: Option<PlayfieldBounds>,
+    object_placement_scope_depth: u32,
+    occupancy: &OccupancyGrid,
+    raw_occupation: &RawCellOccupationGrid,
+    entities: &EntityStore,
+    interner: &StringInterner,
+    terrain_objects: &TerrainObjectStore,
+    session: &ScenarioSession,
+    debug_tools: &DebugTools,
+    rng: &mut SimRng,
+    fog: &FogState,
+    alliances: &HouseAlliances,
+    teams: &TeamScriptVm,
+    houses: &Houses,
+    terrain: Option<&ResolvedTerrainGrid>,
+    overlays: Option<&OverlayGrid>,
+    ares_firestorm: &FirestormHouses,
+    id: u64,
+    source: (i32, i32),
+    rules: &RuleSet,
+) -> Result<Option<(u16, u16)>, String> {
+    let Some(infantry) = entities.get(id) else {
+        return Ok(None);
+    };
+    let current = super::foot_coordinate::current_coordinate(infantry);
+    let start = super::scatter_cell::source_start_direction(
+        (current.x, current.y),
+        source,
+        super::scatter_cell::OctantJitter::Infantry,
+        &mut *rng,
+    );
+    foot_scatter_neighbor(
+        playfield_bounds,
+        object_placement_scope_depth,
+        occupancy,
+        raw_occupation,
+        entities,
+        interner,
+        terrain_objects,
+        session,
+        debug_tools,
+        fog,
+        alliances,
+        teams,
+        houses,
+        terrain,
+        overlays,
+        ares_firestorm,
+        id,
+        start,
+        rules,
+    )
+}
 
+impl Simulation {
     /// Scatter's `SetDestination(cell, 1)` (`vt+0x480`): the Infantry setter
     /// (`0x0051AA40`) for a Walk, Teleport or Jumpjet man. `process_now` runs
     /// the active locomotor's Process at once, as the found-cell arm does for
@@ -424,15 +515,18 @@ fn infantry_setter_refuses(
             .is_some_and(|leaf| DEPLOY_DOINGS.contains(&leaf.doing()))
 }
 
-impl Simulation {
-    /// Whether the non-null Infantry51AA40 destination owner represents this
-    /// receiver. This checks port coverage, not native admission.
-    pub(crate) fn infantry_setter_receiver(&self, id: u64, rules: &RuleSet) -> bool {
-        self.substrate.entities.get(id).is_some_and(|actor| {
-            entity_object_type(&self.interner, actor, rules).is_some()
-                && represented_infantry_destination(actor)
-        })
-    }
+/// Whether the non-null Infantry51AA40 destination owner represents this
+/// receiver. This checks port coverage, not native admission.
+pub(crate) fn infantry_setter_receiver(
+    entities: &EntityStore,
+    interner: &StringInterner,
+    id: u64,
+    rules: &RuleSet,
+) -> bool {
+    entities.get(id).is_some_and(|actor| {
+        entity_object_type(interner, actor, rules).is_some()
+            && represented_infantry_destination(actor)
+    })
 }
 
 /// Pure dependency availability for the represented 51AA40 owner below.
@@ -657,7 +751,7 @@ impl Simulation {
                 // Infantry51ABC4 compares the retained NavCom pointer.
                 || !actor.navigation.nav_com().is_some_and(|nav| nav.same_pointer(requested, self.resolved_terrain.as_ref()))
             {
-                self.infantry_stop_driver(id, rules, registry, frame_effects)?;
+                self.infantry_stop_driver(id, rules, frame_effects)?;
             }
         }
         // 51ABD7..51AC1F: the human same-reference prone request is an
@@ -688,7 +782,9 @@ impl Simulation {
         let enter_radio_arm = super::movement_commands::enter_without_contact(actor);
         super::movement_commands::clear_destination_path_head(actor);
         let techno_target = match requested {
-            NavTargetRef::Object { id: target } => crate::sim::radio::as_techno(self, target),
+            NavTargetRef::Object { id: target } => {
+                crate::sim::radio::as_techno(&self.substrate.entities, target)
+            }
             NavTargetRef::Cell { .. } => None,
         };
         if let Some(target) = techno_target.filter(|_| enter_radio_arm) {
@@ -696,7 +792,7 @@ impl Simulation {
                 EnterRadioArm::Continue => {}
                 // 51ACB1..51ACC5: Foot's setter takes NULL (51B1D2).
                 EnterRadioArm::Queued => {
-                    self.foot_null_destination(id, rules, registry, frame_effects);
+                    self.foot_null_destination(id, rules, frame_effects);
                     return Ok(true);
                 }
                 // 51ACF7: no Foot setter at all.
@@ -704,10 +800,26 @@ impl Simulation {
             }
         }
         let requested = if jumpjet_type {
-            let Some(target) =
-                self.prepare_jumpjet_infantry_destination(id, requested, hover_attack, rules)?
+            let Some(target) = prepare_jumpjet_infantry_destination(
+                self.playfield_bounds(),
+                self.playfield_size_height(),
+                &self.substrate.occupancy,
+                &mut self.substrate.entities,
+                &self.substrate.voxel_anims,
+                &self.interner,
+                &self.terrain_objects,
+                &self.session,
+                &self.team_script_vm,
+                &self.houses,
+                self.zone_grid.as_ref(),
+                self.resolved_terrain.as_ref(),
+                id,
+                requested,
+                hover_attack,
+                rules,
+            )?
             else {
-                self.foot_null_destination(id, rules, registry, frame_effects);
+                self.foot_null_destination(id, rules, frame_effects);
                 return Ok(true);
             };
             target
@@ -897,7 +1009,6 @@ impl Simulation {
         &mut self,
         id: u64,
         rules: &RuleSet,
-        registry: Option<&OverlayTypeRegistry>,
         frame_effects: &mut FrameEffects<'_>,
     ) -> bool {
         let Some(actor) = self.substrate.entities.get(id) else {
@@ -912,7 +1023,7 @@ impl Simulation {
                 .get_mut(id)
                 .expect("same setter actor"),
         );
-        self.foot_null_destination(id, rules, registry, frame_effects);
+        self.foot_null_destination(id, rules, frame_effects);
         true
     }
 }

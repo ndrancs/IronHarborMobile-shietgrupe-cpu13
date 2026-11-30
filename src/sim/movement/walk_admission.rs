@@ -38,6 +38,7 @@ use crate::sim::world::FrameEffects;
 use crate::sim::world::ObjectSubstrate;
 use crate::sim::world::Simulation;
 use crate::sim::world::cell_overlay;
+use crate::sim::world::foot_can_enter;
 use crate::util::fixed_math::SIM_ZERO;
 use crate::util::lepton::GROUND_LEVEL_HEIGHT_LEPTONS;
 
@@ -121,7 +122,23 @@ impl Simulation {
             let height = ground_pose::query_object_cell_height(&cells, physical, on_bridge);
             (height, cells.lookup(packed))
         };
-        let code = self.foot_can_enter(
+        let code = foot_can_enter(
+            self.playfield_bounds(),
+            self.object_placement_scope_depth(),
+            &self.substrate.occupancy,
+            &self.substrate.raw_cell_occupation,
+            &self.substrate.entities,
+            &self.interner,
+            &self.terrain_objects,
+            &self.session,
+            &self.debug_tools,
+            &self.fog,
+            &self.house_alliances,
+            &self.team_script_vm,
+            &self.houses,
+            self.resolved_terrain.as_ref(),
+            self.overlay_grid.as_ref(),
+            &self.ares_firestorm,
             id,
             cell,
             InfantryEntryArgs {
@@ -235,7 +252,12 @@ impl Simulation {
                 //75BA0E..75BA27: ignore gate answer, then+64C=10. Neither
                 //timer nor path words are reset on this response.
                 crate::sim::gate_runtime::request_gate_open_for_cell(
-                    self,
+                    &mut self.substrate,
+                    &self.interner,
+                    &self.house_alliances,
+                    &self.houses,
+                    self.resolved_terrain.as_ref(),
+                    self.session.binary_frame(),
                     (packed.0 as u16, packed.1 as u16),
                     id,
                     rules,

@@ -482,13 +482,17 @@ pub struct ObjectSubstrate {
     /// The authoritative object store — serialized verbatim (NOT skipped).
     pub(in crate::sim) entities: Forked<EntityStore>,
     /// Synchronous Phobos limbo hook controls; stable saves restore enabled/idle.
-    #[cfg(feature = "phobos")]
     #[serde(skip)]
-    pub(crate) phobos_limbo_control: Forked<crate::sim::house_tracking::PhobosLimboControl>,
+    pub(crate) phobos_limbo_control: Forked<crate::sim::world::gated::PhobosLimboControl>,
     /// Separate AnimClass registry sharing the global object ID namespace and
     /// LogicVector with entities.
     #[serde(default)]
     pub(crate) anims: Forked<AnimStore>,
+    /// What new discoveries left for the world
+    /// ([`crate::sim::world::DiscoveryFollowUp`]); never saved: the world
+    /// applies them in the frame that left them.
+    #[serde(skip)]
+    pub(crate) discovery_follow_ups: Forked<crate::sim::world::DiscoveryFollowUps>,
     /// `VoxelAnimClass` registry — the flying VXL debris a death throws. Shares
     /// the global object-ID namespace and the LogicVector with entities and
     /// anims, exactly as native's `VoxelAnimClass::Constructor` does through
@@ -549,9 +553,9 @@ impl ObjectSubstrate {
             air_slots: Forked::new(AirSlotGrid::default()),
             base_reservations: Forked::new(CellReservationGrid::new()),
             entities: Forked::new(EntityStore::new()),
-            #[cfg(feature = "phobos")]
             phobos_limbo_control: Default::default(),
             anims: Forked::new(AnimStore::default()),
+            discovery_follow_ups: Default::default(),
             voxel_anims: Forked::new(VoxelAnimStore::default()),
             spotlights: Default::default(),
             particle_systems: Forked::new(ParticleSystemStore::default()),
@@ -731,9 +735,9 @@ super::fork::fork_helpers! {
     air_slots,
     base_reservations,
     entities,
-    #[cfg(feature = "phobos")]
     phobos_limbo_control,
     anims,
+    discovery_follow_ups,
     voxel_anims,
     spotlights,
     particle_systems,

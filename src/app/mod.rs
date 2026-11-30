@@ -83,6 +83,8 @@ pub(crate) mod input;
 pub use input::android_mouse;
 #[cfg(target_os = "android")]
 pub use input::android_hud;
+#[cfg(target_os = "android")]
+pub use input::android_stylus;
 pub(crate) mod lan_service;
 pub(crate) mod loading;
 #[cfg(target_os = "macos")]

@@ -20,8 +20,16 @@ use crate::sim::world::FrameEffects;
 pub mod jumpjet_flight;
 
 use crate::sim::cell_kernel::{WorldCoordinate, cell_center};
+use crate::sim::cell_rect::PlayfieldBounds;
 use crate::sim::components::DriveCoord;
 use crate::sim::find_nearby_cell::nearby_passable_cell;
+use crate::sim::houses::Houses;
+use crate::sim::mission::authority::mission_jumpjet_move_to_completion_exact;
+use crate::sim::overlay_grid::OverlayGrid;
+use crate::sim::pathfinding::PathGrid;
+use crate::sim::pathfinding::zone_map::ZoneGrid;
+use crate::sim::terrain_object::TerrainObjectStore;
+use crate::sim::world::ObjectSubstrate;
 use crate::sim::world::Simulation;
 use crate::sim::world::map_size_diamond;
 use crate::util::lepton::lepton_to_cell_packed;
@@ -173,38 +181,6 @@ impl JumpjetRuntime {
 
     pub fn landing_latched(&self) -> bool {
         self.landing_latched
-    }
-
-    /// Publish the in-progress instance before an owner callback, then keep
-    /// the instance that callback leaves installed. State1's class setter
-    /// returns at54BB32 before Mark and the phase3 write; State3's tail at
-    ///54C4FD reads the destination that setter changed. The working value is
-    /// never an independent destination authority across either callback.
-    /// A synchronous receiver can remove the owner or replace its locomotor.
-    /// In that case there is no installed Jumpjet to read back.
-    pub(crate) fn with_owner_call<R>(
-        &mut self,
-        sim: &mut Simulation,
-        id: u64,
-        call: impl FnOnce(&mut Simulation) -> R,
-    ) -> R {
-        *sim.substrate
-            .entities
-            .get_mut(id)
-            .and_then(|entity| entity.locomotor.as_mut())
-            .and_then(|locomotor| locomotor.jumpjet_runtime_mut())
-            .expect("Jumpjet callback retains its installed instance") = self.clone();
-        let result = call(sim);
-        if let Some(installed) = sim
-            .substrate
-            .entities
-            .get(id)
-            .and_then(|entity| entity.locomotor.as_ref())
-            .and_then(|locomotor| locomotor.jumpjet_runtime())
-        {
-            self.clone_from(installed);
-        }
-        result
     }
 
     #[cfg(any(test, feature = "test-support"))]
@@ -402,6 +378,38 @@ impl JumpjetRuntime {
     }
 }
 
+/// Publish `runtime`, the in-progress instance, before an owner callback, then
+/// keep the instance that callback leaves installed. State1's class setter
+/// returns at54BB32 before Mark and the phase3 write; State3's tail at
+///54C4FD reads the destination that setter changed. The working value is
+/// never an independent destination authority across either callback.
+/// A synchronous receiver can remove the owner or replace its locomotor.
+/// In that case there is no installed Jumpjet to read back.
+pub(crate) fn with_owner_call<R>(
+    runtime: &mut JumpjetRuntime,
+    sim: &mut Simulation,
+    id: u64,
+    call: impl FnOnce(&mut Simulation) -> R,
+) -> R {
+    *sim.substrate
+        .entities
+        .get_mut(id)
+        .and_then(|entity| entity.locomotor.as_mut())
+        .and_then(|locomotor| locomotor.jumpjet_runtime_mut())
+        .expect("Jumpjet callback retains its installed instance") = runtime.clone();
+    let result = call(sim);
+    if let Some(installed) = sim
+        .substrate
+        .entities
+        .get(id)
+        .and_then(|entity| entity.locomotor.as_ref())
+        .and_then(|locomotor| locomotor.jumpjet_runtime())
+    {
+        runtime.clone_from(installed);
+    }
+    result
+}
+
 /// 54D6D0's arm for an owner that is null or not a Unit (`0x0054D6D9..E7`): 4ACA10
 /// ([`super::bump_crush::pick_infantry_sublocation`]) selects the actual raw
 /// subcell, then ground height is sampled AGAIN at the returned XY. The
@@ -414,7 +422,7 @@ pub(crate) fn infantry_destination_coordinate(
     entities: &crate::sim::entity_store::EntityStore,
     rules: &crate::rules::ruleset::RuleSet,
     interner: &crate::sim::intern::StringInterner,
-    rng: &mut crate::util::forked::Forked<crate::sim::rng::SimRng>,
+    rng: &mut crate::sim::rng::SimRng,
 ) -> Option<DriveCoord> {
     let (slot, bridge) = super::bump_crush::pick_infantry_sublocation(
         Some(terrain),
@@ -447,22 +455,30 @@ pub(crate) fn infantry_destination_coordinate(
 /// Mutable owner/map receiver for one class order. The raw landing callback
 /// and NavCom publication execute before later reads in that same order.
 struct WorldOrderHost<'a> {
-    sim: &'a mut Simulation,
+    playfield_bounds: Option<PlayfieldBounds>,
+    playfield_size_height: Option<i32>,
+    substrate: &'a mut ObjectSubstrate,
+    interner: &'a crate::sim::intern::StringInterner,
+    terrain_objects: &'a TerrainObjectStore,
+    rng: &'a mut crate::sim::rng::SimRng,
+    zone_grid: Option<&'a ZoneGrid>,
+    path_grid_slot: &'a Option<std::sync::Arc<PathGrid>>,
+    resolved_terrain: &'a Option<crate::map::resolved_terrain::ResolvedTerrainGrid>,
+    overlays: Option<&'a OverlayGrid>,
+    binary_frame: u32,
     id: u64,
     rules: &'a crate::rules::ruleset::RuleSet,
 }
 
 impl WorldOrderHost<'_> {
     fn owner(&self) -> &crate::sim::game_entity::GameEntity {
-        self.sim
-            .substrate
+        self.substrate
             .entities
             .get(self.id)
             .expect("Jumpjet order owner exists")
     }
     fn terrain(&self) -> &crate::map::resolved_terrain::ResolvedTerrainGrid {
-        self.sim
-            .resolved_terrain
+        self.resolved_terrain
             .as_ref()
             .expect("Jumpjet order map admitted")
     }
@@ -474,17 +490,17 @@ impl WorldOrderHost<'_> {
     ) -> Option<(i16, i16)> {
         use crate::sim::find_nearby_cell::{NearbyArgs, NearbyFootprint};
         nearby_passable_cell(
-            self.sim.playfield_bounds(),
-            self.sim.playfield_size_height(),
-            &self.sim.substrate.occupancy,
-            &self.sim.substrate.raw_cell_occupation,
-            &self.sim.substrate.entities,
-            &self.sim.terrain_objects,
-            self.sim.zone_grid.as_ref(),
-            self.sim.path_grid.as_deref(),
-            self.sim.resolved_terrain.as_ref(),
-            self.sim.overlay_grid.as_ref(),
-            self.sim.session.binary_frame(),
+            self.playfield_bounds,
+            self.playfield_size_height,
+            &self.substrate.occupancy,
+            &self.substrate.raw_cell_occupation,
+            &self.substrate.entities,
+            self.terrain_objects,
+            self.zone_grid,
+            self.path_grid_slot.as_deref(),
+            self.resolved_terrain.as_ref(),
+            self.overlays,
+            self.binary_frame,
             (i32::from(seed.0), i32::from(seed.1)),
             NearbyArgs {
                 allow_bridge_cells,
@@ -503,9 +519,9 @@ impl WorldOrderHost<'_> {
 impl JumpjetOrderHost for WorldOrderHost<'_> {
     fn withdraw_landing(&mut self, destination: DriveCoord) {
         Simulation::object_raw_receiver_at(
-            &mut self.sim.substrate,
-            &self.sim.path_grid,
-            &self.sim.resolved_terrain,
+            &mut *self.substrate,
+            self.path_grid_slot,
+            self.resolved_terrain,
             self.id,
             destination,
             false,
@@ -573,13 +589,13 @@ impl JumpjetOrderHost for WorldOrderHost<'_> {
     fn infantry_destination(&mut self, centre: DriveCoord) -> Option<DriveCoord> {
         infantry_destination_coordinate(
             centre,
-            self.sim.resolved_terrain.as_ref().unwrap(),
-            &self.sim.substrate.raw_cell_occupation,
-            &self.sim.substrate.occupancy,
-            &self.sim.substrate.entities,
+            self.resolved_terrain.as_ref().unwrap(),
+            &self.substrate.raw_cell_occupation,
+            &self.substrate.occupancy,
+            &self.substrate.entities,
             self.rules,
-            &self.sim.interner,
-            &mut self.sim.scenario_rng,
+            self.interner,
+            &mut *self.rng,
         )
     }
     /// Move_To's store of the reached cell into NavCom (`0x0054B44B`).
@@ -587,7 +603,7 @@ impl JumpjetOrderHost for WorldOrderHost<'_> {
         let (x, y) = self
             .terrain()
             .native_cell_coord(self.cell_identity([destination.x, destination.y]));
-        let entity = self.sim.substrate.entities.get_mut(self.id).unwrap();
+        let entity = self.substrate.entities.get_mut(self.id).unwrap();
         let note = entity.note_names();
         entity.navigation.store_nav_com(
             Some(crate::sim::components::NavTargetRef::cell(
@@ -674,7 +690,21 @@ impl Simulation {
         map_size_diamond(self.playfield_bounds(), self.playfield_size_height())?;
         self.resolved_terrain.as_ref()?;
         self.with_jumpjet_process(id, |runtime, sim| {
-            let mut host = WorldOrderHost { sim, id, rules };
+            let mut host = WorldOrderHost {
+                playfield_bounds: sim.playfield_bounds(),
+                playfield_size_height: sim.playfield_size_height(),
+                substrate: &mut sim.substrate,
+                interner: &sim.interner,
+                terrain_objects: &sim.terrain_objects,
+                rng: &mut sim.scenario_rng,
+                zone_grid: sim.zone_grid.as_ref(),
+                path_grid_slot: &sim.path_grid,
+                resolved_terrain: &sim.resolved_terrain,
+                overlays: sim.overlay_grid.as_ref(),
+                binary_frame: sim.session.binary_frame(),
+                id,
+                rules,
+            };
             order(runtime, &mut host)
         })
     }
@@ -694,31 +724,57 @@ impl Simulation {
                 .entities
                 .get_mut(id)?
                 .clear_landing_for_deploy();
-            self.jumpjet_lift_ends_unload(id, rules);
+            jumpjet_lift_ends_unload(
+                &self.substrate.occupancy,
+                &mut self.substrate.entities,
+                &self.interner,
+                &self.houses,
+                self.resolved_terrain.as_ref(),
+                self.session.binary_frame(),
+                id,
+                rules,
+            );
         }
         Some(outcome)
     }
+}
 
-    /// `Move_To`'s lift tail (`0x0054B479..0x0054B4B1`): an owner whose
-    /// current mission (`GetCurrentMission`) is Unload queues Guard with
-    /// `commence_now`, raises the queued-mission bypass `+0xB8` and commences
-    /// it once ready.
-    fn jumpjet_lift_ends_unload(&mut self, id: u64, rules: &crate::rules::ruleset::RuleSet) {
-        use crate::sim::mission::authority::LiveReadyInputProvider;
-        let unloading = self.substrate.entities.get(id).is_some_and(|entity| {
-            entity.mission.effective().known() == Some(crate::sim::mission::MissionType::Unload)
-        });
-        if !unloading {
-            return;
-        }
-        let now = self.session.binary_frame();
-        let _ = self.mission_jumpjet_move_to_completion_exact(
-            id,
-            now,
-            &LiveReadyInputProvider { rules },
-        );
+/// `Move_To`'s lift tail (`0x0054B479..0x0054B4B1`): an owner whose
+/// current mission (`GetCurrentMission`) is Unload queues Guard with
+/// `commence_now`, raises the queued-mission bypass `+0xB8` and commences
+/// it once ready.
+fn jumpjet_lift_ends_unload(
+    occupancy: &crate::sim::occupancy::OccupancyGrid,
+    entities: &mut crate::sim::entity_store::EntityStore,
+    interner: &crate::sim::intern::StringInterner,
+    houses: &Houses,
+    terrain: Option<&crate::map::resolved_terrain::ResolvedTerrainGrid>,
+    binary_frame: u32,
+    id: u64,
+    rules: &crate::rules::ruleset::RuleSet,
+) {
+    use crate::sim::mission::authority::LiveReadyInputProvider;
+    let unloading = entities.get(id).is_some_and(|entity| {
+        entity.mission.effective().known() == Some(crate::sim::mission::MissionType::Unload)
+    });
+    if !unloading {
+        return;
     }
+    let now = binary_frame;
+    let _ = mission_jumpjet_move_to_completion_exact(
+        occupancy,
+        entities,
+        interner,
+        houses,
+        terrain,
+        binary_frame,
+        id,
+        now,
+        &LiveReadyInputProvider { rules },
+    );
+}
 
+impl Simulation {
     /// [`JumpjetRuntime::stop_moving`] on a Jumpjet owner, with what follows it
     /// on the owner: a lift ends an Unload, and a failed search kills a live
     /// owner with the C4 warhead before its destination is cleared. Answers
@@ -728,7 +784,6 @@ impl Simulation {
         &mut self,
         id: u64,
         rules: &crate::rules::ruleset::RuleSet,
-        registry: Option<&crate::rules::overlay_types::OverlayTypeRegistry>,
         frame_effects: &mut FrameEffects<'_>,
     ) -> bool {
         if self.object_placement_scope_active() {
@@ -752,12 +807,21 @@ impl Simulation {
                     if let Some(entity) = self.substrate.entities.get_mut(id) {
                         entity.clear_landing_for_deploy();
                     }
-                    self.jumpjet_lift_ends_unload(id, rules);
+                    jumpjet_lift_ends_unload(
+                        &self.substrate.occupancy,
+                        &mut self.substrate.entities,
+                        &self.interner,
+                        &self.houses,
+                        self.resolved_terrain.as_ref(),
+                        self.session.binary_frame(),
+                        id,
+                        rules,
+                    );
                 }
                 true
             }
             Some(StopOutcome::SearchFailed) => {
-                self.jumpjet_failed_stop(id, rules, registry, frame_effects);
+                self.jumpjet_failed_stop(id, rules, frame_effects);
                 true
             }
         }
@@ -771,7 +835,6 @@ impl Simulation {
         &mut self,
         id: u64,
         rules: &crate::rules::ruleset::RuleSet,
-        registry: Option<&crate::rules::overlay_types::OverlayTypeRegistry>,
         frame_effects: &mut FrameEffects<'_>,
     ) {
         let Some(health) = self.substrate.entities.get(id).map(|e| e.health.current()) else {
@@ -780,7 +843,7 @@ impl Simulation {
         if health <= 0 {
             return;
         }
-        self.receive_own_health_c4(id, rules, registry, frame_effects);
+        self.receive_own_health_c4(id, rules, Some(rules.overlay_registry()), frame_effects);
         // Read the retained live owner only AFTER synchronous damage/lifecycle.
         if let Some(state) = self
             .substrate
@@ -888,7 +951,7 @@ mod tests {
         occupancy: &'a OccupancyGrid,
         entities: &'a EntityStore,
         interner: &'a StringInterner,
-        rng: &'a mut Forked<SimRng>,
+        rng: &'a mut SimRng,
         fail: bool,
     }
 

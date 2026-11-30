@@ -19,6 +19,7 @@ use crate::sim::movement::foot_path::foot_path_zone_precheck;
 use crate::sim::movement::walk_admission::walk_short_path_receiver;
 use crate::sim::world::FrameEffects;
 use crate::sim::world::Simulation;
+use crate::sim::world::infantry_can_enter;
 
 /// Infantry 0x51DAF6..0x51DB44: the action the failed-path receiver requests
 /// from `Do_Action` before it tests the current cell.
@@ -130,7 +131,6 @@ impl Simulation {
         &mut self,
         id: u64,
         rules: &RuleSet,
-        registry: Option<&OverlayTypeRegistry>,
         frame_effects: &mut FrameEffects<'_>,
     ) -> Result<(), String> {
         let actor = self
@@ -172,7 +172,23 @@ impl Simulation {
         // A Can_Enter_Cell input VERA lacks (a terrain without the owner's
         // speed row) leaves the +6DC byte as it was; the Stop below still runs,
         // as the native call always reaches it.
-        let answer = self.infantry_can_enter(
+        let answer = infantry_can_enter(
+            self.playfield_bounds(),
+            self.object_placement_scope_depth(),
+            &self.substrate.occupancy,
+            &self.substrate.raw_cell_occupation,
+            &self.substrate.entities,
+            &self.interner,
+            &self.terrain_objects,
+            &self.session,
+            &self.debug_tools,
+            &self.fog,
+            &self.house_alliances,
+            &self.team_script_vm,
+            &self.houses,
+            self.resolved_terrain.as_ref(),
+            self.overlay_grid.as_ref(),
+            &self.ares_firestorm,
             id,
             cell,
             InfantryEntryArgs {
@@ -202,7 +218,7 @@ impl Simulation {
             return Err("Stop_Driver requires a locomotor".into());
         }
         //0x4D55C0 -> ILocomotion +0x48.
-        self.locomotor_stop_moving(id, rules, registry, frame_effects)
+        self.locomotor_stop_moving(id, rules, frame_effects)
     }
 
     fn finish_failed_walk_process(

@@ -37,10 +37,15 @@ use crate::sim::entity_store::EntityStore;
 use crate::sim::game_entity::GameEntity;
 use crate::sim::movement::foot_coordinate::foot_navigation_coordinate;
 use crate::sim::movement::foot_path::foot_can_reach_navigation_cell;
+use crate::sim::slave_manager::slave_is_full;
 use crate::sim::world::FrameChannel;
 use crate::sim::world::FrameEffects;
 use crate::sim::world::Simulation;
 use crate::sim::world::damage_consequences::DamageCommitReceipt;
+use crate::sim::world::effective_shared_cell_dummy;
+use crate::sim::world::infantry_can_enter;
+use crate::sim::world::leave_dead_body;
+use crate::sim::world::object_ai_post_movement_promote_one;
 
 pub(crate) const DO_READY: i32 = 0;
 pub(crate) const DO_GUARD: i32 = 1;
@@ -325,7 +330,7 @@ impl Simulation {
         //Carry's count after remapping. The slave owner retains the only cargo.
         let mut requested = if requested == DO_WALK
             && actor.seldom.slave.owner().is_some()
-            && self.slave_is_full(id, rules)
+            && slave_is_full(&self.substrate.entities, &self.interner, id, rules)
         {
             DO_CARRY
         } else {
@@ -341,7 +346,10 @@ impl Simulation {
                 let cells = crate::map::resolved_terrain::NativeCellQuery::canonical(terrain);
                 cells.land_type(cells.lookup(packed))
             } else {
-                let dummy = self.effective_shared_cell_dummy();
+                let dummy = effective_shared_cell_dummy(
+                    self.resolved_terrain.as_ref(),
+                    &self.shared_cell_dummy,
+                );
                 dummy.stamp_coord(i32::from(packed.0), i32::from(packed.1));
                 dummy.land_type()
             };
@@ -482,8 +490,7 @@ impl Simulation {
         // re-enters Stop_Driver, whose own Do_Action finds the action it
         // just wrote. The Can_Enter_Cell it runs reads no overlay here.
         if actor.health.current() == 0
-            && let Err(cause) =
-                self.infantry_stop_driver(id, rules, Some(rules.overlay_registry()), effects)
+            && let Err(cause) = self.infantry_stop_driver(id, rules, effects)
         {
             log::debug!("infantry {id} Do_Action Stop_Driver: {cause}");
         }
@@ -568,7 +575,15 @@ impl Simulation {
             receipt.bridge_state_changed = capture.bridge_state_changed;
             return Ok(receipt);
         }
-        self.object_ai_post_movement_promote_one(id, rules);
+        object_ai_post_movement_promote_one(
+            &mut self.substrate,
+            &self.interner,
+            &self.houses,
+            self.resolved_terrain.as_ref(),
+            self.session.binary_frame(),
+            id,
+            rules,
+        );
         //51BF0B is after Process and the second Ready/Commence, including a
         // retained death sequence. Shared DoAction decides stance refusal.
         let bridge_changed = self.infantry_fear_turn(id, rules, registry, effects)?;
@@ -707,7 +722,30 @@ impl Simulation {
                     false
                 }
                 11..=15 => {
-                    self.leave_dead_body(id, rules);
+                    leave_dead_body(
+                        self.object_placement_scope_depth(),
+                        &mut self.substrate,
+                        &mut self.interner,
+                        &mut self.terrain_objects,
+                        &self.ore_growth_config,
+                        &mut self.ore_growth_state,
+                        &self.session,
+                        &mut self.scenario_rng,
+                        &mut self.native_unique_ids,
+                        &mut self.lifecycle_test_events,
+                        &mut self.sound_events,
+                        &mut self.projectiles,
+                        &mut self.waves,
+                        &mut self.houses,
+                        &mut self.resolved_terrain,
+                        &self.shared_cell_dummy,
+                        &mut self.overlay_grid,
+                        &mut self.smudge_grid,
+                        &mut self.dirty_cells,
+                        &mut self.alpha_shapes,
+                        id,
+                        rules,
+                    );
                     self.uninit_with_context(
                         id,
                         crate::sim::world::UninitContext::new(rules).with_effects(effects),
@@ -865,7 +903,7 @@ impl Simulation {
         if let Some(z) = deck_z {
             // SetHeight at 0x00522B7D uses a relative lift. A fixed deck is
             // absolute and an ordinary crash may still have OnBridge clear.
-            self.set_object_z(id, z, rules, Some(rules.overlay_registry()), effects);
+            self.set_object_z(id, z, rules, Some(rules.overlay_registry()));
         } else {
             let height = if high_bridge {
                 crate::util::lepton::BRIDGE_DECK_HEIGHT_LEPTONS
@@ -934,7 +972,23 @@ impl Simulation {
                 self.resolved_terrain.as_ref(),
                 id,
             )?);
-            let answer = self.infantry_can_enter(
+            let answer = infantry_can_enter(
+                self.playfield_bounds(),
+                self.object_placement_scope_depth(),
+                &self.substrate.occupancy,
+                &self.substrate.raw_cell_occupation,
+                &self.substrate.entities,
+                &self.interner,
+                &self.terrain_objects,
+                &self.session,
+                &self.debug_tools,
+                &self.fog,
+                &self.house_alliances,
+                &self.team_script_vm,
+                &self.houses,
+                self.resolved_terrain.as_ref(),
+                self.overlay_grid.as_ref(),
+                &self.ares_firestorm,
                 id,
                 cells.lookup(here),
                 super::infantry_entry::InfantryEntryArgs {

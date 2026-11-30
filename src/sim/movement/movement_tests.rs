@@ -20,8 +20,9 @@ use crate::util::fixed_math::{SIM_ONE, SIM_ZERO, SimFixed};
 
 /// A Drive route through a tube: the track to the entrance ends, and the
 /// same Process's Process_Track(1) takes the tube word
-/// ([`Simulation::track_tube_head`], `0x004B1297..0x004B148E`). TubeMovement
-/// then carries the unit to the exit (`0x007359F0`), its destination: the
+/// ([`crate::sim::movement::tube_movement::track_tube_head`],
+/// `0x004B1297..0x004B148E`). TubeMovement then carries the unit to the exit
+/// (`0x007359F0`), its destination: the
 /// exit's NavCom test scatters it off that Cell (`0x00736005..0x00736028`).
 #[test]
 fn ordinary_drive_retires_selector_before_entering_an_explicit_tube() {
@@ -445,7 +446,6 @@ fn walk_path_timer_waits_without_double_aging_or_losing_owner_state() {
         assert!(sim.set_infantry_null_destination(
             1,
             crate::rules::ruleset::RuleSet::empty_for_test(),
-            None,
             &mut crate::sim::world::FrameEffects::default()
         ));
         let actor = sim.substrate.entities.get(1).unwrap();
@@ -837,7 +837,7 @@ fn walk_arrival_keeps_list_order_and_snapshot_continuation() {
     );
     // Publish after supplying map geometry, matching the native load phase.
     assert!(sim.rebuild_dynamic_navigation(&rules));
-    sim.intern_rule_type_ids(&rules);
+    intern_rule_type_ids(&mut sim.interner, &rules);
     sim.resolve_type_handles(&rules);
     let walker = sim
         .spawn_object_at_height("E1", "Americans", 1, 1, 0, 0, &rules)
@@ -937,7 +937,13 @@ fn walk_arrival_keeps_list_order_and_snapshot_continuation() {
                         .native_zone_source_size(),
                     sim.bridge_state.as_ref().unwrap().native_zone_source_size(),
                 );
-                loaded.retain_process_state_for_load(
+                retain_process_state_for_load(
+                    &mut loaded.substrate.raw_cell_occupation,
+                    &mut loaded.session,
+                    &mut loaded.main_rng,
+                    &mut loaded.mapgen_rng,
+                    &mut loaded.resolved_terrain,
+                    &mut loaded.shared_cell_dummy,
                     crate::sim::world::SnapshotProcessState::Live(&sim),
                 );
                 loaded.restore_after_snapshot_load().unwrap();
@@ -1312,7 +1318,7 @@ fn walk_scene(
     ))
     .unwrap();
     let mut sim = Simulation::with_seed(seed);
-    sim.intern_rule_type_ids(&rules);
+    intern_rule_type_ids(&mut sim.interner, &rules);
     sim.resolve_type_handles(&rules);
     let owner = sim.interner.intern("Americans");
     sim.houses
@@ -1350,7 +1356,7 @@ fn walk_move(
 }
 
 fn walk_frame(sim: &mut Simulation, rules: &crate::rules::ruleset::RuleSet) {
-    let grid = sim.path_grid_snapshot();
+    let grid = path_grid_snapshot(&sim.path_grid);
     sim.advance_tick(&[], Some(rules), grid.as_deref(), None, 67);
 }
 
@@ -1532,7 +1538,10 @@ use crate::rules::locomotor_type::{LocomotorKind, MovementZone};
 use crate::sim::movement::locomotor::LocomotorState;
 use crate::sim::movement::tick_movement_with_grid;
 use crate::sim::pathfinding::PathGrid;
+use crate::sim::world::intern_rule_type_ids;
 use crate::sim::world::map_size_diamond;
+use crate::sim::world::path_grid_snapshot;
+use crate::sim::world::retain_process_state_for_load;
 
 // --- Sharp-turn substitute: path-node accounting ---
 
