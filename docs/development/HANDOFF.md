@@ -1,13 +1,14 @@
 # Iron Harbor Mobile handoff
 
-## Active task — B69 diagnostics and startup/mod compatibility candidate (2026-12-01)
+## Active task — B69 released; device validation pending (2026-12-01)
 
-- Branch `android-new`, base B68 commit `93aed6f7887ffc838bbfff938f811b5b113b5cc3`. Source edits are uncommitted and must be reviewed before pushing. Preserve pre-existing untracked `.wrangler/` and `out/`.
+- Branch `android-new` includes release source `908053e50284b6b8b7cee6fa8a64e958826c99e9`; worktree should be clean except pre-existing untracked `.wrangler/` and `out/`, which must be preserved.
 - B68 archive registration is measured at 165 ms, not the reported 49.190 s. The broad pause is before window/GPU setup. B69 instruments the actual option read, language initialization, mod catalog/DLL metadata scan, classic RA2 probe, mod resource declarations and total resource resolution.
 - Explicit `IniProfile::Mo` now skips classic RA2 profile probing. Regression fixture adds a loose `rules.ini` next to MO INIs and checks MO resource/archive selection remains unchanged. Keep the classic detection for eligible non-MO profiles.
 - B68 selected MO roots but did not register optional `thememo.mix` / `expandmo94.mix`; some theme tracks were unavailable. B69 adds an actionable engine warning when those optional archives are absent. The user still has to install their legally obtained MO soundtrack package.
 - Diagnostic export rejects perf CSV files older than 24 hours by filesystem mtime and documents omission; it does not delete any capture. Focused JVM cases cover fresh and stale exports. Workflow release metadata is advanced to B69 / code 276, with CI filters covering the asset-manager regression and JVM archive tests.
-- No local Cargo/Rust/Gradle/APK build or test. Next: `git diff --check`, inspect exact diff, commit as `release: B69 ...`, push normally, monitor Actions, fix deterministic failures, verify signed APK/manifest/ARM64/alignment/source SHAs, then inspect the B69 release.
+- Actions run [46474369318](https://github.com/shietgrupe-cpu13/IronHarborMobile/actions/runs/46474369318) passed engine/JVM tests, shipping ARM64 compilation, signing and APK identity/ABI/alignment verification. sccache: 3 Rust hits, 2 misses; host regression cache: 3 hits, 1 miss. Public stable release: [android-b69](https://github.com/shietgrupe-cpu13/IronHarborMobile/releases/tag/android-b69); direct APK [IronHarborMobile.B69.apk](https://github.com/shietgrupe-cpu13/IronHarborMobile/releases/download/android-b69/IronHarborMobile.B69.apk), SHA-256 `c6ba02643547f2b6b2d1989b49a3dfae02d8dbb33504205e114b4221e7342e0e`, versionCode 276.
+- Release body was edited after publication to restore the missing rules.ini filename (Bash interpreted Markdown backticks in the original here-document as command substitutions). The APK asset/hash and validated source revision did not change.
 - Device validation is still required for total cold/warm MO startup time and actual music playback. No equivalent B68/B69 gameplay capture exists, so do not claim FPS, frame pacing, memory, thermal, battery, Ares armor, TMP, AI or LAN fixes. Need a fresh exported CSV and same map/mod/workload for those comparisons.
 
 ## Prior CI checkpoint — parallel Android workflow (2026-11-28)

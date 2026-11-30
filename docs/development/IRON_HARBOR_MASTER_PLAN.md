@@ -16,7 +16,8 @@ Deliver the original Iron Harbor mobile frontend on the latest compatible YuriPl
 - B68 is the current validated baseline. Latest B68 diagnostics report a 49.190 s pre-window selection phase; archive registration is 165 ms, so it is not the measured bottleneck. B69 instruments the actual selection substeps and skips the classic RA2 detector under an explicitly selected MO profile.
 - B68 MO logs show optional `thememo.mix` and `expandmo94.mix` absent while several music entries are unavailable. B69 reports missing optional package names and installation guidance; it does not redistribute soundtrack files.
 - B69 diagnostic export omits performance CSV captures older than 24 hours and explains the omission. Available CSV data is stale and not comparable to an equivalent workload; no FPS, thermal, battery, memory, Ares, TMP, AI or LAN result may be claimed from it.
-- B69 source and release metadata are being validated through the existing GitHub Actions workflow only. Physical-device startup, actual MO soundtrack playback and same-workload performance checks remain required after the APK is built.
+- B69 source `908053e50284b6b8b7cee6fa8a64e958826c99e9` passed Actions run [46474369318](https://github.com/shietgrupe-cpu13/IronHarborMobile/actions/runs/46474369318); stable release [android-b69](https://github.com/shietgrupe-cpu13/IronHarborMobile/releases/tag/android-b69) is published. The signed ARM64 APK SHA-256 is `c6ba02643547f2b6b2d1989b49a3dfae02d8dbb33504205e114b4221e7342e0e`.
+- Physical-device startup, actual MO soundtrack playback and same-workload performance checks remain required. Ares armor, TMP, AI and LAN reports remain unresolved pending effective mod files and reproducible scenarios; no FPS/thermal/battery gain is claimed from the stale B68 capture.
 
 ## 2. Repository guardrails
 
