@@ -216,7 +216,7 @@ pub(crate) fn load(dir: &Path) -> Option<Arc<CustomMusicLibrary>> {
         }
     }
     found.sort_by(|left, right| left.0.cmp(&right.0).then_with(|| left.1.cmp(&right.1)));
-    let tracks = found
+    let tracks: Vec<CustomTrack> = found
         .into_iter()
         .enumerate()
         .map(|(index, (stem, path, format))| CustomTrack {

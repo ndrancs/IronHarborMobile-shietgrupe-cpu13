@@ -1840,7 +1840,7 @@ mod tests {
         let mix = crate::map::source::test_support::make_new_format_mix_bytes(&[
             ("ArchiveAud.aud", aud.as_slice()),
             ("ArchiveMp3.mp3", mp3.as_slice()),
-            ("ArchiveOgg.ogg", ogg.as_slice()),
+            ("ArchiveOgg.ogg", ogg),
             ("ArchiveFlac.flac", flac.as_slice()),
         ]);
         std::fs::write(dir.path().join("thememd.mix"), mix).expect("write mod audio MIX");
@@ -2089,7 +2089,7 @@ mod tests {
             5,
             "global repeat returns prev"
         );
-        let empty = ThemeRuntime::with_entries(Vec::new());
+        let mut empty = ThemeRuntime::with_entries(Vec::new());
         assert_eq!(empty.next_song(-1, &mut no_draw), 0);
     }
 

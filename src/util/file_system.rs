@@ -33,7 +33,7 @@ pub(crate) fn is_link(metadata: &std::fs::Metadata) -> bool {
 
 /// Open a regular file from its directory entry and recheck the opened handle.
 #[cfg(not(all(feature = "wasm", target_arch = "wasm32", target_os = "unknown")))]
-pub(crate) fn regular_file(path: &std::path::Path) -> std::io::Result<std::fs::File> {
+pub fn regular_file(path: &std::path::Path) -> std::io::Result<std::fs::File> {
     use std::{fs::OpenOptions, io};
     let invalid = || {
         io::Error::new(
