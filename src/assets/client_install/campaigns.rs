@@ -30,16 +30,18 @@ pub(super) fn read(
     root: &Path,
     definitions: &ClientIni,
     theme_dir: Option<&str>,
+    paths: &mut super::case_insensitive_path::Index,
 ) -> Result<Option<Vec<ClientCampaign>>, String> {
     let mut catalog = CampaignReader {
         root,
+        paths,
         rows: Vec::new(),
         visited_rows: 0,
     };
     // CampaignStory.ini documents the chapter-button and group formats in
     // the selector itself. Only the active resource names a menu; adjacent
     // backups and unlisted Battle*.ini files do not add missions.
-    if let Some(path) = theme_file(root, theme_dir, "CampaignStory.ini")? {
+    if let Some(path) = theme_file(root, theme_dir, "CampaignStory.ini", catalog.paths)? {
         let selector = ClientIni::read(&path)?;
         let chapters = selector.entries("ChapterButtons");
         if chapters.len() > MAX_CATALOGS {
@@ -75,8 +77,8 @@ pub(super) fn read(
     // IgnoreBattleIni); BattleFSFileName defaults to BattleFS.ini in INI/.
     // Numbered BattleFSFileName entries go with btnNewCampaign2, etc.
     // https://github.com/CnCNet/xna-cncnet-client/blob/6bc55d45/DXMainClient/DXGUI/Campaign/CampaignSelector.cs
-    let menu =
-        theme_file(root, theme_dir, "MainMenu.ini")?.and_then(|path| ClientIni::read(&path).ok());
+    let menu = theme_file(root, theme_dir, "MainMenu.ini", catalog.paths)?
+        .and_then(|path| ClientIni::read(&path).ok());
     let label = |section: &str| {
         menu.as_ref()?
             .value(section, "Text")
@@ -129,6 +131,7 @@ pub(super) fn read(
 
 struct CampaignReader<'a> {
     root: &'a Path,
+    paths: &'a mut super::case_insensitive_path::Index,
     rows: Vec<ClientCampaign>,
     visited_rows: usize,
 }
@@ -140,7 +143,7 @@ impl CampaignReader<'_> {
         chapter: &str,
         groups: &BTreeMap<String, &str>,
     ) -> Result<bool, String> {
-        let source = resolve_file(self.root, name)
+        let source = resolve_file(self.root, name, self.paths)
             .and_then(|path| path.map(|path| ClientIni::read(&path)).transpose());
         let ini = match source {
             Ok(Some(ini)) => ini,
@@ -168,12 +171,15 @@ impl CampaignReader<'_> {
                 header = description;
                 continue;
             }
-            let (scenario, loose_scenario, available) = match resolve_file(self.root, scenario) {
-                Ok(Some(path)) => (relative_file_name(self.root, &path)?, true, true),
-                Ok(None) if !scenario.contains(['/', '\\']) => (scenario.to_owned(), false, true), // MIX
-                Ok(None) => (scenario.replace('\\', "/"), true, false),
-                Err(_) => continue,
-            };
+            let (scenario, loose_scenario, available) =
+                match resolve_file(self.root, scenario, self.paths) {
+                    Ok(Some(path)) => (relative_file_name(self.root, &path)?, true, true),
+                    Ok(None) if !scenario.contains(['/', '\\']) => {
+                        (scenario.to_owned(), false, true) // MIX
+                    }
+                    Ok(None) => (scenario.replace('\\', "/"), true, false),
+                    Err(_) => continue,
+                };
             let group = ini
                 .value(id, "Group")
                 .filter(|s| !s.is_empty())

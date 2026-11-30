@@ -158,23 +158,41 @@ impl ClientInstall {
     pub(crate) fn read_with_resource_dlls(
         root: &Path,
     ) -> Result<(Option<Self>, ResourceDlls), String> {
+        let mut paths = case_insensitive_path::Index::default();
+        let result = Self::read_with_path_index(root, &mut paths);
+        #[cfg(target_os = "android")]
+        log::info!(
+            "Android client catalog listed {} unique directories",
+            paths.directory_read_count()
+        );
+        result
+    }
+
+    fn read_with_path_index(
+        root: &Path,
+        paths: &mut case_insensitive_path::Index,
+    ) -> Result<(Option<Self>, ResourceDlls), String> {
         let root = canonical(root)?;
-        let Some(definitions) = resolve_file(&root, "Resources/ClientDefinitions.ini")? else {
+        let Some(definitions) =
+            resolve_file(&root, "Resources/ClientDefinitions.ini", paths)?
+        else {
             return Ok((None, ResourceDlls::All));
         };
         let definitions = ClientIni::read(&definitions)?;
         let resource_dlls = ResourceDlls::from_launch(&definitions);
-        let theme_dir = selected_theme_dir(&root, &definitions);
+        let theme_dir = selected_theme_dir(&root, &definitions, paths);
         let mut client = Self {
             maps: Vec::new(),
             modes: Vec::new(),
-            campaigns: campaigns::read(&root, &definitions, theme_dir).unwrap_or_else(|error| {
-                log::warn!("Skipping the client's campaign catalog: {error}");
-                Some(Vec::new())
-            }),
-            theme: read_theme(&root, theme_dir),
+            campaigns: campaigns::read(&root, &definitions, theme_dir, paths).unwrap_or_else(
+                |error| {
+                    log::warn!("Skipping the client's campaign catalog: {error}");
+                    Some(Vec::new())
+                },
+            ),
+            theme: read_theme(&root, theme_dir, paths),
         };
-        match client.read_multiplayer(&root, &definitions) {
+        match client.read_multiplayer(&root, &definitions, paths) {
             Ok(false) if client.campaigns.is_none() => return Ok((None, resource_dlls)),
             Err(error) => {
                 log::warn!("Skipping the client's multiplayer catalog: {error}");
@@ -184,11 +202,18 @@ impl ClientInstall {
         Ok((Some(client), resource_dlls))
     }
 
-    fn read_multiplayer(&mut self, root: &Path, definitions: &ClientIni) -> Result<bool, String> {
+    fn read_multiplayer(
+        &mut self,
+        root: &Path,
+        definitions: &ClientIni,
+        paths: &mut case_insensitive_path::Index,
+    ) -> Result<bool, String> {
         let catalog_name = definitions
             .value("Settings", "MPMapsPath")
             .filter(|name| !name.is_empty());
-        let Some(catalog) = resolve_file(root, catalog_name.unwrap_or("INI/MPMaps.ini"))? else {
+        let Some(catalog) =
+            resolve_file(root, catalog_name.unwrap_or("INI/MPMaps.ini"), paths)?
+        else {
             return match catalog_name {
                 Some(name) => Err(format!("Client map catalog is unavailable: {name}")),
                 None => Ok(false),
@@ -244,7 +269,7 @@ impl ClientInstall {
             {
                 continue;
             }
-            let Some(mode) = read_mode(root, &catalog, name)? else {
+            let Some(mode) = read_mode(root, &catalog, name, paths)? else {
                 continue;
             };
             modes.push(mode);
@@ -258,7 +283,7 @@ impl ClientInstall {
             if name.is_empty() || unsupported(&catalog, name, false) {
                 continue;
             }
-            let map_path = resolve_file(root, &format!("{name}.{extension}"))?;
+            let map_path = resolve_file(root, &format!("{name}.{extension}"), paths)?;
             let Some(map_path) = map_path else { continue };
             let memberships = catalog.value(name, "GameModes").unwrap_or("Default");
             let game_modes: Vec<String> = memberships
@@ -321,14 +346,18 @@ fn theme_entry(value: &str) -> Option<(&str, &str)> {
     (!name.is_empty()).then_some((name, path.trim()))
 }
 
-fn selected_theme_dir<'a>(root: &Path, definitions: &'a ClientIni) -> Option<&'a str> {
+fn selected_theme_dir<'a>(
+    root: &Path,
+    definitions: &'a ClientIni,
+    paths: &mut case_insensitive_path::Index,
+) -> Option<&'a str> {
     // CnCNet ClientConfiguration.cs and UserINISettings.cs: [Themes] lists
     // name,directory pairs. The user's Theme defaults to entry 0.
     // https://github.com/CnCNet/xna-cncnet-client/tree/0ebe0d60/ClientCore
     let settings_file = definitions
         .value("Settings", "SettingsFile")
         .unwrap_or("Settings.ini");
-    let settings = resolve_file(root, settings_file)
+    let settings = resolve_file(root, settings_file, paths)
         .ok()
         .flatten()
         .and_then(|path| ClientIni::read(&path).ok());
@@ -353,49 +382,68 @@ fn selected_theme_dir<'a>(root: &Path, definitions: &'a ClientIni) -> Option<&'a
         .filter(|directory| !directory.is_empty())
 }
 
-fn theme_file(root: &Path, directory: Option<&str>, name: &str) -> Result<Option<PathBuf>, String> {
+fn theme_file(
+    root: &Path,
+    directory: Option<&str>,
+    name: &str,
+    paths: &mut case_insensitive_path::Index,
+) -> Result<Option<PathBuf>, String> {
     // Startup.cs and GameClass.cs search the chosen resource directory
     // before the base Resources. Theme directories can end in a separator.
     path_parts(name)?;
     if let Some(directory) = directory {
         let directory = directory.trim_end_matches(['/', '\\']);
-        if let Some(path) = resolve_file(root, &format!("Resources/{directory}/{name}"))? {
+        if let Some(path) = resolve_file(root, &format!("Resources/{directory}/{name}"), paths)? {
             return Ok(Some(path));
         }
     }
-    resolve_file(root, &format!("Resources/{name}"))
+    resolve_file(root, &format!("Resources/{name}"), paths)
 }
 
-fn read_theme(root: &Path, directory: Option<&str>) -> ClientTheme {
-    let resource = |name: &str| theme_file(root, directory, name).ok().flatten();
+fn read_theme(
+    root: &Path,
+    directory: Option<&str>,
+    paths: &mut case_insensitive_path::Index,
+) -> ClientTheme {
+    let resource = |name: &str, paths: &mut case_insensitive_path::Index| {
+        theme_file(root, directory, name, paths).ok().flatten()
+    };
     // GameLobbyBase.Initialize loads gamelobbybg.png before loading the
     // window's INI. INItializableWindow reads the named theme INI first.
-    let skirmish = resource("SkirmishLobby.ini").and_then(|path| ClientIni::read(&path).ok());
+    let skirmish = resource("SkirmishLobby.ini", paths)
+        .and_then(|path| ClientIni::read(&path).ok());
     let background = skirmish
         .as_ref()
         .and_then(|ini| ini.value("SkirmishLobby", "BackgroundTexture"))
         .unwrap_or("gamelobbybg.png");
     ClientTheme {
-        startup_splash: resource("splashScreen.png"),
-        skirmish_background: resource(background),
+        startup_splash: resource("splashScreen.png", paths),
+        skirmish_background: resource(background, paths),
     }
 }
 
 // Missing explicitly named code omits the mode. A missing implicit default
 // remains None, as the client's IniFile constructor reads it as an empty file.
-fn read_mode(root: &Path, ini: &ClientIni, name: &str) -> Result<Option<ClientMode>, String> {
+fn read_mode(
+    root: &Path,
+    ini: &ClientIni,
+    name: &str,
+    paths: &mut case_insensitive_path::Index,
+) -> Result<Option<ClientMode>, String> {
     let map_code = if let Some(legacy) = ini
         .value(name, "CustomIniPath")
         .filter(|value| !value.is_empty())
     {
-        match resolve_file(root, legacy)? {
+        match resolve_file(root, legacy, paths)? {
             Some(path) => Some(path),
             None => {
                 let parts = path_parts(legacy)?;
                 if parts.len() != 2 || !parts[0].eq_ignore_ascii_case("INI") {
                     return Ok(None);
                 }
-                let Some(path) = resolve_file(root, &format!("INI/Map Code/{}", parts[1]))? else {
+                let Some(path) =
+                    resolve_file(root, &format!("INI/Map Code/{}", parts[1]), paths)?
+                else {
                     return Ok(None);
                 };
                 Some(path)
@@ -409,7 +457,7 @@ fn read_mode(root: &Path, ini: &ClientIni, name: &str) -> Result<Option<ClientMo
         let code_name = explicit.unwrap_or(&default);
         // Validate before prefixing, so an absolute path cannot become relative.
         path_parts(code_name)?;
-        let code = resolve_file(root, &format!("INI/Map Code/{code_name}"))?;
+        let code = resolve_file(root, &format!("INI/Map Code/{code_name}"), paths)?;
         if explicit.is_some() && code.is_none() {
             return Ok(None);
         }
@@ -515,7 +563,8 @@ fn relative_file_name(root: &Path, path: &Path) -> Result<String, String> {
 /// Resolve a launcher's relative file, preserving its caller's root spelling.
 pub fn resolve_client_file(root: &Path, name: &str) -> Result<Option<PathBuf>, String> {
     let base = canonical(root)?;
-    let Some(path) = resolve_file(&base, name)? else {
+    let mut paths = case_insensitive_path::Index::default();
+    let Some(path) = resolve_file(&base, name, &mut paths)? else {
         return Ok(None);
     };
     Ok(Some(root.join(relative_file_name(&base, &path)?)))
@@ -545,10 +594,14 @@ impl ClientCampaign {
 
 /// Resolve every component case-insensitively, checking symlinks before
 /// descending. The returned spelling is the actual file, not the request.
-fn resolve_file(root: &Path, name: &str) -> Result<Option<PathBuf>, String> {
+fn resolve_file(
+    root: &Path,
+    name: &str,
+    paths: &mut case_insensitive_path::Index,
+) -> Result<Option<PathBuf>, String> {
     let mut path = root.to_owned();
     for part in path_parts(name)? {
-        let Some(found) = case_insensitive_path::find(&path, part) else {
+        let Some(found) = paths.find(&path, part) else {
             return Ok(None);
         };
         path = canonical(&found)?;
@@ -949,6 +1002,35 @@ mod tests {
                 max_players: Some(4)
             }]
         );
+    }
+
+    #[test]
+    fn client_catalog_reuses_directory_indexes_across_many_map_lookups() {
+        let dir = TestDirectory::new("client-indexed-map-catalog");
+        for name in ["Resources", "INI", "Maps", "INI/Map Code"] {
+            std::fs::create_dir_all(dir.path().join(name)).unwrap();
+        }
+        std::fs::write(
+            dir.path().join("Resources/ClientDefinitions.ini"),
+            "[Settings]\nMPMapsPath=INI/MPMaps.ini\n",
+        )
+        .unwrap();
+        let mut catalog = String::from("[GameModes]\n0=Standard\n[Standard]\n[MultiMaps]\n");
+        for index in 0..64 {
+            let name = format!("Maps/Arena{index:02}");
+            catalog.push_str(&format!("{index}={name}\n"));
+            catalog.push_str(&format!("[{name}]\nGameModes=Standard\n"));
+            std::fs::write(dir.path().join(format!("{name}.map")), "[Basic]\n").unwrap();
+        }
+        std::fs::write(dir.path().join("INI/MPMaps.ini"), catalog).unwrap();
+
+        let mut paths = case_insensitive_path::Index::default();
+        let (install, _) = ClientInstall::read_with_path_index(dir.path(), &mut paths).unwrap();
+
+        assert_eq!(install.unwrap().maps.len(), 64);
+        // The same root, Resources, INI, INI/Map Code and Maps directories are
+        // reused for all 64 records instead of enumerated for each file path.
+        assert_eq!(paths.directory_read_count(), 5);
     }
 
     #[test]

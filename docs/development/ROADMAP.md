@@ -2,7 +2,7 @@
 
 Updated 2026-12-01. Authoritative specification: [IRON_HARBOR_MASTER_PLAN.md](IRON_HARBOR_MASTER_PLAN.md). Integration branch: `android-new`.
 
-Active task: B68 candidate addresses the Android map-preview child-process abort and Sound dialog Previous/Next strings, and adds startup phase timings to localize the reported initialization stall. It is not yet CI-verified or device-tested. B67's MO session emitted 450 unknown Ares armor warnings; do not alter pass-order binding or claim compatibility until the effective MO INI definitions are available. Performance captures are not equivalent workloads, so no speedup is established. See [PROGRESS.md](PROGRESS.md), [HANDOFF.md](HANDOFF.md), and [DEVICE_TEST_MATRIX.md](DEVICE_TEST_MATRIX.md).
+Active task: B70 candidate removes repeated directory listings in client-catalog path resolution and distinguishes missing soundtrack files from present-but-unplayable files. Actions and physical-device validation are pending. B69 reported 39.494 s in client catalog/DLL metadata; B70 is not considered fixed until a matched device log confirms the result. Available performance captures are not equivalent workloads, so no FPS or sustained-performance gain is established. See [PROGRESS.md](PROGRESS.md), [HANDOFF.md](HANDOFF.md), and [DEVICE_TEST_MATRIX.md](DEVICE_TEST_MATRIX.md).
 
 ## Latest checkpoint — workflow 46090355627 passed
 

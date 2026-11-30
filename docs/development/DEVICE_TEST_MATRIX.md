@@ -1,6 +1,12 @@
 ﻿# Android device test matrix
 
-Updated 2026-11-28. User-reported results are identified separately from CI. Device model/API and artifact hashes are recorded only when supplied.
+Updated 2026-12-01. User-reported results are identified separately from CI. Device model/API and artifact hashes are recorded only when supplied.
+
+## B69 diagnostics / B70 test pending — 2026-12-01
+
+| Device / API | ABI | Status | Observed checks |
+|---|---|---|---|
+| Xiaomi 2412DPC0AG / Android 16 (API 36) | ARM64 | User-supplied B69 diagnostics; B70 not yet built | Client catalog/DLL metadata took 39,494 ms; menu catalogs/first frame took a further 14,344 ms. Sprite-atlas expansion reported 147.7 ms on its worker, with 7.8 ms preparation and 0.8 ms publication on the main thread. MO logs report missing optional soundtrack archives and tracks; this indicates absent package assets, not a demonstrated decoder failure. No same-workload FPS/1% low/frame-time/CPU/GPU/memory/thermal/battery comparison exists. B70 test must repeat startup conditions, verify MO track playback with the user's installed files, and export a fresh performance capture. |
 
 ## B67 diagnostic review — 2026-12-01 (B68 not built)
 

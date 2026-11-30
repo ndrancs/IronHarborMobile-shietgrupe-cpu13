@@ -2,7 +2,15 @@
 
 Current authoritative plan: [IRON_HARBOR_MASTER_PLAN.md](IRON_HARBOR_MASTER_PLAN.md).
 
-Updated 2026-12-01. B69 is published on `android-new`; physical-device validation remains pending.
+Updated 2026-12-01. B70 candidate is in progress on `android-new`; do not claim the B69 catalog delay or performance measurements are resolved until Actions and matched device validation complete.
+
+## 2026-12-01 — B70 candidate: client catalog index and music failure diagnostics
+
+- B69 device diagnostics report 39,494 ms in client catalog/DLL metadata and 14,344 ms to menu catalogs/first frame. Source tracing found case-insensitive file resolution repeatedly enumerated the same directories for map, mode, theme and campaign metadata. The candidate adds an operation-scoped directory index shared across this catalog read. It preserves lexicographically first case-insensitive matches and symlink canonicalization; it is discarded after each read so external changes are visible on the next selection.
+- A focused 64-map regression checks that catalog path lookups reuse five distinct directory snapshots instead of rescanning the same folders per map. Android logs now report actual unique-directory read calls. It has not yet run; GitHub Actions is the validation gate.
+- Track diagnostics now differentiate absent candidate files from candidate files that failed audio preparation. This does not add codecs, alter track order or guarantee missing MO soundtrack packages; B69 identified absent optional archives. Launcher imports still copy selected tracks into the shared music library, while in-game music stays resolved from the active game/mod resources and configured imported library.
+- Renderer review of the B69 report found atlas expansion work was on its worker; only 7.8 ms preparation and 0.8 ms publishing were recorded on the main thread. No feature/effect reduction or renderer change is justified by that report. No same-workload FPS/1% low/frame-time/thermal/battery comparison is available, so no performance gain is claimed.
+- Release metadata is prepared for B70 / versionCode 277. Tests, signed ARM64 APK, package/ABI/alignment checks, CI run, release URL and physical-device verification are pending.
 
 ## 2026-12-01 — B68 log follow-up and B69 candidate
 

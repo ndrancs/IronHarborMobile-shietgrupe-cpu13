@@ -1422,12 +1422,40 @@ fn prepare_track(
     assets: &AssetManager,
     opus: &BTreeSet<String>,
 ) -> Option<PreparedTrack> {
+    match prepare_track_result(track_name, assets, opus) {
+        Ok(track) => Some(track),
+        Err(kind) => {
+            if first_report_of_track_failure(track_name) {
+                match kind {
+                    TrackFailureKind::Missing => {
+                        log::warn!("Music track not found: resolved='{track_name}'");
+                    }
+                    TrackFailureKind::Unplayable => {
+                        log::warn!(
+                            "Music track assets were found but could not be prepared by an available decoder: resolved='{track_name}'"
+                        );
+                    }
+                }
+            }
+            None
+        }
+    }
+}
+
+fn prepare_track_result(
+    track_name: &str,
+    assets: &AssetManager,
+    opus: &BTreeSet<String>,
+) -> Result<PreparedTrack, TrackFailureKind> {
+    let mut found_candidate = false;
     if !opus.is_empty()
         && opus.contains(&track_name.to_ascii_lowercase())
         && let Some(file) = assets.get_shared(&opus_file::override_name(track_name))
-        && let Some(track) = PreparedTrack::opus(track_name, &file)
     {
-        return Some(track);
+        found_candidate = true;
+        if let Some(track) = PreparedTrack::opus(track_name, &file) {
+            return Ok(track);
+        }
     }
     for (extension, format) in [
         ("wav", CustomMusicFormat::Wav),
@@ -1439,14 +1467,16 @@ fn prepare_track(
         let Some(file) = assets.get_shared(&format!("{track_name}.{extension}")) else {
             continue;
         };
+        found_candidate = true;
         if let Some(track) = prepare_custom_file(track_name, &file, format) {
-            return Some(track);
+            return Ok(track);
         }
     }
-    if first_report_of_missing_track(track_name) {
-        log::warn!("Music track not found: resolved='{track_name}'");
-    }
-    None
+    Err(if found_candidate {
+        TrackFailureKind::Unplayable
+    } else {
+        TrackFailureKind::Missing
+    })
 }
 
 /// Whether selected file bytes decode through the same path the engine plays
@@ -1501,11 +1531,17 @@ fn prepare_bytes(track_name: &str, file: &SharedBytes) -> Option<PreparedTrack> 
     ))
 }
 
-/// Whether `track_name`'s absence is new to the log. A repeating theme whose
-/// file is missing retries every frame, as gamemd does (`0x00720CF2` ignores
-/// the failed play); one warning per track keeps that out of the log. The
-/// list is process-wide, like the log it guards.
-fn first_report_of_missing_track(track_name: &str) -> bool {
+/// Why a selected track could not be prepared.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum TrackFailureKind {
+    Missing,
+    Unplayable,
+}
+
+/// Whether this track has already been reported. A repeating theme whose file
+/// cannot be prepared retries every frame, as gamemd does (`0x00720CF2` ignores
+/// the failed play); one warning per track keeps that out of the log.
+fn first_report_of_track_failure(track_name: &str) -> bool {
     static REPORTED: std::sync::Mutex<std::collections::BTreeSet<String>> =
         std::sync::Mutex::new(std::collections::BTreeSet::new());
     REPORTED
@@ -1515,13 +1551,35 @@ fn first_report_of_missing_track(track_name: &str) -> bool {
 
 #[cfg(all(test, tests_audio))]
 mod missing_track_tests {
-    use super::first_report_of_missing_track;
+    use super::{
+        TrackFailureKind, first_report_of_track_failure, prepare_track_result,
+    };
+    use crate::assets::asset_manager::{AssetManager, test_support::TestDirectory};
+    use std::collections::BTreeSet;
 
     #[test]
     fn a_missing_track_is_reported_once() {
-        assert!(first_report_of_missing_track("vera_test_absent_track"));
-        assert!(!first_report_of_missing_track("vera_test_absent_track"));
-        assert!(!first_report_of_missing_track("VERA_TEST_ABSENT_TRACK"));
+        assert!(first_report_of_track_failure("vera_test_absent_track"));
+        assert!(!first_report_of_track_failure("vera_test_absent_track"));
+        assert!(!first_report_of_track_failure("VERA_TEST_ABSENT_TRACK"));
+    }
+
+    #[test]
+    fn music_diagnostics_distinguish_absent_assets_from_unplayable_assets() {
+        let dir = TestDirectory::new("theme-track-failure-kind");
+        let assets = AssetManager::from_loose_root_for_test(dir.path());
+        assert!(matches!(
+            prepare_track_result("Absent", &assets, &BTreeSet::new()),
+            Err(TrackFailureKind::Missing)
+        ));
+
+        std::fs::write(dir.path().join("Broken.wav"), b"RIFF")
+            .expect("write undecodable track candidate");
+        let assets = AssetManager::from_loose_root_for_test(dir.path());
+        assert!(matches!(
+            prepare_track_result("Broken", &assets, &BTreeSet::new()),
+            Err(TrackFailureKind::Unplayable)
+        ));
     }
 }
 

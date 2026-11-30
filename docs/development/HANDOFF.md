@@ -1,6 +1,12 @@
 # Iron Harbor Mobile handoff
 
-## Active task — B69 released; device validation pending (2026-12-01)
+## Active task — B70 candidate pending validation (2026-12-01)
+
+- Current base: B69 source `908053e50284b6b8b7cee6fa8a64e958826c99e9`; branch `android-new`. Preserve untracked `.wrangler/` and `out/`.
+- Candidate changes: operation-scoped case-insensitive directory snapshots across client catalog, map, mode, theme and campaign resolution; music logs distinguish missing files from found-but-unplayable candidates; CI includes the catalog regression; release metadata B70 / code277 and B70 guard/notes.
+- B69 log evidence: 39,494 ms client catalog/DLL metadata, 14,344 ms to menu catalog/first frame. 147.7 ms atlas growth was worker-side; main-thread prep/publish were 7.8/0.8 ms. Do not claim FPS gain or an atlas optimization.
+- Next: inspect full diff and hardcoded release strings; commit one `release: B70 ...` change, push to `vera20k-fork/android-new`, monitor `sync-upstream-android.yml`, fix only evidenced failures, verify engine/JVM tests and signed ARM64 APK identity/ABI/ZIP and ELF alignment, then confirm release publication. No local compilation/tests.
+- Device test required: collect fresh startup timings from the same MO installation/device and same cold/warm launch conditions as B69; confirm menu entry and MO tracks; export a fresh perf CSV and run the same skirmish/map/unit workload for FPS distribution, frame-time percentiles, CPU/GPU, memory, thermal and battery comparison. Until then startup and performance changes are unverified.
 
 - Branch `android-new` includes release source `908053e50284b6b8b7cee6fa8a64e958826c99e9`; worktree should be clean except pre-existing untracked `.wrangler/` and `out/`, which must be preserved.
 - B68 archive registration is measured at 165 ms, not the reported 49.190 s. The broad pause is before window/GPU setup. B69 instruments the actual option read, language initialization, mod catalog/DLL metadata scan, classic RA2 probe, mod resource declarations and total resource resolution.
