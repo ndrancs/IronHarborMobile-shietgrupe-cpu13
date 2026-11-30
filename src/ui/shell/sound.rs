@@ -273,8 +273,8 @@ pub fn caption(id: u16) -> Option<(&'static str, &'static str)> {
     }
     Some(match SoundControl::from_id(id)? {
         SoundControl::Button(SoundButton::Play) => ("GUI:Play", "Play / Pause"),
-        SoundControl::Button(SoundButton::Previous) => ("GUI:Previous", "Previous"),
-        SoundControl::Button(SoundButton::Next) => ("GUI:Next", "Next"),
+        SoundControl::Button(SoundButton::Previous) => ("VERA:SoundPrevious", "Previous"),
+        SoundControl::Button(SoundButton::Next) => ("VERA:SoundNext", "Next"),
         SoundControl::Button(SoundButton::Stop) => ("GUI:Stop", "Stop"),
         SoundControl::Shuffle => ("GUI:Shuffle", "Shuffle"),
         SoundControl::Repeat => ("GUI:Repeat", "Repeat"),
@@ -486,6 +486,18 @@ impl SoundLayout {
 #[cfg(all(test, tests_ui))]
 mod tests {
     use super::*;
+
+    #[test]
+    fn previous_and_next_captions_use_packaged_vera_translations() {
+        let previous = caption(SoundControl::Button(SoundButton::Previous).id()).unwrap();
+        let next = caption(SoundControl::Button(SoundButton::Next).id()).unwrap();
+
+        assert_eq!(previous.0, "VERA:SoundPrevious");
+        assert_eq!(next.0, "VERA:SoundNext");
+        assert_eq!(crate::i18n::tr(previous.0), previous.1);
+        assert_eq!(crate::i18n::tr(next.0), next.1);
+    }
+
     /// Slider `id`'s painted thumb offset in `rect`.
     fn thumb_left(state: &SoundState, id: SoundSlider, rect: RectPx) -> i32 {
         let position = i32::from(state.positions()[id as usize]);

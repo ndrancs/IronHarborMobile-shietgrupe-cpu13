@@ -1,6 +1,8 @@
 ﻿# Iron Harbor Mobile development roadmap
 
-Updated 2026-11-28. Authoritative specification: [IRON_HARBOR_MASTER_PLAN.md](IRON_HARBOR_MASTER_PLAN.md). Integration branch: `android-new`.
+Updated 2026-12-01. Authoritative specification: [IRON_HARBOR_MASTER_PLAN.md](IRON_HARBOR_MASTER_PLAN.md). Integration branch: `android-new`.
+
+Active task: B68 candidate addresses the Android map-preview child-process abort and Sound dialog Previous/Next strings, and adds startup phase timings to localize the reported initialization stall. It is not yet CI-verified or device-tested. B67's MO session emitted 450 unknown Ares armor warnings; do not alter pass-order binding or claim compatibility until the effective MO INI definitions are available. Performance captures are not equivalent workloads, so no speedup is established. See [PROGRESS.md](PROGRESS.md), [HANDOFF.md](HANDOFF.md), and [DEVICE_TEST_MATRIX.md](DEVICE_TEST_MATRIX.md).
 
 ## Latest checkpoint — workflow 46090355627 passed
 

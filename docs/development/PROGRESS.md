@@ -1,6 +1,18 @@
 ﻿# Iron Harbor Mobile progress
 
-Updated 2026-11-28. Current authoritative plan: [IRON_HARBOR_MASTER_PLAN.md](IRON_HARBOR_MASTER_PLAN.md).
+Current authoritative plan: [IRON_HARBOR_MASTER_PLAN.md](IRON_HARBOR_MASTER_PLAN.md).
+
+Updated 2026-12-01. B68 source work is in progress on `android-new`; no B68 CI run or APK exists yet.
+
+## 2026-12-01 — B67 diagnostics and B68 candidate
+
+- The linked current B67 archive is package code 274, source `c3cb6e631cb4b53215b32891aee87c91d4b020ba`, Xiaomi 2412DPC0AG / Android 16 / ARM64. Launcher preflight is 26 ms and selects Mental Omega/MO. It confirms MO INI roots and archive families are selected.
+- Latest engine log timing: `Application resumed` at 15:19:04Z; adapter/GPU initialization at 15:19:54Z; archive registration begins at 15:19:56Z and logs 26 archive mounts plus 36 nested archives in that second. Therefore the reported ~52 seconds are not demonstrated to be archive registration; the unexplained stall is before adapter initialization. B68 adds Android startup phase durations around config/mod selection, window creation, adapter/device acquisition, archive setup, rules/audio initialization and menu setup. This diagnoses the next run; it is not a performance fix or FPS claim.
+- The current MO startup emits 450 `Unknown Ares armor` warnings, all timestamped in the same one-second log bucket. The catalog currently follows Ares's pass order, and existing tests assert that a type bound before its armor definition stays bound to `NONE` until reread. Without the user's effective INI contents or a reproducible selected resource set, changing this could break vanilla semantics. Treat it as an unresolved compatibility issue; do not suppress the warning or claim it fixed.
+- B67 logcat confirms the map-preview crash came from spawning `/system/bin/app_process64` as if it were VERA's desktop executable. B68 blocks this Android-only child launch and retains the map's original preview/existing cached image; newly generated HD previews remain unsupported on Android pending an Activity-safe renderer.
+- The Sound dialog stays at its existing in-game location. Its Previous/Next captions referenced absent GUI keys; B68 adds packaged VERA translations and regression coverage. Music playback is present in the log, but missing mod tracks were not reproduced.
+- The archive's performance CSVs are different workloads (object peaks 871–1,112); GPU p95 ranges 18.2–32.7 ms, process RSS roughly 2.2–2.35 GB, and wall p95 13.8–18.3 ms. These are observations, not a valid before/after comparison. No device was connected for a matched benchmark. The latest B67 archive does not establish a new low-memory/CPU kill, audio recovery fault, TMP metadata failure, AI-definition defect or LAN desync.
+- Candidate source changes: Android map-preview spawn guard/test, Sound Previous/Next translation/test, Android startup timing logs, B68 label/versionCode 275 and matching workflow release gate. Local compilation is prohibited; use Actions and verify the exact candidate APK before release.
 
 ## 2026-11-28 — latest device logs, box selection and startup diagnostics (CI pending)
 

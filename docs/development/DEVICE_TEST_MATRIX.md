@@ -2,6 +2,14 @@
 
 Updated 2026-11-28. User-reported results are identified separately from CI. Device model/API and artifact hashes are recorded only when supplied.
 
+## B67 diagnostic review — 2026-12-01 (B68 not built)
+
+| Device / API | ABI | Status | Observed checks |
+|---|---|---|---|
+| Xiaomi 2412DPC0AG / Android 16 (API 36) | ARM64 | User-provided B67 diagnostic archive; package code 274, source `c3cb6e6`; no B68 artifact | Preflight: 26 ms, selected Mental Omega profile MO. Startup log has a 50-second gap between `Application resumed` and GPU adapter initialization; the following 26 archive registrations occur within about two seconds, so the reported archive-registration cause is unproven. The MO rules startup emitted 450 unknown-Ares-armor warnings with the same one-second timestamp. Map preview child `/system/bin/app_process64` produced an ART dalvik-cache permission abort. No equivalent before/after gameplay benchmark, current low-memory/CPU-kill reproduction, audio recovery error, TMP metadata failure, AI-definition failure or LAN desync is established. B68 source changes are not yet built or tested on device. |
+
+After B68 becomes available, repeat the same device/game/mod startup and capture the new phase timings; verify map preview, Sound Previous/Next labels, MO roster/armor behavior, menu music and imported tracks, then run a matched skirmish scenario with the same map, unit count and duration. Record frame-time distribution, GPU timing, CPU, RSS, battery/thermal state. CI cannot substitute for these checks.
+
 ## Pending next `android-new` build (2026-11-28)
 
 No device test has been performed for these pending changes. After downloading the Actions artifact, verify: tap empty C1 assigns selected units; tap populated C1 recalls them; hold C1 with selected units adds them; hold C1 without selection clears it; external-keyboard Ctrl+1 assigns and 1 recalls; modifier buttons release after switching HUD sets; a short one-finger battlefield swipe pans while a long drag still box-selects; pinch zoom remains anchored; selected-mod maps appear in `Documents/RA2Harbor/Maps` and are removed on unselect without deleting personal maps. If cloaked/submersible units still render as opaque light, capture a screenshot with the unit, mod and renderer identified.

@@ -332,8 +332,16 @@ impl GpuContext {
         // draws to and the adapter that can; `choose_adapter` says how the
         // APIs and DirectX 12's shader compilers are chosen.
         #[cfg(not(all(feature = "wasm", target_arch = "wasm32", target_os = "unknown")))]
+        #[cfg(target_os = "android")]
+        let adapter_started = std::time::Instant::now();
+        #[cfg(not(all(feature = "wasm", target_arch = "wasm32", target_os = "unknown")))]
         let (instance, surface, adapter, fxc_after_dxc) =
             choose_adapter(&window, display, backends).await?;
+        #[cfg(target_os = "android")]
+        log::info!(
+            "Android GPU adapter selection took {} ms",
+            adapter_started.elapsed().as_millis()
+        );
         // Browsers without a usable WebGPU adapter fall back to WebGL2. A
         // surface-less probe with the adapter options used below decides
         // first: a canvas given a WebGPU context can no longer create WebGL2.
@@ -449,7 +457,14 @@ impl GpuContext {
         // context, and on the desktop the compatibility mode `choose_adapter`
         // falls back to (`gl_compatibility`).
         let gl_fallback = adapter_info.backend == wgpu::Backend::Gl;
+        #[cfg(target_os = "android")]
+        let device_started = std::time::Instant::now();
         let (device, queue) = request_device(&adapter, texture_dim, gl_fallback).await?;
+        #[cfg(target_os = "android")]
+        log::info!(
+            "Android GPU device request took {} ms",
+            device_started.elapsed().as_millis()
+        );
         // A device whose shader compiler refuses storage arrays, which only
         // the native renderers read, is asked for again as OpenGL's is, and
         // the fallback draws on it. Only the device kept is watched: what the

@@ -350,6 +350,8 @@ impl App {
         // instead of VERA.INI's.
         spawn_ares: Option<crate::util::ares_launch::AresSetting>,
     ) -> Result<InitializationStep> {
+        #[cfg(target_os = "android")]
+        let android_startup_started = std::time::Instant::now();
         // One parsed retail profile snapshot yields two ordered products: the
         // independent frontend size selected after the early Video read, and the later
         // full-read profile retained by persistence. Capture is a sealed
@@ -403,6 +405,11 @@ impl App {
                 config.graphics.high_terrain_building_lift,
             );
         }
+        #[cfg(target_os = "android")]
+        log::info!(
+            "Android startup phase config and installation setup: {} ms",
+            android_startup_started.elapsed().as_millis()
+        );
         let startup_files = StartupFiles {
             config_file: GameConfig::path(),
             problem: startup_problem,
@@ -485,6 +492,11 @@ impl App {
             startup_options.media_archive_mode,
             ares_setting,
             kratos_setting,
+        );
+        #[cfg(target_os = "android")]
+        log::info!(
+            "Android startup phase options and mod selection: {} ms elapsed",
+            android_startup_started.elapsed().as_millis()
         );
         // VERARULES.INI is no longer read: a file that still holds settings
         // is named once the main menu is up, in the language just chosen.
@@ -597,6 +609,11 @@ impl App {
             window_attrs = window_attrs.with_canvas(Some(crate::web::canvas()));
         }
         let window: Arc<Window> = Arc::new(event_loop.create_window(window_attrs)?);
+        #[cfg(target_os = "android")]
+        log::info!(
+            "Android startup phase window creation: {} ms elapsed",
+            android_startup_started.elapsed().as_millis()
+        );
         // A windowed launch opens in the middle of the chosen screen, or of the
         // one the system picked when none is chosen. Full screen already covers
         // it from the attributes above.
@@ -657,6 +674,11 @@ impl App {
                 backends = next;
             }
         };
+        #[cfg(target_os = "android")]
+        log::info!(
+            "Android startup phase GPU context ready: {} ms elapsed",
+            android_startup_started.elapsed().as_millis()
+        );
         // The API VERA.INI names gave way to another: the player is told,
         // with the line to remove, while the start goes on.
         #[cfg(not(all(feature = "wasm", target_arch = "wasm32", target_os = "unknown")))]
@@ -737,6 +759,8 @@ impl App {
         kratos_setting: crate::util::kratos_launch::KratosSetting,
         npatch_setting: crate::util::npatch_launch::NpatchSetting,
     ) -> Result<InitializationStep> {
+        #[cfg(target_os = "android")]
+        let android_gpu_init_started = std::time::Instant::now();
         let batch_renderer: BatchRenderer = BatchRenderer::new(&gpu);
         let status_screen_fill = batch_renderer.create_texture(&gpu, &[255; 4], 1, 1);
         let status_card_glow =
@@ -776,6 +800,8 @@ impl App {
             .map(|config| config.paths.ares_support_dir());
         #[cfg(not(target_os = "android"))]
         let ares_support_dir: Option<std::path::PathBuf> = None;
+        #[cfg(target_os = "android")]
+        let android_archive_started = std::time::Instant::now();
         let mut startup_asset_manager = game_config.as_ref().and_then(|config| {
             startup_asset_or_error(
                 AssetManager::with_mod_and_ares_support(
@@ -797,6 +823,11 @@ impl App {
             assets.set_npatch_setting(npatch_setting);
             assets.open_for_play();
         }
+        #[cfg(target_os = "android")]
+        log::info!(
+            "Android startup phase initial archive registration: {} ms",
+            android_archive_started.elapsed().as_millis()
+        );
         // Native process startup seeds Scenario before the MPModes loader. The
         // Cooperative factory reached by that loader then advances this cursor
         // before the first shell is shown.
@@ -898,12 +929,19 @@ impl App {
                 Err(err) => log::warn!("Initial startup present deferred: {err:#}"),
             }
         }
+        #[cfg(target_os = "android")]
+        log::info!(
+            "Android startup phase initial shell presentation: {} ms after GPU context",
+            android_gpu_init_started.elapsed().as_millis()
+        );
         #[cfg(windows)]
         black_window_background(&window, false);
         if external_launch {
             log::info!("External launch: process-start splash skipped");
         }
         InitializationStep::pending(window.clone(), move || {
+            #[cfg(target_os = "android")]
+            let startup_rules_started = std::time::Instant::now();
             // Ordinary interactive startup runs with the frame above on
             // screen: the presented swapchain frame stays composited while this
             // thread blocks.
@@ -928,8 +966,15 @@ impl App {
                         .ok()
                 })
                 .unwrap_or((None, None));
+            #[cfg(target_os = "android")]
+            log::info!(
+                "Android startup phase rules and initial audio sources: {} ms",
+                startup_rules_started.elapsed().as_millis()
+            );
             // Return to the host only after the process Rules registry is complete.
             InitializationStep::pending(window.clone(), move || {
+                #[cfg(target_os = "android")]
+                let menu_setup_started = std::time::Instant::now();
                 if let Some(assets) = startup_asset_manager.as_mut() {
                     match assets.register_neutral_archives() {
                         Ok(true) => {
@@ -1592,6 +1637,11 @@ impl App {
                     &mut state.frontend,
                     &state.process_assets,
                     external_launch,
+                );
+                #[cfg(target_os = "android")]
+                log::info!(
+                    "Android startup phase menu catalogs and first frame ready: {} ms",
+                    menu_setup_started.elapsed().as_millis()
                 );
                 Ok(InitializationStep::Ready(Box::new(state), Vec::new()))
             })

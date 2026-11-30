@@ -27,8 +27,9 @@ const EXIT_WAIT: Duration = Duration::from_secs(1);
 pub(crate) struct MapPictures {
     /// Each shown map's SHA-256, by its name in lower case.
     identities: HashMap<String, Identity>,
-    /// Maps whose picture could not be drawn, by SHA-256: not tried again
-    /// until the game restarts.
+    /// Maps whose optional generated picture is unavailable, by SHA-256: not
+    /// tried again until the game restarts. Android uses the map's own preview
+    /// because the engine is hosted in GameActivity and has no child executable.
     failed: HashSet<String>,
     /// The newest map shown without a picture.
     wanted: Option<MapPictureRequest>,
@@ -175,6 +176,14 @@ fn start_wanted(pictures: &mut MapPictures) {
     let Some(request) = pictures.wanted.take() else {
         return;
     };
+    if !helper_process_supported() {
+        log::info!(
+            "Using the map's own preview for {}: this Android Activity cannot launch the desktop map-picture helper",
+            request.map
+        );
+        pictures.failed.insert(request.sha256);
+        return;
+    }
     match start(&request, &pictures.mod_args) {
         Ok(child) => {
             log::info!("Drawing the picture of {}", request.map);
@@ -197,6 +206,21 @@ fn start(
     request: &MapPictureRequest,
     mod_args: &[std::ffi::OsString],
 ) -> Result<std::process::Child> {
+    // On Android this is a shared-library Activity, not an executable. Its
+    // current_exe() is /system/bin/app_process64; spawning that path does not
+    // re-enter VERA and aborts while ART initializes dalvik-cache ownership.
+    start_for_platform(request, mod_args, cfg!(target_os = "android"))
+}
+
+fn start_for_platform(
+    request: &MapPictureRequest,
+    mod_args: &[std::ffi::OsString],
+    android_activity: bool,
+) -> Result<std::process::Child> {
+    anyhow::ensure!(
+        helper_process_supported_for(android_activity),
+        "the map-picture child process is unavailable in Android's Activity-hosted runtime"
+    );
     let executable = std::env::current_exe().context("find VERA20k's executable")?;
     let mut command = std::process::Command::new(executable);
     command
@@ -288,6 +312,33 @@ fn end(mut child: std::process::Child) {
     std::thread::spawn(move || {
         let _ = child.wait();
     });
+}
+
+/// Whether VERA has an executable image from which it can launch the hidden
+/// map-picture process. Android loads the engine as a library in GameActivity.
+fn helper_process_supported() -> bool {
+    helper_process_supported_for(cfg!(target_os = "android"))
+}
+
+fn helper_process_supported_for(android: bool) -> bool {
+    !android
+}
+
+#[cfg(all(test, tests_ui))]
+mod tests {
+    use super::start_for_platform;
+
+    #[test]
+    fn android_activity_does_not_spawn_the_map_picture_helper() {
+        let request = super::MapPictureRequest::for_menus(
+            "test.map".into(),
+            "test".into(),
+            std::path::PathBuf::from("test.png"),
+        );
+        let error = start_for_platform(&request, &[], true).unwrap_err();
+        assert!(error.to_string().contains("Activity-hosted runtime"));
+        assert!(super::helper_process_supported_for(false));
+    }
 }
 
 /// Stop the run as the game quits; dropping it would leave it running.

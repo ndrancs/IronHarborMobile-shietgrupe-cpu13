@@ -29,7 +29,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: "sync-android-new-${{ github.event_name == 'workflow_dispatch' && inputs.build_type || (github.event_name == 'push' && startsWith(github.event.head_commit.message, 'release: B67') && 'release' || (github.event_name == 'push' && 'perf' || 'debug')) }}"
+  group: "sync-android-new-${{ github.event_name == 'workflow_dispatch' && inputs.build_type || (github.event_name == 'push' && startsWith(github.event.head_commit.message, 'release: B68') && 'release' || (github.event_name == 'push' && 'perf' || 'debug')) }}"
   cancel-in-progress: true
 
 jobs:
@@ -46,8 +46,8 @@ jobs:
       build_type: ${{ steps.upstream.outputs.build_type }}
       build_profile: ${{ steps.upstream.outputs.build_profile }}
     env:
-      BUILD_TYPE: "${{ inputs.build_type || (github.event_name == 'push' && startsWith(github.event.head_commit.message, 'release: B67') && 'release' || (github.event_name == 'push' && 'perf' || 'debug')) }}"
-      PUBLISH_RELEASE: "${{ inputs.publish_release || (github.event_name == 'push' && startsWith(github.event.head_commit.message, 'release: B67')) }}"
+      BUILD_TYPE: "${{ inputs.build_type || (github.event_name == 'push' && startsWith(github.event.head_commit.message, 'release: B68') && 'release' || (github.event_name == 'push' && 'perf' || 'debug')) }}"
+      PUBLISH_RELEASE: "${{ inputs.publish_release || (github.event_name == 'push' && startsWith(github.event.head_commit.message, 'release: B68')) }}"
     steps:
       - name: Check out selected candidate (android-new for scheduled runs)
         uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
@@ -233,6 +233,7 @@ jobs:
             cargo test --locked -p vera20k --lib -- app::mods::tests::managed_mod_selection_does_not_treat_descendants_as_profiles app::persistence::options_profile::tests::launcher_renderer_write_is_narrow_persistent_and_rejects_desktop_only_apis app::persistence::startup_backend::tests::android_renderer_fallback_tries_one_alternate_backend_without_a_cycle app::input::touch:: app::input::camera:: app::input::dispatch::android_hud_group_tests:: app::input::android_stylus:: render::skirmish_shell_chrome::
             cargo test --locked -p vera20k-core --lib --features tests-util -- util::config::tests::music_library_is_a_sibling_of_android_config_and_shared_profile_files
             cargo test --locked -p vera20k --lib --features tests-audio -- audio::
+            cargo test --locked -p vera20k --lib --features tests-ui -- app::map_picture::pictures::tests::android_activity_does_not_spawn_the_map_picture_helper ui::shell::sound::tests::previous_and_next_captions_use_packaged_vera_translations
           } 2>&1 | tee build-logs/engine-tests.log
 
       - name: Report host compiler cache statistics
@@ -547,7 +548,7 @@ jobs:
       SOURCE_CHANGED: ${{ needs.prepare.outputs.changed }}
       UPSTREAM_SHA: ${{ needs.prepare.outputs.upstream_sha }}
       BUILD_TYPE: ${{ needs.prepare.outputs.build_type }}
-      PUBLISH_RELEASE: "${{ inputs.publish_release || (github.event_name == 'push' && startsWith(github.event.head_commit.message, 'release: B67')) }}"
+      PUBLISH_RELEASE: "${{ inputs.publish_release || (github.event_name == 'push' && startsWith(github.event.head_commit.message, 'release: B68')) }}"
       CARGO_PROFILE_SHIPPING_STRIP: symbols
     steps:
       - name: Check out frozen base revision
@@ -789,11 +790,11 @@ jobs:
             --prerelease --latest=false
           echo "APK release: https://github.com/$GITHUB_REPOSITORY/releases/tag/$tag" >> "$GITHUB_STEP_SUMMARY"
 
-      - name: Publish verified B67 release
+      - name: Publish verified B68 release
         if: >-
           success() && needs.prepare.outputs.build_type == 'release' &&
           (inputs.publish_release || (github.event_name == 'push' &&
-          startsWith(github.event.head_commit.message, 'release: B67')))
+          startsWith(github.event.head_commit.message, 'release: B68')))
         env:
           GH_TOKEN: ${{ secrets.ANDROID_RELEASE_GITHUB_TOKEN || github.token }}
           SOURCE_SHA: ${{ needs.prepare.outputs.source_sha }}
@@ -804,8 +805,8 @@ jobs:
           version_name="$(sed -n 's/^version = "\(.*\)"$/\1/p' Cargo.toml | head -n 1)"
           version_code="$(sed -n 's/^val veraVersionCode = \([0-9][0-9]*\)$/\1/p' android/app/build.gradle.kts)"
           build_label="$(sed -n 's/^val veraBuildLabel = "\([^"]*\)"$/\1/p' android/app/build.gradle.kts)"
-          if [[ "$build_label" != B67 || "$version_code" != 274 ]]; then
-            echo "::error::Refusing release: expected B67 and versionCode 274."
+          if [[ "$build_label" != B68 || "$version_code" != 275 ]]; then
+            echo "::error::Refusing release: expected B68 and versionCode 275."
             exit 1
           fi
           tag="android-${build_label,,}"
@@ -818,21 +819,21 @@ jobs:
           sha="$(sha256sum "$apk" | cut -d ' ' -f1)"
           notes="$RUNNER_TEMP/release-notes.md"
           cat > "$notes" <<EOF
-          ## What's new since B66
+          ## What's new since B67
 
-          - Adds a shared soundtrack library in Documents/RA2Harbor/musics, usable across vanilla and supported mods.
-          - Adds Original, Combined, Imported-only, and selected-pack modes for random in-match music.
-          - Imports individual tracks or folder-based packs without overwriting files, with duplicate detection and track removal.
-          - Extends the in-game B8 music panel with imported tracks and Previous, Next, Play/Pause, and Stop controls.
-          - Adds engine playback for WAV, AUD, Opus, MP3, Ogg Vorbis, and FLAC; the library catalog stores paths and loads the selected track on demand.
-          - Preserves explicit mod menu, loading, campaign, and credits themes, and keeps music choices out of synchronized simulation state.
+          - Prevents Android's Activity-hosted engine from launching `/system/bin/app_process64` as a map-preview executable. Android keeps the map's own preview or an existing cached image; generating new HD map pictures remains unsupported until an Activity-safe renderer is available.
+          - Fixes the Previous and Next labels in the existing in-game Sound dialog by using VERA translations that exist in the packaged language catalog.
+          - Adds Android startup timings for config/mod selection, window creation, GPU adapter/device setup, archive setup, rules/audio setup and menu initialization. These timings diagnose stalls; they are not a performance improvement by themselves.
+          - Preserves B67's shared soundtrack library, active mod/game theme selection, and the B8 Sound dialog location.
 
           ## Compatibility
 
-          - Package: org.ironharbor.mobile; version code: $version_code (B66 was 273).
+          - Package: org.ironharbor.mobile; version code: $version_code (B67 was 274).
           - ARM64 APK signed with the existing Iron Harbor release certificate for in-place updates.
           - You provide your own legally obtained game files; none are included.
           - Launcher preview depends on Android's media decoders; engine playback is provided by VERA's audio decoders.
+          - No FPS improvement is claimed: available performance captures differ in workload and were not suitable for a before/after comparison.
+          - Mental Omega's B67 log contains 450 Unknown Ares armor warnings with the same one-second timestamp; this build does not alter the engine's pass-order binding without the corresponding effective INI source.
 
           Fork source: $SOURCE_SHA
 
