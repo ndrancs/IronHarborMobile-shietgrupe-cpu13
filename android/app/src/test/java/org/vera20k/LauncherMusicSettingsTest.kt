@@ -15,7 +15,7 @@ class LauncherMusicSettingsTest {
 
     @Test
     fun sharedMusicConfigReadsOnlyMusicSectionAndRoundTripsSelection() {
-        val parsed = LauncherMusicSettingsFile.parse("[Other]\nMode=Imported\n[Music]\nMode=Pack\nSelectedPack=Mental Omega\n")
+        val parsed = LauncherMusicSettingsFile.parse("[Other]\nMode=Imported\n[Music]\nenable=yes\nMode=Pack\nSelectedPack=Mental Omega\n")
         assertEquals(LauncherMusicMode.PACK, parsed.mode)
         assertEquals("Mental Omega", parsed.selectedPack)
         assertEquals(parsed, LauncherMusicSettingsFile.parse(LauncherMusicSettingsFile.serialize(parsed.mode, parsed.selectedPack)))
