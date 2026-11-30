@@ -58,7 +58,7 @@ internal class SharedDataStorage(private val context: Context) {
         }
         if (!root.exists() && !root.mkdirs()) return null
         if (!root.isDirectory) return null
-        listOf("Saves", "Maps", "Mods", "Logs", "Config", "Mods/AresSupport").forEach { name ->
+        listOf("Saves", "Maps", "Mods", "Logs", "Config", "Mods/AresSupport", "musics", "musics/Packs").forEach { name ->
             val child = File(root, name)
             if (!child.isDirectory && !child.mkdirs() && !child.isDirectory) return null
         }
@@ -148,7 +148,7 @@ internal class SharedDataStorage(private val context: Context) {
             return
         }
         val root = rootUri()
-        listOf("Mods", "Maps", "Saves", "Logs", "Config", "Mods/AresSupport").forEach { ensureArea(it) }
+        listOf("Mods", "Maps", "Saves", "Logs", "Config", "Mods/AresSupport", "musics", "musics/Packs").forEach { ensureArea(it) }
         directRootPath()?.let(::migrateLegacyMaps)
     }
 
@@ -298,6 +298,205 @@ internal class SharedDataStorage(private val context: Context) {
         }
         return safe
     }
+
+    /** Engine-visible personal tracks under Documents/RA2Harbor/musics. */
+    fun listMusicFiles(): List<SharedMusicFile> {
+        val musicRoot = File(requireEngineMusicRoot(), "musics").canonicalFile
+        if (!musicRoot.isDirectory && !musicRoot.mkdirs()) throw IOException("Cannot prepare the shared music folder")
+        val result = mutableListOf<SharedMusicFile>()
+        fun visit(directory: File, depth: Int) {
+            if (depth > 8) return
+            val canonical = directory.canonicalFile
+            if (!canonical.toPath().startsWith(musicRoot.toPath())) return
+            canonical.listFiles()?.sortedBy { it.name.lowercase(Locale.ROOT) }?.forEach { child ->
+                if (child.name.startsWith(".")) return@forEach
+                if (child.isDirectory) visit(child, depth + 1)
+                else if (child.isFile && isMusicFile(child.name) && child.canonicalFile.toPath().startsWith(musicRoot.toPath())) {
+                    result += SharedMusicFile(
+                        relativePath = musicRoot.toPath().relativize(child.canonicalFile.toPath()).toString().replace(File.separatorChar, '/'),
+                        displayName = child.name,
+                        size = child.length(),
+                        filePath = child.canonicalPath,
+                        uri = null,
+                    )
+                }
+            }
+        }
+        visit(musicRoot, 0)
+        return result
+    }
+
+    /** Import selected songs without overwriting files; byte-identical songs are reported as duplicates. */
+    fun importMusicDocuments(sources: List<Uri>, onProgress: (Int) -> Unit = {}): MusicImportSummary {
+        ensureMusicRoot()
+        val currentTracks = listMusicFiles()
+        val existingHashes = currentTracks.mapNotNullTo(mutableSetOf()) { musicHash(it) }
+        val occupied = currentTracks.mapTo(mutableSetOf()) { it.relativePath.lowercase(Locale.ROOT) }
+        var imported = 0
+        var duplicates = 0
+        var unsupported = 0
+        sources.forEachIndexed { index, source ->
+            val name = resolver.query(source, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { cursor ->
+                if (cursor.moveToFirst()) cursor.getString(0) else null
+            } ?: throw IOException("Cannot read a selected music file name")
+            val safe = safeName(name)
+            if (!isMusicFile(safe)) { unsupported++; onProgress(index + 1); return@forEachIndexed }
+            val hash = resolver.openInputStream(source)?.use(::sha256) ?: throw IOException("Cannot read $safe")
+            if (!LauncherMusicLibraryRules.recordDigest(hash, existingHashes)) { duplicates++; onProgress(index + 1); return@forEachIndexed }
+            val unique = LauncherMusicLibraryRules.uniqueFilename(safe, occupied)
+            copyMusicUri(source, "musics/$unique")
+            occupied.add(unique.lowercase(Locale.ROOT))
+            imported++
+            onProgress(index + 1)
+        }
+        return MusicImportSummary(imported, duplicates, unsupported)
+    }
+
+    /** Recursively import a picked pack folder into musics/Packs/<folder>, preserving subfolders. */
+    fun importMusicFolder(sourceTree: Uri, onProgress: (Int) -> Unit = {}): MusicImportSummary {
+        val sourceId = DocumentsContract.getTreeDocumentId(sourceTree)
+        val sourceRoot = DocumentsContract.buildDocumentUriUsingTree(sourceTree, sourceId)
+        val packName = safeName(displayName(sourceTree, sourceId).ifBlank { "Imported Pack" })
+        val targetBase = "musics/Packs/$packName"
+        ensureMusicRoot()
+        val currentTracks = listMusicFiles()
+        // Packs are independent collections. A track already present in the
+        // root library or another pack is not a duplicate in this destination.
+        val existingHashes = currentTracks.asSequence()
+            .filter { LauncherMusicLibraryRules.belongsToPack(it.relativePath, packName) }
+            .mapNotNullTo(mutableSetOf()) { musicHash(it) }
+        val occupied = currentTracks.mapTo(mutableSetOf()) { it.relativePath.lowercase(Locale.ROOT) }
+        var imported = 0
+        var duplicates = 0
+        var unsupported = 0
+        val visited = mutableSetOf<String>()
+        var scannedFiles = 0
+        fun visit(folder: Uri, relative: String, depth: Int) {
+            if (depth > 8) return
+            val id = DocumentsContract.getDocumentId(folder)
+            if (!visited.add(id)) return
+            children(sourceTree, id).forEach { entry ->
+                if (entry.name.startsWith(".")) return@forEach
+                if (entry.mime != DocumentsContract.Document.MIME_TYPE_DIR) scannedFiles++
+                val child = DocumentsContract.buildDocumentUriUsingTree(sourceTree, entry.id)
+                val childRelative = if (relative.isEmpty()) safeName(entry.name) else "$relative/${safeName(entry.name)}"
+                if (entry.mime == DocumentsContract.Document.MIME_TYPE_DIR) visit(child, childRelative, depth + 1)
+                else if (isMusicFile(entry.name)) {
+                    val hash = resolver.openInputStream(child)?.use(::sha256) ?: throw IOException("Cannot read ${entry.name}")
+                    if (!LauncherMusicLibraryRules.recordDigest(hash, existingHashes)) {
+                        duplicates++
+                        onProgress(scannedFiles)
+                        return@forEach
+                    }
+                    val relativeParent = childRelative.substringBeforeLast('/', "")
+                    val leaf = childRelative.substringAfterLast('/')
+                    val uniqueLeaf = LauncherMusicLibraryRules.uniquePackFilename(leaf, relativeParent, packName, occupied)
+                    val target = listOf(targetBase, relativeParent, uniqueLeaf).filter(String::isNotEmpty).joinToString("/")
+                    copyMusicUri(child, target)
+                    occupied.add(target.removePrefix("musics/").lowercase(Locale.ROOT))
+                    imported++
+                    onProgress(scannedFiles)
+                } else { unsupported++; onProgress(scannedFiles) }
+            }
+        }
+        visit(sourceRoot, "", 0)
+        return MusicImportSummary(imported, duplicates, unsupported)
+    }
+
+    fun deleteMusic(relativePath: String) {
+        val segments = relativePath.split('/')
+        if (segments.isEmpty() || segments.any { safeName(it) != it } || !isMusicFile(segments.last())) {
+            throw IOException("Only supported audio files can be removed")
+        }
+        val base = File(requireEngineMusicRoot(), "musics").canonicalFile
+        val target = segments.fold(base) { parent, segment -> File(parent, segment) }.canonicalFile
+        if (!target.toPath().startsWith(base.toPath()) || !target.isFile) throw IOException("Music file was not found")
+        if (!target.delete()) throw IOException("Cannot remove ${segments.last()}")
+    }
+
+    /** Persist launcher choices in the shared library; Rust reads this same file at game startup. */
+    fun readMusicSettings(): Pair<String, String?> {
+        val source = File(requireEngineMusicRoot(), "musics/music.ini")
+        if (!source.isFile) return "Original" to null
+        val selection = source.bufferedReader(Charsets.UTF_8).use { LauncherMusicSettingsFile.parse(it.readText()) }
+        return selection.mode.storedValue to selection.selectedPack
+    }
+
+    /** Persist launcher choices in the shared library; Rust reads this same file at game startup. */
+    fun writeMusicSettings(mode: String, pack: String?) {
+        val selectedMode = LauncherMusicMode.entries.firstOrNull { it.storedValue == mode }
+            ?: throw IOException("Unknown soundtrack mode")
+        val safePack = pack?.let(::safeName)
+        val contents = runCatching {
+            LauncherMusicSettingsFile.update(readMusicSettingsContents(), selectedMode, safePack)
+        }
+            .getOrElse { throw IOException(it.message ?: "Invalid soundtrack settings", it) }
+        val directory = File(requireEngineMusicRoot(), "musics")
+        if (!directory.isDirectory && !directory.mkdirs()) throw IOException("Cannot prepare the shared music folder")
+        val target = File(directory, "music.ini")
+        val temporary = File(directory, ".music.ini.tmp")
+        try {
+            FileOutputStream(temporary).use { output ->
+                output.write(contents.toByteArray(Charsets.UTF_8)); output.fd.sync()
+            }
+            Files.move(temporary.toPath(), target.toPath(), java.nio.file.StandardCopyOption.ATOMIC_MOVE,
+                java.nio.file.StandardCopyOption.REPLACE_EXISTING)
+        } finally { temporary.delete() }
+    }
+
+    private fun readMusicSettingsContents(): String {
+        val file = File(requireEngineMusicRoot(), "musics/music.ini")
+        return if (file.isFile) file.readText(Charsets.UTF_8) else ""
+    }
+
+    private fun requireEngineMusicRoot(): File = directRootPath()
+        ?: throw IOException(
+            "Music playback needs filesystem access so the engine can read Documents/$ROOT_NAME/musics. " +
+                "Restore All files access in Android settings and return to the launcher."
+        )
+
+    private fun ensureMusicRoot() {
+        val music = File(requireEngineMusicRoot(), "musics")
+        if (!music.isDirectory && !music.mkdirs()) throw IOException("Cannot prepare Documents/$ROOT_NAME/musics")
+        val packs = File(music, "Packs")
+        if (!packs.isDirectory && !packs.mkdirs()) throw IOException("Cannot prepare soundtrack packs")
+    }
+
+    private fun copyMusicUri(source: Uri, relativePath: String) {
+        val segments = LauncherMusicLibraryRules.destinationSegments(relativePath)
+            ?: throw IOException("Unsafe music destination")
+        val base = File(requireEngineMusicRoot(), "musics").canonicalFile
+        var parent = base
+        segments.dropLast(1).forEach { segment ->
+            parent = File(parent, segment)
+            if (!parent.isDirectory && !parent.mkdirs()) throw IOException("Cannot create music folder")
+            parent = parent.canonicalFile
+            if (!parent.toPath().startsWith(base.toPath())) throw IOException("Unsafe music destination")
+        }
+        val destination = File(parent, segments.last())
+        if (destination.exists()) throw IOException("${segments.last()} already exists; no file was overwritten")
+        val temporary = File(parent, ".${segments.last()}.${UUID.randomUUID()}.tmp")
+        try {
+            resolver.openInputStream(source)?.use { input -> FileOutputStream(temporary).use { output ->
+                input.copyTo(output, 1 shl 16); output.fd.sync()
+            } } ?: throw IOException("Cannot read selected music file")
+            if (!temporary.renameTo(destination)) throw IOException("Cannot publish ${segments.last()}")
+        } finally { temporary.delete() }
+    }
+
+    private fun musicHash(track: SharedMusicFile): String? = runCatching {
+        if (track.filePath != null) File(track.filePath).inputStream().use(::sha256)
+        else track.uri?.let { resolver.openInputStream(it)?.use(::sha256) }
+    }.getOrNull()
+
+    private fun sha256(input: java.io.InputStream): String {
+        val digest = java.security.MessageDigest.getInstance("SHA-256")
+        val buffer = ByteArray(64 * 1024)
+        while (true) { val count = input.read(buffer); if (count < 0) break; digest.update(buffer, 0, count) }
+        return digest.digest().joinToString("") { "%02x".format(it) }
+    }
+
+    private fun isMusicFile(name: String): Boolean = LauncherMusicLibraryRules.isSupportedAudioName(name)
 
     /** Publishes new or locally newer files without deleting user-managed documents. */
     fun publishLocalFolder(area: String, source: File) {
@@ -650,3 +849,17 @@ internal class SharedDataStorage(private val context: Context) {
         }
     }
 }
+
+internal data class SharedMusicFile(
+    val relativePath: String,
+    val displayName: String,
+    val size: Long,
+    val filePath: String?,
+    val uri: Uri?,
+)
+
+internal data class MusicImportSummary(
+    val imported: Int,
+    val duplicates: Int,
+    val unsupported: Int,
+)

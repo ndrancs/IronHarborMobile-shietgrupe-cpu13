@@ -21,6 +21,7 @@ Thumbs.db
 !tools/requirements-test.txt
 !tools/telemetry-dashboard/vendor/THREE-LICENSE.txt
 !/LICENSES/*.txt
+!/android/app/src/main/assets/licenses/MPL-2.0.txt
 !/src/render/fonts/*.txt
 !/src/i18n/vera20k.*.subtitles.txt
 !.github/release/macos/requirements.txt

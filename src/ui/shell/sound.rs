@@ -28,6 +28,8 @@ impl SoundSlider {
 pub enum SoundButton {
     Back,
     Play,
+    Previous,
+    Next,
     Stop,
 }
 /// B8's children with status help, in the order the pointer finds them.
@@ -41,9 +43,11 @@ pub enum SoundControl {
 }
 
 impl SoundControl {
-    pub const ALL: [Self; 9] = [
+    pub const ALL: [Self; 11] = [
         Self::Button(SoundButton::Back),
         Self::Button(SoundButton::Play),
+        Self::Button(SoundButton::Previous),
+        Self::Button(SoundButton::Next),
         Self::Button(SoundButton::Stop),
         Self::Slider(SoundSlider::Music),
         Self::Slider(SoundSlider::Sound),
@@ -58,6 +62,8 @@ impl SoundControl {
         match self {
             Self::Button(SoundButton::Back) => 0x686,
             Self::Button(SoundButton::Play) => 0x531,
+            Self::Button(SoundButton::Previous) => 0x537,
+            Self::Button(SoundButton::Next) => 0x538,
             Self::Button(SoundButton::Stop) => 0x535,
             Self::Slider(slider) => SHELL_SOUND_SLIDERS[slider as usize],
             Self::Shuffle => 0x533,
@@ -87,7 +93,17 @@ impl SoundControl {
             Self::Button(SoundButton::Back) => {
                 ("STT:SoundOptButtonBack", "Return to the previous screen.")
             }
-            Self::Button(SoundButton::Play) => ("STT:SoundOptButtonPlay", "Play a music track."),
+            Self::Button(SoundButton::Play) => (
+                "STT:SoundOptButtonPlay",
+                "Play or pause the selected music track.",
+            ),
+            Self::Button(SoundButton::Previous) => (
+                "STT:SoundOptButtonPrevious",
+                "Play the previous music track.",
+            ),
+            Self::Button(SoundButton::Next) => {
+                ("STT:SoundOptButtonNext", "Play the next music track.")
+            }
             Self::Button(SoundButton::Stop) => ("STT:SoundOptButtonStop", "Stop a music track."),
             Self::Shuffle => (
                 "STT:SoundOptCBoxShuffle",
@@ -174,11 +190,65 @@ impl SoundState {
             .get(usize::try_from(row).ok()?)
             .map(|row| row.theme_index)
     }
+
+    /// Move the B8 cursor cyclically and return the theme identity held by
+    /// that row. Theme indices are not assumed to equal list row numbers.
+    pub fn step_selected(&mut self, direction: i32) -> Option<i32> {
+        if self.rows.is_empty() || direction == 0 {
+            return None;
+        }
+        let root = self.root()?;
+        let current = self
+            .selected_theme()
+            .and_then(|theme_index| {
+                self.rows
+                    .iter()
+                    .position(|row| row.theme_index == theme_index)
+            })
+            .unwrap_or(0);
+        let next = if direction < 0 {
+            if current == 0 {
+                self.rows.len() - 1
+            } else {
+                current - 1
+            }
+        } else if current + 1 == self.rows.len() {
+            0
+        } else {
+            current + 1
+        };
+        let old_top = super::page::int(self.ui.gui(), root, SoundControl::List.id(), Prop::Top)
+            .and_then(|top| usize::try_from(top).ok())
+            .unwrap_or(0);
+        let top = if next < old_top {
+            next
+        } else if next >= old_top.saturating_add(8) {
+            next.saturating_sub(7)
+        } else {
+            old_top
+        }
+        .min(self.rows.len().saturating_sub(8));
+        super::page::set(
+            self.ui.gui_mut(),
+            root,
+            SoundControl::List.id(),
+            Prop::Selected,
+            Value::Int(next as i32),
+        );
+        super::page::set(
+            self.ui.gui_mut(),
+            root,
+            SoundControl::List.id(),
+            Prop::Top,
+            Value::Int(top as i32),
+        );
+        self.rows.get(next).map(|row| row.theme_index)
+    }
 }
 
 /// B8's controls in paint order (`gui_paint`): the trackbars, the boxes,
-/// the list, Play and Stop, then the slider captions.
-pub const PAINT_ORDER: [u16; 11] = [
+/// the list, music transport buttons, then the slider captions.
+pub const PAINT_ORDER: [u16; 13] = [
     SHELL_SOUND_SLIDERS[0],
     SHELL_SOUND_SLIDERS[1],
     SHELL_SOUND_SLIDERS[2],
@@ -186,6 +256,8 @@ pub const PAINT_ORDER: [u16; 11] = [
     SoundControl::Repeat.id(),
     SoundControl::List.id(),
     SoundControl::Button(SoundButton::Play).id(),
+    SoundControl::Button(SoundButton::Previous).id(),
+    SoundControl::Button(SoundButton::Next).id(),
     SoundControl::Button(SoundButton::Stop).id(),
     SHELL_SOUND_LABELS[0],
     SHELL_SOUND_LABELS[1],
@@ -200,7 +272,9 @@ pub fn caption(id: u16) -> Option<(&'static str, &'static str)> {
         return Some((SHELL_SOUND_LABEL_KEYS[index], FALLBACKS[index]));
     }
     Some(match SoundControl::from_id(id)? {
-        SoundControl::Button(SoundButton::Play) => ("GUI:Play", "Play"),
+        SoundControl::Button(SoundButton::Play) => ("GUI:Play", "Play / Pause"),
+        SoundControl::Button(SoundButton::Previous) => ("GUI:Previous", "Previous"),
+        SoundControl::Button(SoundButton::Next) => ("GUI:Next", "Next"),
         SoundControl::Button(SoundButton::Stop) => ("GUI:Stop", "Stop"),
         SoundControl::Shuffle => ("GUI:Shuffle", "Shuffle"),
         SoundControl::Repeat => ("GUI:Repeat", "Repeat"),
@@ -354,6 +428,8 @@ pub struct SoundLayout {
     pub labels: [RectPx; 3],
     pub list: RectPx,
     pub play: RectPx,
+    pub previous: RectPx,
+    pub next: RectPx,
     pub stop: RectPx,
     pub shuffle: RectPx,
     pub repeat: RectPx,
@@ -370,6 +446,8 @@ impl SoundLayout {
             labels: SHELL_SOUND_LABELS.map(|id| rects.get(id).unwrap_or_default()),
             list: rect(SoundControl::List),
             play: rect(SoundControl::Button(SoundButton::Play)),
+            previous: rect(SoundControl::Button(SoundButton::Previous)),
+            next: rect(SoundControl::Button(SoundButton::Next)),
             stop: rect(SoundControl::Button(SoundButton::Stop)),
             shuffle: rect(SoundControl::Shuffle),
             repeat: rect(SoundControl::Repeat),
@@ -379,6 +457,8 @@ impl SoundLayout {
         match id {
             SoundButton::Back => self.back,
             SoundButton::Play => self.play,
+            SoundButton::Previous => self.previous,
+            SoundButton::Next => self.next,
             SoundButton::Stop => self.stop,
         }
     }
@@ -410,6 +490,23 @@ mod tests {
     fn thumb_left(state: &SoundState, id: SoundSlider, rect: RectPx) -> i32 {
         let position = i32::from(state.positions()[id as usize]);
         vera20k_gui::shell::trackbar::TrackbarRange::new(0, 10, 1).thumb_left(position, rect.w)
+    }
+
+    #[test]
+    fn b8_exposes_all_music_transport_buttons_in_its_shared_layout_table() {
+        let rows: Vec<u16> = super::super::layout_data::entries("0xB8")
+            .iter()
+            .map(|entry| entry.id)
+            .collect();
+        for button in [
+            SoundButton::Play,
+            SoundButton::Previous,
+            SoundButton::Next,
+            SoundButton::Stop,
+        ] {
+            assert!(rows.contains(&SoundControl::Button(button).id()));
+        }
+        assert_eq!(PAINT_ORDER.len(), 13);
     }
     #[test]
     fn shell_0xd6_page_matches_the_executed_wol_relayout() {
@@ -574,6 +671,30 @@ mod tests {
         assert_eq!(send(&mut s, drag), []);
         assert_eq!(s.positions(), [10, 5, 5]);
     }
+
+    #[test]
+    fn previous_and_next_wrap_the_list_cursor_using_theme_indices() {
+        let rows = vec![
+            SoundTrackRow {
+                theme_index: 4,
+                text: "first".into(),
+            },
+            SoundTrackRow {
+                theme_index: 9,
+                text: "second".into(),
+            },
+        ];
+        let mut state = SoundState::new([5; 3], rows, 4);
+        assert_eq!(
+            state.step_selected(-1),
+            Some(9),
+            "previous wraps to last row"
+        );
+        assert_eq!(state.selected_theme(), Some(9));
+        assert_eq!(state.step_selected(1), Some(4), "next wraps to first row");
+        assert_eq!(state.selected_theme(), Some(4));
+        assert_eq!(state.step_selected(0), None);
+    }
     #[test]
     fn shell_0xd6_disabled_sliders_take_no_press_and_a_rail_press_applies_once() {
         use super::super::page;
@@ -595,7 +716,8 @@ mod tests {
                 .filter_map(shell_sound_volume)
                 .collect::<Vec<_>>()
         };
-        let thumb = r.x + vera20k_gui::shell::trackbar::TrackbarRange::new(0, 10, 1).thumb_left(5, r.w);
+        let thumb =
+            r.x + vera20k_gui::shell::trackbar::TrackbarRange::new(0, 10, 1).thumb_left(5, r.w);
         for x in [r.x + 1, thumb] {
             assert_eq!(press(&mut gui, x), []);
         }

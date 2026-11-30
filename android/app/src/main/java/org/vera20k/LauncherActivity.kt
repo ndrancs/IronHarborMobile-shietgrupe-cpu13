@@ -9,6 +9,8 @@ import android.content.pm.PackageManager
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.net.Uri
+import android.media.MediaMetadataRetriever
+import android.media.MediaPlayer
 import android.os.Build
 import android.os.Bundle
 import android.os.Debug
@@ -57,6 +59,7 @@ class LauncherActivity : Activity() {
         TOUCH("Touch", R.drawable.ic_ih_touch),
         MODS("Mods", R.drawable.ic_ih_mods),
         MAPS("Maps", R.drawable.ic_ih_maps),
+        MUSIC("Music", R.drawable.ic_ih_music),
         DIAGNOSTICS("Diagnostics", R.drawable.ic_ih_diagnostics),
     }
 
@@ -66,6 +69,8 @@ class LauncherActivity : Activity() {
         const val REQUEST_PICK_MAPS = 0x5650
         const val REQUEST_PICK_STORAGE = 0x5651
         const val REQUEST_PICK_ARES = 0x5652
+        const val REQUEST_PICK_MUSIC_FILES = 0x5653
+        const val REQUEST_PICK_MUSIC_FOLDER = 0x5654
         const val REQUEST_EXPORT_HUD = 0x564e
         const val REQUEST_IMPORT_HUD = 0x564f
         const val REQUIRED_FREE_BYTES = 1700L shl 20
@@ -110,6 +115,19 @@ class LauncherActivity : Activity() {
     private var copiedBytes = 0L
     private var reportedBytes = 0L
     private var exportingDiagnostics = false
+    private var musicFiles: List<SharedMusicFile> = emptyList()
+    private var musicBusy = false
+    private var musicNote: String? = null
+    private var musicMode = LauncherMusicMode.ORIGINAL
+    private var selectedMusicPack: String? = null
+    private var musicPreview: MediaPlayer? = null
+    private var previewingMusicPath: String? = null
+    private var musicScanGeneration = 0
+    private var musicCatalogLoaded = false
+    private var musicScanning = false
+    private var musicNowPlaying = "No preview playing"
+    private var musicPreviewGeneration = 0
+    private var musicStatusView: TextView? = null
     private lateinit var pageBody: LinearLayout
     private lateinit var tabs: LinearLayout
     private lateinit var pageScroll: ScrollView
@@ -150,8 +168,14 @@ class LauncherActivity : Activity() {
     override fun onDestroy() {
         installationRefreshGeneration.incrementAndGet()
         modSelectionGeneration.incrementAndGet()
+        stopMusicPreview()
         launcherIo.shutdownNow()
         super.onDestroy()
+    }
+
+    override fun onPause() {
+        stopMusicPreview()
+        super.onPause()
     }
 
     override fun onResume() {
@@ -165,6 +189,10 @@ class LauncherActivity : Activity() {
         if (::pageBody.isInitialized) {
             refreshInstallation()
             refreshSharedModCatalogAsync()
+            if (page == Page.MUSIC) {
+                musicCatalogLoaded = false
+                renderPage()
+            }
         }
     }
 
@@ -206,6 +234,38 @@ class LauncherActivity : Activity() {
                 page = Page.MAPS
                 renderPage()
             } else importMaps(uris)
+            return
+        }
+        if (requestCode == REQUEST_PICK_MUSIC_FILES) {
+            val uris = if (resultCode == RESULT_OK && data != null) {
+                buildList {
+                    data.clipData?.let { clip ->
+                        for (index in 0 until clip.itemCount) clip.getItemAt(index).uri?.let(::add)
+                    }
+                    if (isEmpty()) data.data?.let(::add)
+                }.distinct()
+            } else emptyList()
+            if (uris.isEmpty()) {
+                musicNote = "Music import cancelled; your library was not changed."
+                page = Page.MUSIC
+                renderPage()
+            } else {
+                val readFlags = (data?.flags ?: 0) and Intent.FLAG_GRANT_READ_URI_PERMISSION
+                uris.forEach { uri -> runCatching { contentResolver.takePersistableUriPermission(uri, readFlags) } }
+                importMusicFiles(uris)
+            }
+            return
+        }
+        if (requestCode == REQUEST_PICK_MUSIC_FOLDER) {
+            val tree = if (resultCode == RESULT_OK) data?.data else null
+            if (tree == null) {
+                musicNote = "Pack import cancelled; your library was not changed."
+                page = Page.MUSIC
+                renderPage()
+            } else {
+                runCatching { contentResolver.takePersistableUriPermission(tree, Intent.FLAG_GRANT_READ_URI_PERMISSION) }
+                importMusicFolder(tree)
+            }
             return
         }
         if (requestCode == REQUEST_PICK_ARES) {
@@ -392,6 +452,7 @@ class LauncherActivity : Activity() {
             Page.TOUCH -> renderTouch()
             Page.MODS -> renderMods()
             Page.MAPS -> renderMaps()
+            Page.MUSIC -> renderMusic()
             Page.DIAGNOSTICS -> renderDiagnostics()
         }
         lastRenderedPage = page
@@ -1363,6 +1424,356 @@ class LauncherActivity : Activity() {
     }
 
     /** Show the selected mod's source map tree and explain its temporary engine copies. */
+    private fun renderMusic() {
+        if (!musicCatalogLoaded && !musicScanning) refreshMusicCatalog()
+        pageBody.addView(kicker("GLOBAL SOUNDTRACK LIBRARY"))
+        pageBody.addView(text("Music", 30, R.color.launcher_text, bold = true))
+        pageBody.addView(text(
+            "Your library is shared by Yuri's Revenge and supported mods. Soundtrack modes affect random in-match music; named menu, loading, campaign, and credits themes continue to come from the active game's or mod's theme INIs and archives.",
+            14,
+            R.color.launcher_muted,
+        ), margin(bottom = 14))
+
+        val library = card()
+        library.addView(kicker("PERSONAL MUSIC"))
+        library.addView(text("Documents/RA2Harbor/musics", 14, R.color.launcher_accent, bold = true))
+        library.addView(text("${musicFiles.size} audio file${if (musicFiles.size == 1) "" else "s"}  /  $musicNowPlaying", 13, R.color.launcher_muted), margin(top = 7))
+        if (musicScanning || musicBusy) {
+            library.addView(ProgressBar(this).apply { isIndeterminate = true }, margin(top = 8))
+        }
+        val packs = LauncherMusicLibraryRules.packNames(musicFiles)
+        library.addView(text("Soundtrack mode  /  ${musicMode.title}", 13, R.color.launcher_text, bold = true), margin(top = 11))
+        val modeSpinner = Spinner(this)
+        modeSpinner.adapter = ArrayAdapter(this, android.R.layout.simple_spinner_dropdown_item, LauncherMusicMode.entries.map { it.title })
+        modeSpinner.setSelection(LauncherMusicMode.entries.indexOf(musicMode).coerceAtLeast(0), false)
+        modeSpinner.isEnabled = !musicBusy && !musicScanning
+        modeSpinner.onItemSelectedListener = object : android.widget.AdapterView.OnItemSelectedListener {
+            override fun onNothingSelected(parent: android.widget.AdapterView<*>?) = Unit
+            override fun onItemSelected(parent: android.widget.AdapterView<*>?, view: View?, position: Int, id: Long) {
+                val selected = LauncherMusicMode.entries.getOrNull(position) ?: LauncherMusicMode.ORIGINAL
+                if (selected != musicMode) applyMusicMode(selected, selectedMusicPack)
+            }
+        }
+        library.addView(modeSpinner, margin(top = 3))
+        library.addView(text(musicMode.description, 12, R.color.launcher_muted), margin(top = 3, bottom = 4))
+        if (musicMode == LauncherMusicMode.PACK) {
+            if (packs.isEmpty()) {
+                library.addView(text("Import a soundtrack folder before selecting Pack mode.", 12, R.color.launcher_warning), margin(top = 5))
+            } else {
+                val packSpinner = Spinner(this)
+                packSpinner.adapter = ArrayAdapter(this, android.R.layout.simple_spinner_dropdown_item, packs)
+                val selected = packs.indexOfFirst { it.equals(selectedMusicPack, true) }.coerceAtLeast(0)
+                packSpinner.setSelection(selected, false)
+                packSpinner.onItemSelectedListener = object : android.widget.AdapterView.OnItemSelectedListener {
+                    override fun onNothingSelected(parent: android.widget.AdapterView<*>?) = Unit
+                    override fun onItemSelected(parent: android.widget.AdapterView<*>?, view: View?, position: Int, id: Long) {
+                        val pack = packs.getOrNull(position) ?: return
+                        if (!pack.equals(selectedMusicPack, true)) applyMusicMode(LauncherMusicMode.PACK, pack)
+                    }
+                }
+                library.addView(text("Selected pack", 12, R.color.launcher_muted), margin(top = 6))
+                library.addView(packSpinner)
+            }
+        }
+        library.addView(actionButton("IMPORT SONGS", primary = true) { chooseMusicFiles() }, margin(top = 10))
+        library.addView(actionButton("IMPORT SOUNDTRACK FOLDER", primary = false) { chooseMusicFolder() }, margin(top = 7))
+        library.addView(actionButton("STOP PREVIEW", primary = false) { stopMusicPreview() }, margin(top = 7))
+        musicStatusView = musicNote?.let { text(it, 12, R.color.launcher_muted) }
+        musicStatusView?.let { library.addView(it, margin(top = 8)) }
+        pageBody.addView(library, margin(bottom = 12))
+
+        val tracks = card()
+        tracks.addView(kicker("IMPORTED TRACKS"))
+        if (musicScanning) tracks.addView(text("Reading the shared library…", 13, R.color.launcher_muted))
+        else if (musicFiles.isEmpty()) tracks.addView(text("No imported tracks yet. The original game and mod soundtracks remain available.", 13, R.color.launcher_muted))
+        else musicFiles.forEach { file ->
+            val row = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                setPadding(0, dp(9), 0, dp(8))
+            }
+            row.addView(text(file.displayName, 14, R.color.launcher_text, bold = true))
+            row.addView(text("${file.relativePath}  /  ${formatMusicSize(file.size)}", 11, R.color.launcher_muted), margin(top = 2))
+            val actions = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+            actions.addView(actionButton("PREVIEW", false) { previewMusic(file) }, LinearLayout.LayoutParams(0, -2, 1f))
+            actions.addView(actionButton("REMOVE", false) {
+                AlertDialog.Builder(this@LauncherActivity)
+                    .setTitle("Remove this track?")
+                    .setMessage("${file.relativePath} will be removed from Documents/RA2Harbor/musics. This does not delete the original source file.")
+                    .setNegativeButton("CANCEL", null)
+                    .setPositiveButton("REMOVE") { _, _ -> removeMusic(file) }
+                    .show()
+            }, LinearLayout.LayoutParams(0, -2, 1f))
+            row.addView(actions, margin(top = 6))
+            tracks.addView(row)
+            if (file != musicFiles.last()) tracks.addView(View(this).apply { setBackgroundColor(color(R.color.launcher_border)) }, LinearLayout.LayoutParams(-1, dp(1)))
+        }
+        tracks.addView(actionButton("REFRESH MUSIC LIBRARY", false) { musicCatalogLoaded = false; renderPage() }, margin(top = 10))
+        pageBody.addView(tracks)
+    }
+
+    private fun refreshMusicCatalog() {
+        if (musicScanning) return
+        val generation = ++musicScanGeneration
+        musicScanning = true
+        launcherIo.execute {
+            val storage = SharedDataStorage(this)
+            val result = runCatching { storage.listMusicFiles() }
+            val settings = runCatching { storage.readMusicSettings() }.getOrDefault("Original" to null)
+            runOnUiThread {
+                if (generation != musicScanGeneration || isFinishing || isDestroyed) return@runOnUiThread
+                musicScanning = false
+                musicCatalogLoaded = true
+                result.onSuccess { musicFiles = it }
+                    .onFailure { musicNote = "Cannot read the shared music folder: ${it.message ?: it.javaClass.simpleName}" }
+                musicMode = LauncherMusicMode.fromStored(settings.first)
+                selectedMusicPack = settings.second
+                if (page == Page.MUSIC) renderPage()
+            }
+        }
+    }
+
+    private fun chooseMusicFiles() {
+        if (!ensureSharedStorage()) return
+        startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+            addCategory(Intent.CATEGORY_OPENABLE)
+            type = "*/*"
+            putExtra(Intent.EXTRA_MIME_TYPES, arrayOf("audio/*", "application/octet-stream"))
+            putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true)
+        }, REQUEST_PICK_MUSIC_FILES)
+    }
+
+    private fun chooseMusicFolder() {
+        if (!ensureSharedStorage()) return
+        startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT_TREE), REQUEST_PICK_MUSIC_FOLDER)
+    }
+
+    private fun importMusicFiles(uris: List<Uri>) {
+        page = Page.MUSIC
+        musicBusy = true
+        musicNote = "Importing selected audio files without overwriting the library…"
+        renderPage()
+        launcherIo.execute {
+            val result = runCatching {
+                SharedDataStorage(this).importMusicDocuments(uris) { completed ->
+                    if (completed == 1 || completed % 4 == 0 || completed == uris.size) runOnUiThread {
+                        if (isFinishing || isDestroyed) return@runOnUiThread
+                        musicNote = "Importing songs: $completed/${uris.size} files checked…"
+                        musicStatusView?.text = musicNote
+                    }
+                }
+            }
+            runOnUiThread {
+                if (isFinishing || isDestroyed) return@runOnUiThread
+                musicBusy = false
+                musicCatalogLoaded = false
+                result.onSuccess { summary ->
+                    musicNote = "Imported ${summary.imported}; skipped ${summary.duplicates} duplicate${if (summary.duplicates == 1) "" else "s"}; ignored ${summary.unsupported} unsupported file${if (summary.unsupported == 1) "" else "s"}."
+                }.onFailure { error -> musicNote = "Music import stopped safely: ${error.message ?: error.javaClass.simpleName}" }
+                renderPage()
+            }
+        }
+    }
+
+    private fun importMusicFolder(tree: Uri) {
+        page = Page.MUSIC
+        musicBusy = true
+        musicNote = "Scanning the selected folder for audio tracks…"
+        renderPage()
+        launcherIo.execute {
+            val result = runCatching {
+                SharedDataStorage(this).importMusicFolder(tree) { scanned ->
+                    if (scanned == 1 || scanned % 8 == 0) runOnUiThread {
+                        if (isFinishing || isDestroyed) return@runOnUiThread
+                        musicNote = "Scanning soundtrack folder: $scanned files checked…"
+                        musicStatusView?.text = musicNote
+                    }
+                }
+            }
+            runOnUiThread {
+                if (isFinishing || isDestroyed) return@runOnUiThread
+                musicBusy = false
+                musicCatalogLoaded = false
+                result.onSuccess { summary ->
+                    musicNote = "Imported ${summary.imported} track${if (summary.imported == 1) "" else "s"}; skipped ${summary.duplicates} duplicate${if (summary.duplicates == 1) "" else "s"}; ignored ${summary.unsupported} unsupported file${if (summary.unsupported == 1) "" else "s"}."
+                }.onFailure { error -> musicNote = "Soundtrack folder import failed safely: ${error.message ?: error.javaClass.simpleName}" }
+                renderPage()
+            }
+        }
+    }
+
+    private fun applyMusicMode(mode: LauncherMusicMode, pack: String?) {
+        if (mode == LauncherMusicMode.PACK && pack.isNullOrBlank()) {
+            musicNote = "Import or select a soundtrack pack first."
+            renderPage()
+            return
+        }
+        val previousMode = musicMode
+        val previousPack = selectedMusicPack
+        musicMode = mode
+        selectedMusicPack = pack
+        musicBusy = true
+        musicNote = "Saving soundtrack selection for the next game launch…"
+        renderPage()
+        launcherIo.execute {
+            val result = runCatching { SharedDataStorage(this).writeMusicSettings(mode.storedValue, pack) }
+            runOnUiThread {
+                if (isFinishing || isDestroyed) return@runOnUiThread
+                musicBusy = false
+                musicNote = result.fold(
+                    { "${mode.title} saved. It takes effect when the game next starts." },
+                    { "Soundtrack selection was not saved: ${it.message ?: it.javaClass.simpleName}" },
+                )
+                if (result.isFailure) {
+                    musicMode = previousMode
+                    selectedMusicPack = previousPack
+                    musicCatalogLoaded = false
+                }
+                renderPage()
+            }
+        }
+    }
+
+    private fun previewMusic(file: SharedMusicFile) {
+        stopMusicPreview()
+        val generation = musicPreviewGeneration
+        val player = MediaPlayer()
+        musicPreview = player
+        previewingMusicPath = file.relativePath
+        musicNowPlaying = "Loading preview: ${file.displayName}"
+        player.setOnPreparedListener {
+            if (generation != musicPreviewGeneration || musicPreview !== it || isFinishing || isDestroyed) return@setOnPreparedListener
+            it.start()
+            musicNowPlaying = "Playing preview: ${file.displayName}"
+            launcherIo.execute {
+                val metadata = readMusicMetadata(file)
+                runOnUiThread {
+                    if (generation != musicPreviewGeneration || isFinishing || isDestroyed) return@runOnUiThread
+                    musicNowPlaying = "Preview: $metadata"
+                    if (page == Page.MUSIC) renderPage()
+                }
+            }
+            if (page == Page.MUSIC) renderPage()
+        }
+        player.setOnCompletionListener {
+            if (generation != musicPreviewGeneration || musicPreview !== it) return@setOnCompletionListener
+            stopMusicPreview()
+            musicNowPlaying = "Preview finished"
+            if (page == Page.MUSIC) renderPage()
+        }
+        player.setOnErrorListener { _, _, _ ->
+            if (generation != musicPreviewGeneration || musicPreview !== player) return@setOnErrorListener true
+            stopMusicPreview()
+            musicNowPlaying = "Preview could not decode this file on Android"
+            if (page == Page.MUSIC) renderPage()
+            true
+        }
+        runCatching {
+            if (file.filePath != null) player.setDataSource(file.filePath)
+            else player.setDataSource(this, file.uri ?: throw IOException("Track URI is unavailable"))
+            player.prepareAsync()
+        }.onFailure {
+            stopMusicPreview()
+            musicNowPlaying = "Preview failed: ${it.message ?: it.javaClass.simpleName}"
+            if (page == Page.MUSIC) renderPage()
+        }
+        if (page == Page.MUSIC) renderPage()
+    }
+
+    private fun readMusicMetadata(file: SharedMusicFile): String {
+        val retriever = MediaMetadataRetriever()
+        return try {
+            if (file.filePath != null) retriever.setDataSource(file.filePath)
+            else retriever.setDataSource(this, file.uri ?: return file.displayName)
+            val title = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_TITLE).orEmpty().ifBlank { file.displayName }
+            val artist = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_ARTIST).orEmpty()
+            val duration = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull()
+            val time = duration?.let { "${it / 60_000}:${((it / 1_000) % 60).toString().padStart(2, '0')}" }
+            listOf(title, artist, time).filter(String::isNotBlank).joinToString("  /  ")
+        } catch (_: Exception) {
+            file.displayName
+        } finally { runCatching { retriever.release() } }
+    }
+
+    private fun removeMusic(file: SharedMusicFile) {
+        val modeAtRemoval = musicMode
+        val packAtRemoval = selectedMusicPack
+        musicBusy = true
+        musicNote = "Removing the selected shared copy…"
+        renderPage()
+        launcherIo.execute {
+            val result = runCatching {
+                val storage = SharedDataStorage(this)
+                if (modeAtRemoval == LauncherMusicMode.PACK && !packAtRemoval.isNullOrBlank()) {
+                    val packRemains = storage.listMusicFiles().any {
+                        LauncherMusicLibraryRules.belongsToPack(it.relativePath, packAtRemoval) &&
+                            !it.relativePath.equals(file.relativePath, ignoreCase = true)
+                    }
+                    if (packRemains) {
+                        storage.deleteMusic(file.relativePath)
+                        true
+                    } else {
+                        // Stop referencing an empty pack before removing its last
+                        // file. If removal fails, restore the previous selection.
+                        storage.writeMusicSettings(LauncherMusicMode.ORIGINAL.storedValue, null)
+                        try {
+                            storage.deleteMusic(file.relativePath)
+                        } catch (removeError: Exception) {
+                            val rollback = runCatching {
+                                storage.writeMusicSettings(modeAtRemoval.storedValue, packAtRemoval)
+                            }.exceptionOrNull()
+                            if (rollback != null) {
+                                removeError.addSuppressed(rollback)
+                                throw IOException(
+                                    "Track removal failed and the previous soundtrack selection could not be restored: ${rollback.message}",
+                                    removeError,
+                                )
+                            }
+                            throw removeError
+                        }
+                        false
+                    }
+                } else {
+                    storage.deleteMusic(file.relativePath)
+                    null
+                }
+            }
+            runOnUiThread {
+                if (isFinishing || isDestroyed) return@runOnUiThread
+                if (previewingMusicPath == file.relativePath) stopMusicPreview()
+                musicBusy = false
+                musicCatalogLoaded = false
+                if (result.getOrNull() == false) {
+                    musicMode = LauncherMusicMode.ORIGINAL
+                    selectedMusicPack = null
+                }
+                musicNote = result.fold(
+                    { packRemains ->
+                        if (packRemains == false) "Removed ${file.displayName}. Its empty selected pack was cleared; original source files were not changed."
+                        else "Removed ${file.displayName}. Original source files were not changed."
+                    },
+                    { "Cannot remove track: ${it.message ?: it.javaClass.simpleName}" },
+                )
+                renderPage()
+            }
+        }
+    }
+
+    private fun stopMusicPreview() {
+        musicPreviewGeneration++
+        musicPreview?.let { player -> runCatching { player.stop() }; runCatching { player.release() } }
+        musicPreview = null
+        previewingMusicPath = null
+        if (musicNowPlaying.startsWith("Loading preview:") || musicNowPlaying.contains("Preview")) {
+            musicNowPlaying = "Preview stopped"
+        }
+    }
+
+    private fun formatMusicSize(size: Long): String = when {
+        size < 0 -> "size unavailable"
+        size < 1_048_576 -> "${size / 1024} KB"
+        else -> "%.1f MB".format(size / 1_048_576.0)
+    }
+
     private fun renderActiveModMaps() {
         val selected = modCatalog.selectedMod
         val card = card()

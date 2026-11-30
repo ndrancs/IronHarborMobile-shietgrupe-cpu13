@@ -36,8 +36,8 @@ pub struct ThemeEntry {
     pub repeat: bool,
     /// `Side=` name (+0x28C holds the resolved index; default -1 = any side).
     pub side_name: Option<String>,
-    /// `CCFileClass::IsAvailable(Sound + ".WAV")` (+0x28A), or VERA's
-    /// `Sound + ".opus"` override (see [`ThemeCatalog::opus_sounds`]).
+    /// `CCFileClass::IsAvailable(Sound + ".WAV")` (+0x28A), or a VERA
+    /// supported soundtrack override (`.opus`, `.aud`, `.mp3`, `.ogg`, `.flac`).
     pub available: bool,
 }
 
@@ -144,10 +144,10 @@ fn find_section<'a>(ini: &'a IniFile, name: &str) -> Option<&'a IniSection> {
 /// Native catalog scan `0x007207F0`: WAV availability and declared metadata
 /// supply the playlist row; the shared player owns subsequent decoding.
 ///
-/// VERA: a `<Sound>.opus` file ([`opus_file::override_name`]) makes the entry
-/// available ahead of the WAV, with its length from the Ogg granule, and its
-/// stem joins `opus_sounds`. Retail data has none: one name-hash miss per
-/// entry, then the native scan unchanged.
+/// VERA: a `<Sound>.opus` file ([`opus_file::override_name`]) keeps precedence
+/// over other sound resources. WAV/AUD/MP3/Ogg Vorbis/FLAC are then probed in
+/// playback order so mod archives can provide the same formats as imports.
+/// Retail data has none: one name-hash miss per entry, then native WAV scan.
 fn scan_catalog_availability(
     entries: &mut [ThemeEntry],
     assets: &AssetManager,
@@ -163,14 +163,23 @@ fn scan_catalog_availability(
             opus_sounds.insert(entry.sound.to_ascii_lowercase());
             continue;
         }
-        let wav = (!entry.sound.is_empty())
-            .then(|| assets.get_ref(&format!("{}.wav", entry.sound)))
-            .flatten();
-        entry.available = wav.is_some();
-        entry.duration_seconds = wav
-            .and_then(crate::assets::wav_file::WavFile::parse)
-            .and_then(|wav| wav.native_duration_seconds())
-            .unwrap_or(0);
+        entry.available = false;
+        entry.duration_seconds = 0;
+        if entry.sound.is_empty() {
+            continue;
+        }
+        for extension in ["wav", "aud", "mp3", "ogg", "flac"] {
+            let Some(file) = assets.get_ref(&format!("{}.{}", entry.sound, extension)) else {
+                continue;
+            };
+            entry.available = true;
+            if extension == "wav" {
+                entry.duration_seconds = crate::assets::wav_file::WavFile::parse(file)
+                    .and_then(|wav| wav.native_duration_seconds())
+                    .unwrap_or(0);
+            }
+            break;
+        }
     }
 }
 

@@ -17,12 +17,14 @@
 //! entries after the unchanged YR catalog. Native YR never merges that file.
 //! YR keeps every existing index and wins case-insensitive key collisions;
 //! both catalogs use the same native readers, scan, playlist and player.
-//! A larger playlist intentionally changes shuffle ranges and rejection draws
-//! on the existing shared Main RNG; it does not introduce another RNG owner.
+//! The existing RA2 playlist extension keeps its established stock shuffle
+//! behavior. Player-imported tracks use Theme's presentation RNG so local music
+//! settings cannot advance the shared simulation stream.
 //! User-requested YR parity exception: preserve this expanded gameplay playlist
 //! during future parity work unless the user explicitly asks to change it.
 
 use std::collections::BTreeSet;
+use std::io::{Read, Seek, SeekFrom};
 use std::ops::Range;
 use std::sync::Arc;
 
@@ -31,7 +33,7 @@ use crate::assets::aud_file;
 use crate::assets::mix_archive::SharedBytes;
 use crate::assets::opus_file::{self, OpusStream};
 use crate::assets::wav_file::{WavFile, WavPcmCursor};
-use crate::audio::custom_music::CustomMusicLibrary;
+use crate::audio::custom_music::{CustomMusicFormat, CustomMusicLibrary};
 use crate::audio::sfx::upmix_i16_to_f32_stereo;
 #[cfg(test)]
 use crate::rules::ini_parser::IniFile;
@@ -161,7 +163,20 @@ enum TrackStream {
         stream: Box<OpusStream<SharedBytes>>,
         piece: Vec<i16>,
     },
+    /// Imported MP3, Ogg Vorbis or FLAC: Symphonia reads and decodes packets
+    /// from the selected track only.
+    Symphonia(SymphoniaStream),
 }
+
+struct SymphoniaStream {
+    format: Box<dyn symphonia::core::formats::FormatReader>,
+    decoder: Box<dyn symphonia::core::codecs::Decoder>,
+    track_id: u32,
+    channels: usize,
+}
+
+/// Bound malformed/interleaved packet work in one audio pull.
+const MAX_SKIPPED_SYMPHONIA_PACKETS_PER_PULL: usize = 1024;
 
 /// A WAV song's payload, read from a share of its archive storage so neither
 /// thread copies it.
@@ -265,9 +280,184 @@ impl PreparedTrack {
                     return;
                 }
             }
+            TrackStream::Symphonia(stream) => {
+                if stream.decode_next(&mut self.pcm) {
+                    return;
+                }
+            }
         }
         self.stream = None;
     }
+}
+
+impl SymphoniaStream {
+    fn decode_next(&mut self, output: &mut Vec<f32>) -> bool {
+        use symphonia::core::audio::SampleBuffer;
+        use symphonia::core::errors::Error;
+
+        let mut skipped_packets = 0;
+        loop {
+            let packet = match self.format.next_packet() {
+                Ok(packet) => packet,
+                Err(_) => return false,
+            };
+            if packet.track_id() != self.track_id {
+                skipped_packets += 1;
+                if skipped_packets >= MAX_SKIPPED_SYMPHONIA_PACKETS_PER_PULL {
+                    return false;
+                }
+                continue;
+            }
+            let decoded = match self.decoder.decode(&packet) {
+                Ok(decoded) => decoded,
+                // A reset can change a decoder's audio specification. The
+                // prepared track carries one fixed sample rate into the audio
+                // owner, so ending this stream is safer than playing later
+                // packets at the wrong rate or channel layout.
+                Err(Error::ResetRequired) => return false,
+                // Corrupt packets are discarded; the format reader has already
+                // advanced, so a malformed track cannot spin on one packet.
+                Err(Error::DecodeError(_) | Error::IoError(_)) => {
+                    skipped_packets += 1;
+                    if skipped_packets >= MAX_SKIPPED_SYMPHONIA_PACKETS_PER_PULL {
+                        return false;
+                    }
+                    continue;
+                }
+                Err(_) => return false,
+            };
+            let spec = *decoded.spec();
+            let channels = spec.channels.count();
+            if channels != self.channels
+                || !(1..=2).contains(&channels)
+                || decoded.capacity() == 0
+                || decoded.capacity() > 1_048_576
+            {
+                return false;
+            }
+            let mut interleaved = SampleBuffer::<f32>::new(decoded.capacity() as u64, spec);
+            interleaved.copy_interleaved_ref(decoded);
+            let samples = interleaved.samples();
+            if samples.is_empty() {
+                skipped_packets += 1;
+                if skipped_packets >= MAX_SKIPPED_SYMPHONIA_PACKETS_PER_PULL {
+                    return false;
+                }
+                continue;
+            }
+            if channels == 1 {
+                output.reserve(samples.len().saturating_mul(2));
+                for &sample in samples {
+                    output.extend_from_slice(&[sample, sample]);
+                }
+            } else {
+                output.extend_from_slice(samples);
+            }
+            return !output.is_empty();
+        }
+    }
+}
+
+/// A seekable in-memory source over one selected custom track. The catalog
+/// retains paths only; this source exists for the lifetime of that track.
+struct SharedBytesMediaSource {
+    bytes: SharedBytes,
+    position: u64,
+}
+
+impl Read for SharedBytesMediaSource {
+    fn read(&mut self, buffer: &mut [u8]) -> std::io::Result<usize> {
+        let start = usize::try_from(self.position)
+            .unwrap_or(usize::MAX)
+            .min(self.bytes.len());
+        let count = buffer.len().min(self.bytes.len().saturating_sub(start));
+        buffer[..count].copy_from_slice(&self.bytes[start..start + count]);
+        self.position = self.position.saturating_add(count as u64);
+        Ok(count)
+    }
+}
+
+impl Seek for SharedBytesMediaSource {
+    fn seek(&mut self, position: SeekFrom) -> std::io::Result<u64> {
+        let length = self.bytes.len() as u64;
+        let next = match position {
+            SeekFrom::Start(position) => i128::from(position),
+            SeekFrom::Current(delta) => i128::from(self.position) + i128::from(delta),
+            SeekFrom::End(delta) => i128::from(length) + i128::from(delta),
+        };
+        if next < 0 || next > i128::from(u64::MAX) {
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::InvalidInput,
+                "music seek is outside the supported range",
+            ));
+        }
+        self.position = next as u64;
+        Ok(self.position)
+    }
+}
+
+impl symphonia::core::io::MediaSource for SharedBytesMediaSource {
+    fn is_seekable(&self) -> bool {
+        true
+    }
+
+    fn byte_len(&self) -> Option<u64> {
+        Some(self.bytes.len() as u64)
+    }
+}
+
+fn prepare_symphonia_track(
+    stem: &str,
+    file: &SharedBytes,
+    extension: &str,
+) -> Option<PreparedTrack> {
+    use symphonia::core::codecs::DecoderOptions;
+    use symphonia::core::formats::FormatOptions;
+    use symphonia::core::io::MediaSourceStream;
+    use symphonia::core::meta::MetadataOptions;
+    use symphonia::core::probe::Hint;
+
+    let source = SharedBytesMediaSource {
+        bytes: file.clone(),
+        position: 0,
+    };
+    let stream = MediaSourceStream::new(Box::new(source), Default::default());
+    let mut hint = Hint::new();
+    hint.with_extension(extension);
+    let mut format = symphonia::default::get_probe()
+        .format(
+            &hint,
+            stream,
+            &FormatOptions::default(),
+            &MetadataOptions::default(),
+        )
+        .ok()?
+        .format;
+    let selected = format.default_track()?;
+    let track_id = selected.id;
+    let parameters = selected.codec_params.clone();
+    let sample_rate = parameters.sample_rate?;
+    let channels = parameters.channels?.count();
+    if !(1..=2).contains(&channels) {
+        return None;
+    }
+    let decoder = symphonia::default::get_codecs()
+        .make(&parameters, &DecoderOptions::default())
+        .ok()?;
+    let mut track = PreparedTrack {
+        stem: stem.to_string(),
+        sample_rate,
+        pcm: Vec::new(),
+        pulled: 0,
+        stream: Some(TrackStream::Symphonia(SymphoniaStream {
+            format,
+            decoder,
+            track_id,
+            channels,
+        })),
+    };
+    track.decode_next();
+    (!track.exhausted()).then_some(track)
 }
 
 impl Iterator for PreparedTrack {
@@ -338,6 +528,9 @@ pub(crate) struct ThemeRuntime {
     /// the custom playlist to actual gameplay: the WOL lobby shares the same
     /// AUTO selection outlet and must stay on the retail playlist.
     custom_music_in_match: bool,
+    /// Custom playlist shuffle is presentation-only. Keep it off MainRng so
+    /// local soundtrack choices cannot perturb simulation or multiplayer.
+    custom_presentation_rng: u32,
     /// Derived Side indices for the immutable catalog, rebuilt on every scenario
     /// bind. Unbound entries use -1; unknown explicit names cannot match a player.
     resolved_sides: Vec<i32>,
@@ -362,6 +555,7 @@ impl Default for ThemeRuntime {
             catalog: None,
             custom_music: None,
             custom_music_in_match: false,
+            custom_presentation_rng: 0x9E37_79B9,
             resolved_sides: Vec::new(),
             slots: ThemeSlots::default(),
             score_volume: 255,
@@ -370,6 +564,25 @@ impl Default for ThemeRuntime {
             shuffle: false,
             scenario_owns_pending: false,
             allow_context: ThemeAllowContext::default(),
+        }
+    }
+}
+
+/// Uniform range selection for the local, presentation-only custom music RNG.
+/// It is deliberately independent of MainRngDraws used by simulation.
+fn presentation_ranged(state: &mut u32, low: i32, high: i32) -> i32 {
+    let span = (i64::from(high) - i64::from(low) + 1).max(1) as u64;
+    if span > (1u64 << 32) {
+        return low;
+    }
+    let accepted = ((1u64 << 32) / span) * span;
+    loop {
+        *state ^= *state << 13;
+        *state ^= *state >> 17;
+        *state ^= *state << 5;
+        let value = u64::from(*state);
+        if value < accepted {
+            return (i64::from(low) + (value % span) as i64) as i32;
         }
     }
 }
@@ -439,6 +652,30 @@ impl ThemeRuntime {
 
     pub(crate) fn entries(&self) -> &[ThemeEntry] {
         self.catalog.as_ref().map_or(&[], ThemeCatalog::entries)
+    }
+
+    /// Rows shown by the existing B8 Sound dialog. Retail indices remain
+    /// unchanged; custom rows append at the same indices accepted by Play.
+    pub(crate) fn entries_with_custom(&self) -> Vec<(i32, &ThemeEntry)> {
+        let retail = self.entries();
+        let custom = self.custom_music.as_ref();
+        let mut entries: Vec<_> = if custom.is_some_and(|library| library.exclusive()) {
+            Vec::new()
+        } else {
+            retail
+                .iter()
+                .enumerate()
+                .map(|(index, entry)| (index as i32, entry))
+                .collect()
+        };
+        if let Some(custom) = custom {
+            let base = retail.len() as i32;
+            entries.extend((0..custom.len()).filter_map(|index| {
+                let theme_index = base.checked_add(index as i32)?;
+                custom.entry(index).map(|entry| (theme_index, entry))
+            }));
+        }
+        entries
     }
 
     #[cfg(test)]
@@ -523,9 +760,28 @@ impl ThemeRuntime {
     /// Delegate every caller to the shared ThemeClass::From_Name721210 owner.
     #[expect(clippy::wrong_self_convention, reason = "native ThemeClass::From_Name")]
     pub(crate) fn from_name(&self, name: &str) -> i32 {
-        self.catalog
+        if name.is_empty() {
+            return THEME_NONE;
+        }
+        let retail = self
+            .catalog
             .as_ref()
-            .map_or(THEME_NONE, |catalog| catalog.from_name(name))
+            .map_or(THEME_NONE, |catalog| catalog.from_name(name));
+        if retail != THEME_NONE {
+            return retail;
+        }
+        let base = self.entries().len() as i32;
+        self.custom_music
+            .as_ref()
+            .and_then(|custom| {
+                (0..custom.len()).find(|&index| {
+                    custom
+                        .entry(index)
+                        .is_some_and(|entry| entry.key.eq_ignore_ascii_case(name))
+                })
+            })
+            .and_then(|index| base.checked_add(index as i32))
+            .unwrap_or(THEME_NONE)
     }
 
     /// Resolve a playlist index, including VERA's custom tracks appended past
@@ -570,6 +826,17 @@ impl ThemeRuntime {
         if !entry.available || !entry.normal {
             return false;
         }
+        let retail_count = self
+            .catalog
+            .as_ref()
+            .map_or(0, |catalog| catalog.entries().len()) as i32;
+        if index >= retail_count
+            && self.custom_music.as_ref().is_some_and(|library| {
+                library.is_failed((index - retail_count) as usize)
+            })
+        {
+            return false;
+        }
         // entry() admitted a nonnegative index; custom indices fall outside
         // the retail-side projection and keep the constructor's any-side -1.
         let side = self.resolved_side(index);
@@ -588,14 +855,16 @@ impl ThemeRuntime {
     }
 
     /// `ThemeClass__Next_Song @ 0x00720A80`: `0x00720AB5` draws inclusive
-    /// `[lo, hi - 1]` from Main `0x00886B88`. Borrow the caller's draw so
-    /// Sound, Vox and Theme (`AudioSystem::Pump 0x00406F70`) share one cursor.
+    /// `[lo, hi - 1]` from the supplied stream. Retail selection borrows Main
+    /// `0x00886B88`, so Sound, Vox and Theme (`AudioSystem::Pump 0x00406F70`)
+    /// retain their shared cursor; imported playlists supply presentation RNG.
     ///
     /// With retail-only playlists `lo=0, hi=catalog_len`, byte-for-byte the
     /// native draw. VERA's in-match custom music widens the same space: append
     /// keeps `lo=0`, exclusive raises `lo` to the first virtual index. Custom
-    /// entries carry the same allowed/available/repeat flags as retail ones,
-    /// so the selection rule, rejection budget and shared RNG are reused.
+    /// entries carry the same allowed/available/repeat flags as retail ones.
+    /// The chooser stays the same; its RNG source is local when imports are
+    /// active so a player's soundtrack cannot advance the simulation stream.
     fn next_song_in(
         &self,
         prev: i32,
@@ -604,7 +873,7 @@ impl ThemeRuntime {
         draw_main: &mut impl FnMut(i32, i32) -> i32,
     ) -> i32 {
         let count = hi - lo;
-        if prev >= lo && (self.entry_repeats(prev) || self.global_repeat) {
+        if prev >= lo && prev < hi && (self.entry_repeats(prev) || self.global_repeat) {
             return prev;
         }
         if self.shuffle {
@@ -622,7 +891,9 @@ impl ThemeRuntime {
             }
             return if tries == SHUFFLE_TRIES { lo } else { draw };
         }
-        let mut index = prev;
+        // A custom-only playlist starts after no prior custom track when the
+        // retained Theme index is a stock song or THEME_NONE.
+        let mut index = if (lo..hi).contains(&prev) { prev } else { lo - 1 };
         let mut probes = count + 1;
         loop {
             index += 1;
@@ -641,9 +912,10 @@ impl ThemeRuntime {
 
     /// Playlist bounds for in-match random selection. The retail catalog is
     /// `[0, retail_len)`; indexed custom music, when enabled, is appended as
-    /// `[retail_len, retail_len + custom_len)`. Only the explicit exclusive
-    /// switch removes the retail half. A missing/empty library is the exact
-    /// native range, so all other scenes and stock play are untouched.
+    /// `[retail_len, retail_len + custom_len)`. Combined mode includes both
+    /// ranges; Imported and Pack modes use only the custom range. A
+    /// missing/empty library is the exact native range, so stock play is
+    /// untouched.
     fn in_match_playlist(&self) -> (i32, i32) {
         let retail_len = self
             .catalog
@@ -663,9 +935,23 @@ impl ThemeRuntime {
         }
     }
 
-    fn next_song(&self, prev: i32, draw_main: &mut impl FnMut(i32, i32) -> i32) -> i32 {
+    fn next_song(&mut self, prev: i32, draw_main: &mut impl FnMut(i32, i32) -> i32) -> i32 {
         let (lo, hi) = self.in_match_playlist();
-        self.next_song_in(prev, lo, hi, draw_main)
+        let custom_active = self.custom_music_in_match
+            && self
+                .custom_music
+                .as_ref()
+                .is_some_and(|library| library.len() > 0);
+        if !custom_active {
+            return self.next_song_in(prev, lo, hi, draw_main);
+        }
+
+        let mut rng = self.custom_presentation_rng;
+        let selected = self.next_song_in(prev, lo, hi, &mut |low, high| {
+            presentation_ranged(&mut rng, low, high)
+        });
+        self.custom_presentation_rng = rng;
+        selected
     }
 
     pub(crate) fn play_track(
@@ -994,12 +1280,22 @@ impl ThemeRuntime {
         let custom = self.custom_music.clone();
         let opus = self.opus_sounds();
         let mut prepare = |stem: &str| {
-            if let Some(rest) = stem.strip_prefix(crate::audio::custom_music::CUSTOM_STEM_PREFIX)
-                && let Ok(index) = rest.parse::<usize>()
-                && let Some((bytes, is_opus)) =
-                    custom.as_ref().and_then(|library| library.file_at(index))
-            {
-                return prepare_file(stem, bytes, is_opus);
+            if let Some(rest) = stem.strip_prefix(crate::audio::custom_music::CUSTOM_STEM_PREFIX) {
+                let Ok(index) = rest.parse::<usize>() else {
+                    return None;
+                };
+                let Some(library) = custom.as_ref() else {
+                    return None;
+                };
+                let Some((bytes, format)) = library.file_at(index) else {
+                    library.mark_failed(index);
+                    return None;
+                };
+                let prepared = prepare_custom_file(stem, &bytes, format);
+                if prepared.is_none() {
+                    library.mark_failed(index);
+                }
+                return prepared;
             }
             prepare_track(stem, assets, &opus)
         };
@@ -1119,8 +1415,8 @@ impl ThemeRuntime {
 /// its first piece here (see [`PreparedTrack`]).
 ///
 /// VERA: a stem the catalog scan found a `<stem>.opus` for (`opus`, see
-/// [`ThemeCatalog::opus_sounds`]) plays that file. Retail catalogs find none,
-/// so the set is empty and the WAV/AUD lookups below run as they always did.
+/// [`ThemeCatalog::opus_sounds`]) plays that file. Then retain the established
+/// WAV/AUD order and try compressed formats for mod-provided theme resources.
 fn prepare_track(
     track_name: &str,
     assets: &AssetManager,
@@ -1133,11 +1429,17 @@ fn prepare_track(
     {
         return Some(track);
     }
-    for filename in [format!("{track_name}.wav"), format!("{track_name}.aud")] {
-        let Some(file) = assets.get_shared(&filename) else {
+    for (extension, format) in [
+        ("wav", CustomMusicFormat::Wav),
+        ("aud", CustomMusicFormat::Aud),
+        ("mp3", CustomMusicFormat::Mp3),
+        ("ogg", CustomMusicFormat::Ogg),
+        ("flac", CustomMusicFormat::Flac),
+    ] {
+        let Some(file) = assets.get_shared(&format!("{track_name}.{extension}")) else {
             continue;
         };
-        if let Some(track) = prepare_bytes(track_name, &file) {
+        if let Some(track) = prepare_custom_file(track_name, &file, format) {
             return Some(track);
         }
     }
@@ -1147,10 +1449,10 @@ fn prepare_track(
     None
 }
 
-/// Whether a file's bytes decode through the same path the engine plays
-/// them with ([`prepare_file`]). `custom_music::load` calls this so only
-/// indexed, playable files enter the custom playlist; a non-audio file in
-/// `musics/` is silently skipped.
+/// Whether selected file bytes decode through the same path the engine plays
+/// them with ([`prepare_file`]). This helper is used by focused decoder tests;
+/// catalog indexing itself remains metadata-only and performs playback-time
+/// validation when a track is selected.
 pub(crate) fn track_bytes_loadable(bytes: &SharedBytes, opus: bool) -> bool {
     prepare_file("", bytes, opus).is_some()
 }
@@ -1162,6 +1464,21 @@ fn prepare_file(track_name: &str, file: &SharedBytes, opus: bool) -> Option<Prep
         PreparedTrack::opus(track_name, file)
     } else {
         prepare_bytes(track_name, file)
+    }
+}
+
+fn prepare_custom_file(
+    track_name: &str,
+    file: &SharedBytes,
+    format: CustomMusicFormat,
+) -> Option<PreparedTrack> {
+    match format {
+        CustomMusicFormat::Opus => PreparedTrack::opus(track_name, file),
+        CustomMusicFormat::Mp3 => prepare_symphonia_track(track_name, file, "mp3"),
+        CustomMusicFormat::Ogg => prepare_symphonia_track(track_name, file, "ogg")
+            .or_else(|| PreparedTrack::opus(track_name, file)),
+        CustomMusicFormat::Flac => prepare_symphonia_track(track_name, file, "flac"),
+        CustomMusicFormat::Wav | CustomMusicFormat::Aud => prepare_bytes(track_name, file),
     }
 }
 
@@ -1494,6 +1811,68 @@ mod tests {
             "mono upmixed, streamed through"
         );
         assert!(prepare_track("Bully", &assets, &opus).is_none());
+    }
+
+    #[test]
+    fn selected_mo_theme_ini_finds_aud_and_compressed_resources_in_mix() {
+        let dir =
+            crate::assets::asset_manager::test_support::audio_test_install("mod-theme-formats");
+        std::fs::write(
+            dir.path().join("thememo.ini"),
+            "[Themes]\n1=ArchiveAud\n2=ArchiveMp3\n3=ArchiveOgg\n4=ArchiveFlac\n\
+             [ArchiveAud]\nSound=ArchiveAud\n[ArchiveMp3]\nSound=ArchiveMp3\n\
+             [ArchiveOgg]\nSound=ArchiveOgg\n[ArchiveFlac]\nSound=ArchiveFlac\n",
+        )
+        .expect("write selected MO theme INI");
+
+        let mut aud = Vec::new();
+        aud.extend_from_slice(&22_050u16.to_le_bytes());
+        aud.extend_from_slice(&4u32.to_le_bytes());
+        aud.extend_from_slice(&18u32.to_le_bytes());
+        aud.extend_from_slice(&[0x02, 99]);
+        aud.extend_from_slice(&4u16.to_le_bytes());
+        aud.extend_from_slice(&18u16.to_le_bytes());
+        aud.extend_from_slice(&0x0000_DEAFu32.to_le_bytes());
+        aud.extend_from_slice(&[0x00, 0x11, 0x22, 0x33]);
+        let mp3 = b"not decoded by this catalog-only assertion";
+        let ogg = crate::test_fixture::bytes("tests/fixtures/audio/sine440.opus");
+        let flac = b"not decoded by this catalog-only assertion";
+        let mix = crate::map::source::test_support::make_new_format_mix_bytes(&[
+            ("ArchiveAud.aud", aud.as_slice()),
+            ("ArchiveMp3.mp3", mp3.as_slice()),
+            ("ArchiveOgg.ogg", ogg.as_slice()),
+            ("ArchiveFlac.flac", flac.as_slice()),
+        ]);
+        std::fs::write(dir.path().join("thememd.mix"), mix).expect("write mod audio MIX");
+
+        let assets = AssetManager::new(
+            dir.path(),
+            crate::assets::asset_manager::MediaArchiveMode::STOCK_DIGITAL,
+        )
+        .expect("open test installation")
+        .with_selected_ini_roots(crate::util::ini_roots::IniRoots::mo());
+        let catalog = ThemeCatalog::select(&assets);
+        assert_eq!(
+            catalog
+                .entries()
+                .iter()
+                .map(|entry| entry.key.as_str())
+                .collect::<Vec<_>>(),
+            ["ArchiveAud", "ArchiveMp3", "ArchiveOgg", "ArchiveFlac"]
+        );
+        assert!(catalog.entries().iter().all(|entry| entry.available));
+        assert_eq!(
+            assets.resolve_ref("ArchiveAud.aud").unwrap().source_archive,
+            "thememd.mix"
+        );
+        let mut track = prepare_track("ArchiveAud", &assets, catalog.opus_sounds())
+            .expect("archive AUD reaches the existing decoder");
+        assert_eq!(track.sample_rate, 22_050);
+        assert_eq!(track.by_ref().count(), 16, "mono AUD is upmixed to stereo");
+        let mut ogg = prepare_track("ArchiveOgg", &assets, catalog.opus_sounds())
+            .expect("Ogg Opus fallback reaches the existing decoder");
+        assert_eq!(ogg.sample_rate, 48_000);
+        assert_eq!(ogg.by_ref().count(), 9_600 * 2);
     }
 
     /// `StreamPlayer__PlayFile @ 0x00407B60` streams: preparing a song decodes
@@ -2397,6 +2776,12 @@ mod tests {
         assert_eq!(first_custom.sound, "\u{1}vera:0");
         assert!(first_custom.available && first_custom.normal && !first_custom.repeat);
         assert!(theme.entry(retail_len + 2).is_none(), "past the end");
+
+        let rows = theme.entries_with_custom();
+        assert_eq!(rows[retail_len as usize].0, retail_len);
+        assert_eq!(rows[retail_len as usize].1.key, "custom0");
+        assert_eq!(theme.from_name("CUSTOM1"), retail_len + 1);
+        assert_eq!(rows.last().unwrap().0, retail_len + 1);
     }
 
     #[test]
@@ -2404,11 +2789,60 @@ mod tests {
         let theme = custom_runtime(true);
         let retail_len = theme.entries().len() as i32;
         assert_eq!(theme.in_match_playlist(), (retail_len, retail_len + 2));
+        let rows = theme.entries_with_custom();
+        assert_eq!(rows.len(), 2);
+        assert_eq!(rows[0].0, retail_len);
+        assert_eq!(rows[1].0, retail_len + 1);
         // A sequential draw stays inside the custom range.
         let index =
             theme.next_song_in(retail_len, retail_len, retail_len + 2, &mut |_low, high| {
                 high
             });
         assert!(index >= retail_len && index < retail_len + 2);
+    }
+
+    #[test]
+    fn imported_shuffle_does_not_advance_shared_main_rng() {
+        let mut theme = custom_runtime(true);
+        theme.set_score_options(false, true);
+        let retail_len = theme.entries().len() as i32;
+        let rng_before = theme.custom_presentation_rng;
+        let mut shared_draws = 0;
+        let selected = theme.next_song(-1, &mut |_, _| {
+            shared_draws += 1;
+            panic!("imported music must not draw MainRng")
+        });
+
+        assert!(selected >= retail_len && selected < retail_len + 2);
+        assert_eq!(shared_draws, 0);
+        assert_ne!(theme.custom_presentation_rng, rng_before);
+    }
+
+    #[test]
+    fn imported_only_starts_inside_the_custom_playlist_from_no_previous_track() {
+        let mut theme = custom_runtime(true);
+        let retail_len = theme.entries().len() as i32;
+        let mut draws = 0;
+        assert_eq!(
+            theme.next_song(-1, &mut |_, _| {
+                draws += 1;
+                panic!("non-shuffle imported selection must not draw")
+            }),
+            retail_len,
+        );
+        assert_eq!(draws, 0);
+    }
+
+    #[test]
+    fn failed_imported_track_is_skipped_by_the_custom_playlist() {
+        let mut theme = custom_runtime(true);
+        let retail_len = theme.entries().len() as i32;
+        theme
+            .custom_music
+            .as_ref()
+            .expect("custom library")
+            .mark_failed(0);
+        assert!(!theme.is_allowed(retail_len));
+        assert_eq!(theme.next_song(-1, &mut no_draw), retail_len + 1);
     }
 }

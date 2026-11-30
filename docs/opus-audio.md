@@ -58,9 +58,42 @@ bank when the sounds ship as `.opus`.
 
 ## Custom music
 
-The player's own music in the profile's `musics/` folder (switched on by
-`musics/music.ini`, `enable=yes`) may hold `.opus` files beside `.wav` and
-`.aud`.
+The player's own music library (switched on by `musics/music.ini`,
+`enable=yes`) accepts `.wav`, `.aud`, `.opus`, `.mp3`, `.ogg` (Ogg Vorbis), and
+`.flac`. MP3, Vorbis, and FLAC use Symphonia; WAV and Opus keep the existing
+stream decoders, and AUD keeps VERA's AUD decoder. Imported files are indexed
+by path and metadata; the engine reads the selected encoded file when it starts
+playing instead of retaining every library file in RAM. The selected track is
+decoded incrementally where its decoder supports streaming.
+Compressed streams use one initial sample rate and channel layout. If the
+decoder reports a reset that changes its audio specification, playback ends
+that track safely instead of continuing with incorrect timing or channels.
+
+On Android, Iron Harbor stores this shared library at
+`Documents/RA2Harbor/musics`, outside the per-profile `Config` folder, so the
+same user tracks and selection are available to vanilla Yuri's Revenge and
+supported mods. The launcher imports individual tracks into the library root
+and folders under `Packs/<folder name>/`, preserving their relative layout.
+Launcher previews use Android's media decoder and can fail for a format the
+device does not expose there; in-game playback uses VERA's audio decoders.
+Its `music.ini` is written atomically and contains:
+
+```ini
+[Music]
+enable=yes
+Mode=Original
+```
+
+`Original` leaves the active game's/mod's theme playlist alone. `Combined`
+adds the shared root and all packs to that playlist. `Imported` uses shared
+tracks without the active game's random in-match playlist. `Pack` uses only
+the named pack from `SelectedPack` (for example, `SelectedPack=Mental Omega`).
+These are presentation settings and apply at the next game launch. Explicit
+menu, loading, campaign, and credits themes continue to resolve through the
+active game's/mod's `theme.ini`/`thememd.ini` and normal loose-file or mounted
+MIX paths. On Android, soundtrack management requires direct filesystem access
+because Rust cannot read a SAF `content://` URI as a filesystem path; the
+launcher reports revoked access instead of writing an engine-invisible choice.
 
 ## Online play
 

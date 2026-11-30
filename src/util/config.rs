@@ -138,8 +138,9 @@ impl PathsConfig {
 
     /// VERA's folder of player-supplied background music. Files here are
     /// auto-indexed for in-match theme playback when `musics/music.ini`
-    /// enables it (`audio::custom_music`). Kept beside VERA.INI, never in the
-    /// retail installation, like [`Self::downloaded_maps_dir`].
+    /// enables it (`audio::custom_music`). On Android `settings_dir` is the
+    /// shared `Documents/RA2Harbor` root, so this resolves to its `musics`
+    /// child and remains global across game and mod profiles.
     pub fn musics_dir(&self) -> PathBuf {
         self.settings_dir.join("musics")
     }
@@ -917,6 +918,18 @@ mod tests {
     fn android_and_desktop_maps_use_the_shared_maps_directory() {
         let settings = Path::new("Documents/RA2Harbor");
         assert_eq!(downloaded_maps_dir(settings), settings.join("Maps"));
+    }
+
+    #[test]
+    fn music_library_is_a_sibling_of_android_config_and_shared_profile_files() {
+        let settings = PathBuf::from("Documents/RA2Harbor");
+        let paths = PathsConfig {
+            ra2_dir: PathBuf::from("Games/RA2"),
+            settings_dir: settings.clone(),
+            legacy_settings_dir: settings.clone(),
+            mod_name: None,
+        };
+        assert_eq!(paths.musics_dir(), settings.join("musics"));
     }
 
     #[test]

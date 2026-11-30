@@ -195,9 +195,10 @@ image = { version = "0.25", default-features = false, features = ["png", "ico"] 
 # --- Audio ---
 # rodio is the standard Rust audio playback crate, maintained by the rust-audio org
 # (same team behind cpal). Covers all RA2 needs: SFX, music, volume control.
-# Playback only: the engine decodes its own audio and hands rodio PCM buffers, so
-# rodio's decoders (symphonia), dither and microphone recording stay off.
+# Playback only: the engine hands rodio PCM buffers. Rodio's own decoder,
+# dither and recording stay off; Symphonia below serves imported compressed music.
 rodio = { version = "0.22", default-features = false, features = ["playback"] }
+symphonia = { version = "0.5.4", default-features = false, features = ["flac", "mp3", "ogg", "vorbis"] }
 
 [target.'cfg(not(all(target_arch = "wasm32", target_os = "unknown")))'.dependencies]
 # Identify a selected save even through a hard link or symlink.

@@ -1,0 +1,10 @@
+Symphonia audio demuxing and decoding library, version 0.5.5
+
+Used for optional MP3, Ogg Vorbis, and FLAC decoding. Symphonia is provided
+under the Mozilla Public License 2.0. Its license text is included in the
+Android application assets at `licenses/MPL-2.0.txt` and is available from
+https://github.com/pdeljanov/Symphonia/blob/v0.5.5/LICENSE.
+
+The upstream project identifies its license as MPL-2.0 and provides its
+license text in the locked v0.5.5 source revision. Iron Harbor does not modify
+Symphonia source files.

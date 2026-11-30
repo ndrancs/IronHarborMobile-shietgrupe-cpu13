@@ -292,6 +292,12 @@ impl VolumeInterp {
         (self.target >> 16) as i32
     }
 
+    /// Rebase an opt-in presentation pause without counting wall time spent
+    /// paused toward a stream ramp. Normal audio owners never call this.
+    pub(crate) fn restamp(&mut self, now_ms: u64) {
+        self.last_ms = now_ms;
+    }
+
     /// Whether the value is still gliding toward its target: the
     /// `current != target` test of `Audio__IsStreamPlayerVolumeInterpolating
     /// @ 0x004080D0` (`0x004080D9..0x004080DF`) and `0x00408410`.

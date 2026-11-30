@@ -1,14 +1,17 @@
 //! B8 orchestration and physical input. Original6B6300 owns control projection;
 //! Options/Theme retain values and playback, including while simulation is paused.
 use super::dialog_page::InGameDialog;
+use crate::app::App;
+use crate::app::PlatformState;
 use crate::app::audio_runtime::AppAudioRuntime;
 use crate::app::frontend::state::FrontendState;
 use crate::app::match_runtime::state::MatchState;
+use crate::app::persistence::PersistenceState;
 use crate::app::persistence::options::audio::{AudioVolume, apply_volume};
 use crate::app::persistence::options_profile::RetailOptionsProfile;
 use crate::app::presentation::state::MatchPresentationState;
 use crate::app::process_assets::ProcessAssets;
-use crate::app::App;
+use crate::app::renderer_state::RendererState;
 use crate::audio::theme::ThemeRuntime;
 use crate::ui::pause_menu::InGameMenuState;
 use crate::ui::shell::page::PageEvent;
@@ -17,9 +20,6 @@ use crate::ui::shell::sound::{
 };
 use crate::util::time::Instant;
 use winit::window::Window;
-use crate::app::PlatformState;
-use crate::app::persistence::PersistenceState;
-use crate::app::renderer_state::RendererState;
 
 fn channel(id: SoundSlider) -> AudioVolume {
     match id {
@@ -42,7 +42,9 @@ pub(crate) const DIALOG: InGameDialog = InGameDialog {
     help_under_held: true,
     help_fallback: |key| {
         let mut helps = SoundControl::ALL.into_iter().map(SoundControl::help);
-        helps.find(|(of, _)| *of == key).map_or("", |(_, fallback)| fallback)
+        helps
+            .find(|(of, _)| *of == key)
+            .map_or("", |(_, fallback)| fallback)
     },
 };
 pub(crate) fn open(
@@ -73,17 +75,25 @@ pub(crate) fn open(
     let positions = volume_positions(&persistence.options_profile);
     let rows = audio
         .theme
-        .entries()
-        .iter()
+        .entries_with_custom()
+        .into_iter()
+        .filter(|(index, _)| audio.theme.is_allowed(*index))
         .enumerate()
-        .filter(|(index, _)| audio.theme.is_allowed(*index as i32))
-        .enumerate()
-        .map(|(row, (index, entry))| {
-            let text = process_assets.csf_text(&entry.name_key);
+        .map(|(row, (theme_index, entry))| {
+            let name = if entry.name_key.is_empty() {
+                entry.key.clone()
+            } else {
+                let text = process_assets.csf_text(&entry.name_key);
+                String::from_utf16_lossy(&text.encode_utf16().take(63).collect::<Vec<_>>())
+            };
             // Native720480's localized Name buffer holds63 UTF16 units.
-            let name = String::from_utf16_lossy(&text.encode_utf16().take(63).collect::<Vec<_>>());
+            let name = if entry.name_key.is_empty() {
+                String::from_utf16_lossy(&name.encode_utf16().take(63).collect::<Vec<_>>())
+            } else {
+                name
+            };
             SoundTrackRow {
-                theme_index: index as i32,
+                theme_index,
                 text: format!(
                     "{:02} - {} [{}:{:02}]",
                     row + 1,
@@ -221,6 +231,18 @@ fn activate(
                 .as_ref()
                 .and_then(SoundState::selected_theme)
             {
+                audio.toggle_sound_selection(index, now);
+            }
+        }
+        SoundButton::Previous | SoundButton::Next => {
+            let direction = if id == SoundButton::Previous { -1 } else { 1 };
+            let selected = match_state
+                .match_presentation
+                .sound_dialog
+                .as_mut()
+                .and_then(|dialog| dialog.step_selected(direction));
+            if let Some(index) = selected {
+                persistence.options_profile.in_game_music = true;
                 audio.play_sound_selection(index, now);
             }
         }
@@ -385,16 +407,12 @@ pub(super) fn pointer(
                 persistence,
                 button,
             ),
-            Some(SoundControl::Shuffle) => toggle_score_option(
-                &mut audio.theme,
-                &mut persistence.options_profile,
-                true,
-            ),
-            Some(SoundControl::Repeat) => toggle_score_option(
-                &mut audio.theme,
-                &mut persistence.options_profile,
-                false,
-            ),
+            Some(SoundControl::Shuffle) => {
+                toggle_score_option(&mut audio.theme, &mut persistence.options_profile, true)
+            }
+            Some(SoundControl::Repeat) => {
+                toggle_score_option(&mut audio.theme, &mut persistence.options_profile, false)
+            }
             _ => {}
         }
     }

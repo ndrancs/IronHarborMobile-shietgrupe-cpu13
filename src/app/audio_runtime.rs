@@ -366,6 +366,13 @@ impl AppAudioRuntime {
         draw_main: &mut impl FnMut(i32, i32) -> i32,
     ) {
         let gates = self.theme_gates();
+        if self
+            .music_player
+            .as_ref()
+            .is_some_and(MusicPlayer::user_paused)
+        {
+            return;
+        }
         let physical = self.music_output_state();
         if physical == MusicOutputState::Finished
             && let Some(output) = self.music_player.as_mut()
@@ -575,6 +582,41 @@ impl AppAudioRuntime {
         let physical = self.music_output_state();
         let action = self.theme.play_selection(index, gates, physical);
         self.apply_theme_action(action, wall_ms);
+    }
+
+    /// B8 Play/Pause toggles the physical music stream without changing
+    /// synchronized game state. Selecting another row while paused resumes
+    /// output before routing the new Theme identity through B8's owner.
+    pub(crate) fn toggle_sound_selection(&mut self, index: i32, wall_ms: u64) {
+        if index < 0 {
+            return;
+        }
+        let current = self.theme.current_song();
+        if self
+            .music_player
+            .as_ref()
+            .is_some_and(MusicPlayer::user_paused)
+        {
+            if let Some(player) = self.music_player.as_mut() {
+                player.set_user_paused(false, wall_ms);
+            }
+            if current != index {
+                self.play_sound_selection(index, wall_ms);
+            }
+            return;
+        }
+        if current == index
+            && self
+                .music_player
+                .as_ref()
+                .is_some_and(|music| music.state().playing())
+        {
+            if let Some(player) = self.music_player.as_mut() {
+                player.set_user_paused(true, wall_ms);
+            }
+            return;
+        }
+        self.play_sound_selection(index, wall_ms);
     }
     pub(crate) fn stop_sound_selection(&mut self, wall_ms: u64) {
         let gates = self.theme_gates();

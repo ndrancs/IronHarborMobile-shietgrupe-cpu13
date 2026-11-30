@@ -147,6 +147,9 @@ pub struct MusicPlayer {
     /// 0x00408270` (`+0x80`), released by `0x00408230`/`0x004082F0`. Only
     /// the hold pauses the Theme stream, so one flag carries both counts.
     held: bool,
+    /// User pause from the B8 Sound dialog, separate from movie lifecycle
+    /// holds so releasing a movie cannot resume a user-paused song.
+    user_paused: bool,
 }
 
 #[cfg(not(all(feature = "wasm", target_arch = "wasm32", target_os = "unknown")))]
@@ -232,6 +235,7 @@ impl MusicPlayer {
             own: VolumeInterp::new(VOLUME_SCALE, 0),
             focus_output_scale: 1.0,
             held: false,
+            user_paused: false,
         }
     }
 
@@ -242,7 +246,7 @@ impl MusicPlayer {
     }
 
     pub(crate) fn state(&self) -> MusicOutputState {
-        if self.held {
+        if self.held || self.user_paused {
             return MusicOutputState::Held;
         }
         match self.current_player.as_ref() {
@@ -266,6 +270,7 @@ impl MusicPlayer {
             player.stop();
         }
         self.track_cut = false;
+        self.user_paused = false;
         // `StreamPlayer__PlayFile`: `SetTargetImmediate(+0x10, 0x4000)`.
         self.own.set_target_immediate(VOLUME_SCALE);
         self.own.tick(0);
@@ -286,6 +291,7 @@ impl MusicPlayer {
         if self.held {
             return;
         }
+        self.user_paused = false;
         if let Some(player) = self.current_player.take() {
             player.stop();
         }
@@ -299,10 +305,39 @@ impl MusicPlayer {
         if let Some(player) = self.current_player.as_ref() {
             if held {
                 player.pause();
+            } else if self.user_paused {
+                player.pause();
             } else {
                 player.play();
             }
         }
+    }
+
+    /// Pause/resume the selected music stream without changing Theme slots.
+    /// The app's Theme service holds while this flag is set.
+    pub(crate) fn set_user_paused(&mut self, paused: bool, wall_ms: u64) {
+        if self.held || self.user_paused == paused || self.current_player.is_none() {
+            return;
+        }
+        if paused {
+            if self.own.tick(wall_ms) {
+                self.apply_effective_volume();
+            }
+        } else {
+            self.own.restamp(wall_ms);
+        }
+        self.user_paused = paused;
+        if let Some(player) = self.current_player.as_ref() {
+            if paused {
+                player.pause();
+            } else {
+                player.play();
+            }
+        }
+    }
+
+    pub(crate) fn user_paused(&self) -> bool {
+        self.user_paused
     }
 
     /// The music device mixer, shared by streams that must play alongside
@@ -339,6 +374,9 @@ impl MusicPlayer {
     }
 
     pub(crate) fn tick_stream_volume(&mut self, now_ms: u64) {
+        if self.user_paused {
+            return;
+        }
         #[cfg(not(all(feature = "wasm", target_arch = "wasm32", target_os = "unknown")))]
         self.reopen_lost_output(now_ms);
         if self.own.tick(now_ms) {
@@ -439,6 +477,43 @@ mod tests {
         player.stop();
         assert!(!player.submit(silence()));
         player.set_movie_hold(false);
+        assert_eq!(player.state(), MusicOutputState::Playing);
+    }
+
+    #[test]
+    fn user_pause_survives_movie_hold_release_and_resumes_the_same_stream() {
+        let (mut player, _output) = MusicPlayer::offline_for_test();
+        let silence = || PreparedTrack::decoded("Silence".into(), vec![0.0; 44_100], 22_050);
+        assert!(player.submit(silence()));
+        player.fade_stream_out(100);
+        player.tick_stream_volume(500);
+        let paused_gain = player.own.value();
+        player.set_user_paused(true, 500);
+        assert!(player.user_paused());
+        assert_eq!(player.state(), MusicOutputState::Held);
+
+        player.tick_stream_volume(7_000);
+        assert_eq!(
+            player.own.value(),
+            paused_gain,
+            "pause freezes the stream ramp"
+        );
+        player.set_movie_hold(true);
+        player.set_movie_hold(false);
+        assert!(
+            player.user_paused(),
+            "movie release must respect the user's pause"
+        );
+        assert_eq!(player.state(), MusicOutputState::Held);
+
+        player.set_user_paused(false, 10_000);
+        assert!(!player.user_paused());
+        player.tick_stream_volume(10_501);
+        assert_eq!(
+            player.own.value(),
+            0,
+            "resume continues the remaining ramp time"
+        );
         assert_eq!(player.state(), MusicOutputState::Playing);
     }
 
