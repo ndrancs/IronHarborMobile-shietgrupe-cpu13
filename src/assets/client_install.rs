@@ -1019,6 +1019,9 @@ mod tests {
         for index in 0..64 {
             let name = format!("Maps/Arena{index:02}");
             catalog.push_str(&format!("{index}={name}\n"));
+        }
+        for index in 0..64 {
+            let name = format!("Maps/Arena{index:02}");
             catalog.push_str(&format!("[{name}]\nGameModes=Standard\n"));
             std::fs::write(dir.path().join(format!("{name}.map")), "[Basic]\n").unwrap();
         }
