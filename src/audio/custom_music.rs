@@ -502,7 +502,7 @@ mod tests {
         let entry = library.entry(0).expect("first entry");
         assert_eq!(entry.key, "other");
         assert_eq!(entry.sound, format!("{CUSTOM_STEM_PREFIX}0"));
-        assert!(library.file_at(1).is_none(), "past the end");
+        assert!(library.file_at(2).is_none(), "past the end");
 
         // A deleted unselected file is not playable from a hidden retained
         // copy; the selected file is read on demand and remains decodable.
