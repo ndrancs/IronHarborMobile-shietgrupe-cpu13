@@ -137,12 +137,14 @@ class VeraActivity : GameActivity() {
 
     override fun onPause() {
         touchHudOverlay?.releaseHeldInputs()
+        stylusInput.pause()
         super.onPause()
     }
 
     override fun onResume() {
         super.onResume()
         applyGameplayImmersiveMode()
+        stylusInput.register()
     }
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
@@ -683,16 +685,6 @@ class VeraActivity : GameActivity() {
             event.getAxisValue(MotionEvent.AXIS_ORIENTATION),
             pencil,
         )
-    }
-
-    override fun onResume() {
-        super.onResume()
-        stylusInput.register()
-    }
-
-    override fun onPause() {
-        stylusInput.pause()
-        super.onPause()
     }
 
     override fun dispatchTouchEvent(event: MotionEvent?): Boolean {
