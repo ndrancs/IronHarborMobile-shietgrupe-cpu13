@@ -1,12 +1,18 @@
-﻿# Android device test matrix
+# Android device test matrix
 
 Updated 2026-12-01. User-reported results are identified separately from CI. Device model/API and artifact hashes are recorded only when supplied.
 
-## B69 diagnostics / B70 test pending — 2026-12-01
+## B70 release — device test pending (2026-12-01)
 
 | Device / API | ABI | Status | Observed checks |
 |---|---|---|---|
-| Xiaomi 2412DPC0AG / Android 16 (API 36) | ARM64 | User-supplied B69 diagnostics; B70 not yet built | Client catalog/DLL metadata took 39,494 ms; menu catalogs/first frame took a further 14,344 ms. Sprite-atlas expansion reported 147.7 ms on its worker, with 7.8 ms preparation and 0.8 ms publication on the main thread. MO logs report missing optional soundtrack archives and tracks; this indicates absent package assets, not a demonstrated decoder failure. No same-workload FPS/1% low/frame-time/CPU/GPU/memory/thermal/battery comparison exists. B70 test must repeat startup conditions, verify MO track playback with the user's installed files, and export a fresh performance capture. |
+| Xiaomi 2412DPC0AG / Android 16 (API 36) | ARM64 | Not tested on device; B70 release `android-b70`, code277, source `654b929` | Hosted tests and signed APK verification passed in Actions run [46490236166](https://github.com/shietgrupe-cpu13/IronHarborMobile/actions/runs/46490236166). Direct APK is [IronHarborMobile.B70.apk](https://github.com/shietgrupe-cpu13/IronHarborMobile/releases/download/android-b70/IronHarborMobile.B70.apk), SHA-256 `0a9dedc8d98b1aa8d9fdf895c2ad1b4b35fda850f79a156689cce01c0bcc551f`. Repeat B69 cold/warm MO startup conditions, confirm soundtrack playback, and export a fresh same-workload perf CSV before/after.
+
+## B69 diagnostic baseline — 2026-12-01
+
+| Device / API | ABI | Status | Observed checks |
+|---|---|---|---|
+| Xiaomi 2412DPC0AG / Android 16 (API 36) | ARM64 | User-supplied B69 diagnostics; B70 device validation pending | Client catalog/DLL metadata took 39,494 ms; menu catalogs/first frame took a further 14,344 ms. Sprite-atlas expansion reported 147.7 ms on its worker, with 7.8 ms preparation and 0.8 ms publication on the main thread. MO logs report missing optional soundtrack archives and tracks; this indicates absent package assets, not a demonstrated decoder failure. No same-workload FPS/1% low/frame-time/CPU/GPU/memory/thermal/battery comparison exists. B70 should repeat startup conditions, verify MO track playback with the user's installed files, and export a fresh performance capture. |
 
 ## B67 diagnostic review — 2026-12-01 (B68 not built)
 

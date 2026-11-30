@@ -1,4 +1,4 @@
-﻿# Iron Harbor Mobile development roadmap
+# Iron Harbor Mobile development roadmap
 
 Updated 2026-12-01. Authoritative specification: [IRON_HARBOR_MASTER_PLAN.md](IRON_HARBOR_MASTER_PLAN.md). Integration branch: `android-new`.
 
