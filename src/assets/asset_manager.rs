@@ -614,12 +614,21 @@ pub fn mod_resources_for_media(
     base: &IniRootConfig,
     media_mode: MediaArchiveMode,
 ) -> Result<ResourceConfig, String> {
+    #[cfg(target_os = "android")]
+    let selection_started = std::time::Instant::now();
     let mut resources = definition.resources(base);
     resources.mod_folder = Some(dir.clone());
     if definition.declares_loading() {
         return Ok(resources);
     }
+    #[cfg(target_os = "android")]
+    let client_install_started = std::time::Instant::now();
     let (client, dlls) = ClientInstall::read_with_resource_dlls(dir)?;
+    #[cfg(target_os = "android")]
+    log::info!(
+        "Android mod resource step client catalog and DLL metadata: {} ms",
+        client_install_started.elapsed().as_millis()
+    );
     if let Some(client) = client {
         let has_file = |name| {
             crate::util::case_insensitive_path::find(dir, name)
@@ -629,8 +638,18 @@ pub fn mod_resources_for_media(
         // presence selects VERA's own Ares reader, with no executable load.
         resources.requires_ares = has_file("ares.dll") && has_file("ares.dll.inj");
         resources.client_install = Some(Arc::new(client));
-    } else if base.profile != IniProfile::Custom
-        && super::numbered_mod_resources::uses_classic_ra2(dir)?
+    } else if !matches!(base.profile, IniProfile::Custom | IniProfile::Mo)
+        && {
+            #[cfg(target_os = "android")]
+            let classic_probe_started = std::time::Instant::now();
+            let is_classic_ra2 = super::numbered_mod_resources::uses_classic_ra2(dir)?;
+            #[cfg(target_os = "android")]
+            log::info!(
+                "Android mod resource step classic RA2 folder probe: {} ms",
+                classic_probe_started.elapsed().as_millis()
+            );
+            is_classic_ra2
+        }
     {
         // This mod uses the original game's file family. Missing members
         // come from the same RA2 family in the normal installation VFS.
@@ -645,8 +664,20 @@ pub fn mod_resources_for_media(
         resources.archives.multiplayer = "multi.mix".into();
     }
     if base.profile != IniProfile::Ra2 && !crate::util::ra2_launch::enabled() {
+        #[cfg(target_os = "android")]
+        let filenames_started = std::time::Instant::now();
         super::mod_filenames::apply(dir, &dlls, &mut resources, media_mode)?;
+        #[cfg(target_os = "android")]
+        log::info!(
+            "Android mod resource step DLL resource declarations: {} ms",
+            filenames_started.elapsed().as_millis()
+        );
     }
+    #[cfg(target_os = "android")]
+    log::info!(
+        "Android mod resource resolution total: {} ms",
+        selection_started.elapsed().as_millis()
+    );
     Ok(resources)
 }
 
@@ -3187,6 +3218,9 @@ mod tests {
             ("rulesmo.ini", b"[General]\nProfile=MO\n".as_slice()),
             ("artmo.ini", b"[Unit]\nMO=yes\n".as_slice()),
             ("aimo.ini", b"[AI]\nMO=yes\n".as_slice()),
+            // A stale/base RA2 file must not make an explicit MO selection
+            // run the expensive classic-RA2 folder detector or replace MO.
+            ("rules.ini", b"[General]\nBase=RA2\n".as_slice()),
         ] {
             std::fs::write(mod_dir.path().join(name), contents).unwrap();
         }
@@ -3225,6 +3259,10 @@ mod tests {
         assert_eq!(assets.get_ref("mo-ares.dat"), Some(&b"MO Ares data"[..]));
         assert!(assets.registered_archive_names().iter().any(|name| name == "expandmo99.mix"));
         assert!(assets.ares_mix_mounted());
+        assert_eq!(
+            crate::rules::theme_ini::missing_optional_mo_music_archives(&assets),
+            vec!["thememo.mix".to_owned(), "expandmo94.mix".to_owned()]
+        );
     }
 
     #[test]

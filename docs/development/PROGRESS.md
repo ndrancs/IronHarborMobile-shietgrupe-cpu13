@@ -2,7 +2,15 @@
 
 Current authoritative plan: [IRON_HARBOR_MASTER_PLAN.md](IRON_HARBOR_MASTER_PLAN.md).
 
-Updated 2026-12-01. B68 source work is in progress on `android-new`; no B68 CI run or APK exists yet.
+Updated 2026-12-01. B69 candidate source work is in progress on `android-new`; no B69 CI run or APK exists yet.
+
+## 2026-12-01 — B68 log follow-up and B69 candidate
+
+- B68 diagnostics show the 49.190 s "options and mod selection" interval occurs before window/GPU initialization; the measured archive registration phase is only 165 ms. Added Android-only timings around options loading, language initialization, mod catalog/DLL metadata, classic-RA2 probing, mod-declared resource names and total resource resolution so the next run identifies which operation dominates.
+- Explicit MO profile selection no longer invokes the classic RA2 folder detector. That detector scans the selected mod's loose files and numbered archives; applying it to MO was both unnecessary and capable of replacing an explicit MO profile when a stray `rules.ini` existed. The MO resource regression fixture now includes that stray file and asserts MO archive/INI selection remains intact.
+- B68 selected MO roots and could play some tracks, but its registered archive list lacked `thememo.mix` and `expandmo94.mix`, while several requested tracks were unavailable. B69 logs a targeted optional-soundtrack-package warning with filenames when the selected MO catalog has unavailable tracks. It does not bundle soundtrack assets or claim to make absent files playable.
+- Diagnostic ZIP export now selects a perf CSV by filesystem modification time and includes it only if it is at most 24 hours old. Old captures remain on device and are excluded with an explanation in `contents.txt`; JVM regressions cover fresh selection and stale omission.
+- These are source changes awaiting Actions. The B68 perf CSV is stale and workload equivalence is unavailable, so no FPS/frame pacing/memory/thermal/battery gain is claimed. Ares armor, TMP, AI and LAN reports lack the effective mod files or a reproducible failing scenario required for a safe engine change; they remain open for device follow-up.
 
 ## 2026-12-01 — B67 diagnostics and B68 candidate
 

@@ -60,6 +60,17 @@ impl ThemeCatalog {
             crate::rules::retail_sources::select_ini(assets, assets.ini_roots().theme())
                 .map_or_else(|_| Vec::new(), |selected| catalog_from_ini(&selected.ini));
         scan_catalog_availability(&mut entries, assets, &mut opus_sounds);
+        if assets.ini_roots().profile() == crate::util::ini_roots::IniProfile::Mo
+            && entries.iter().any(|entry| !entry.available)
+        {
+            let missing = missing_optional_mo_music_archives(assets);
+            if !missing.is_empty() {
+                log::warn!(
+                    "Mental Omega soundtrack package archive(s) not found: {}. Install the optional official soundtrack files in the selected mod folder to make those tracks available.",
+                    missing.join(", ")
+                );
+            }
+        }
         if let Ok(selected) = crate::rules::retail_sources::select_ini(assets, RA2_THEME_INI_NAME) {
             let mut ra2_entries = catalog_from_ini(&selected.ini);
             scan_catalog_availability(&mut ra2_entries, assets, &mut opus_sounds);
@@ -130,6 +141,28 @@ impl ThemeCatalog {
             opus_sounds: Arc::default(),
         }
     }
+}
+
+/// Optional MO soundtrack archives are not bundled with VERA or Iron Harbor.
+/// Report their absence so unavailable theme entries are diagnosable without
+/// shipping copyrighted audio or treating optional packages as a launch error.
+pub(crate) fn missing_optional_mo_music_archives(assets: &AssetManager) -> Vec<String> {
+    if assets.ini_roots().profile() != crate::util::ini_roots::IniProfile::Mo {
+        return Vec::new();
+    }
+    let expected = [
+        assets.archive_names().theme.clone(),
+        format!("{}94.mix", assets.archive_names().expansion_prefix),
+    ];
+    let registered = assets
+        .registered_archive_names()
+        .into_iter()
+        .map(|name| name.to_ascii_lowercase())
+        .collect::<BTreeSet<_>>();
+    expected
+        .into_iter()
+        .filter(|name| !registered.contains(&name.to_ascii_lowercase()))
+        .collect()
 }
 
 fn find_section<'a>(ini: &'a IniFile, name: &str) -> Option<&'a IniSection> {

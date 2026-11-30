@@ -59,9 +59,13 @@ public class DiagnosticLogArchiveTest {
         File files = temporary.newFolder("perf-files");
         File perf = new File(files, "perf");
         assertTrue(perf.mkdir());
-        Files.write(new File(perf, "perf-100-1.csv").toPath(), "old".getBytes());
-        Files.write(new File(perf, "perf-200-1.csv").toPath(),
+        File stale = new File(perf, "perf-100-1.csv");
+        Files.write(stale.toPath(), "stale".getBytes());
+        assertTrue(stale.setLastModified(System.currentTimeMillis() - 48L * 60 * 60 * 1000));
+        File fresh = new File(perf, "perf-200-1.csv");
+        Files.write(fresh.toPath(),
                 "tick,working_set_mb\n1,2345.9\n".getBytes());
+        assertTrue(fresh.setLastModified(System.currentTimeMillis() - 60_000));
         Files.write(new File(perf, "private.csv").toPath(), "secret".getBytes());
         DiagnosticLogArchive.ExportBundle bundle = DiagnosticLogArchive.create(
                 files, temporary.newFolder("perf-cache"), "summary");
@@ -71,6 +75,23 @@ public class DiagnosticLogArchiveTest {
             assertNull(zip.getEntry("perf/perf-100-1.csv"));
             assertNull(zip.getEntry("perf/private.csv"));
             assertTrue(new String(readEntry(zip, "contents.txt")).contains("process RSS"));
+        }
+    }
+
+    @Test public void omitsStalePerformanceCsvAndExplainsWhy() throws Exception {
+        File files = temporary.newFolder("stale-perf-files");
+        File perf = new File(files, "perf");
+        assertTrue(perf.mkdir());
+        File stale = new File(perf, "perf-100-1.csv");
+        Files.write(stale.toPath(), "old capture".getBytes());
+        assertTrue(stale.setLastModified(System.currentTimeMillis() - 48L * 60 * 60 * 1000));
+
+        DiagnosticLogArchive.ExportBundle bundle = DiagnosticLogArchive.create(
+                files, temporary.newFolder("stale-perf-cache"), "summary");
+        try (ZipFile zip = new ZipFile(bundle.file)) {
+            assertNull(zip.getEntry("perf/perf-100-1.csv"));
+            assertTrue(new String(readEntry(zip, "contents.txt"))
+                    .contains("older captures were omitted"));
         }
     }
 

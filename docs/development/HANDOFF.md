@@ -1,13 +1,14 @@
 # Iron Harbor Mobile handoff
 
-## Active task — B67 diagnostic follow-up / B68 candidate (2026-12-01)
+## Active task — B69 diagnostics and startup/mod compatibility candidate (2026-12-01)
 
-- Branch is `android-new`; B67 source was `c3cb6e631cb4b53215b32891aee87c91d4b020ba`. Working changes are not yet committed, pushed, CI-tested or released. Preserve untracked `.wrangler/` and `out/`.
-- B68 candidate fixes the Android map-preview subprocess crash (`current_exe()` is `/system/bin/app_process64` under GameActivity), fixes Sound dialog Previous/Next labels with packaged VERA strings, adds focused regressions, Android-only startup phase timings, versionCode 275 / B68 and the matching release workflow guard.
-- B67 log: Android 16 Xiaomi 2412DPC0AG ARM64; preflight 26 ms and MO profile selected. `Application resumed` 15:19:04Z; GPU ready 15:19:54Z; archive registration appears at 15:19:56Z, so archive scanning is not proven to account for the initial ~50-second stall. New timing logs divide config/mod selection, window creation, GPU adapter/device calls, archive setup, rules/audio source setup and menu setup. Use them to target the next reproducible stall; do not claim a speedup from instrumentation.
-- B67 MO log emits 450 `Unknown Ares armor` warnings with the same one-second timestamp. Existing rules tests preserve pass-order binding and Ares documentation requires `[ArmorTypes]` definitions. Do not mask these warnings or change binding semantics without the actual effective INI source / a regression reproducer. Mod-specific MO armor compatibility remains unresolved.
-- B67 log confirms audio playback and MO rules/INI roots; missing MO tracks were not reproduced. It does not establish current CPU/memory kills, audio recovery failure, TMP metadata errors, AI-definition failure or LAN desync. Perf CSV workloads differ; no before/after FPS comparison is valid. No physical device connected for B68 validation.
-- Next steps: inspect diff and formatting, keep all compilation/tests on Actions, push the B68 release commit, inspect every job/artifact/signature/alignment/hash, then ask user to run B68 on the same MO install and provide startup/performance logs. No B68 release until Actions passes; no device-performance claim until equivalent workloads are compared.
+- Branch `android-new`, base B68 commit `93aed6f7887ffc838bbfff938f811b5b113b5cc3`. Source edits are uncommitted and must be reviewed before pushing. Preserve pre-existing untracked `.wrangler/` and `out/`.
+- B68 archive registration is measured at 165 ms, not the reported 49.190 s. The broad pause is before window/GPU setup. B69 instruments the actual option read, language initialization, mod catalog/DLL metadata scan, classic RA2 probe, mod resource declarations and total resource resolution.
+- Explicit `IniProfile::Mo` now skips classic RA2 profile probing. Regression fixture adds a loose `rules.ini` next to MO INIs and checks MO resource/archive selection remains unchanged. Keep the classic detection for eligible non-MO profiles.
+- B68 selected MO roots but did not register optional `thememo.mix` / `expandmo94.mix`; some theme tracks were unavailable. B69 adds an actionable engine warning when those optional archives are absent. The user still has to install their legally obtained MO soundtrack package.
+- Diagnostic export rejects perf CSV files older than 24 hours by filesystem mtime and documents omission; it does not delete any capture. Focused JVM cases cover fresh and stale exports. Workflow release metadata is advanced to B69 / code 276, with CI filters covering the asset-manager regression and JVM archive tests.
+- No local Cargo/Rust/Gradle/APK build or test. Next: `git diff --check`, inspect exact diff, commit as `release: B69 ...`, push normally, monitor Actions, fix deterministic failures, verify signed APK/manifest/ARM64/alignment/source SHAs, then inspect the B69 release.
+- Device validation is still required for total cold/warm MO startup time and actual music playback. No equivalent B68/B69 gameplay capture exists, so do not claim FPS, frame pacing, memory, thermal, battery, Ares armor, TMP, AI or LAN fixes. Need a fresh exported CSV and same map/mod/workload for those comparisons.
 
 ## Prior CI checkpoint — parallel Android workflow (2026-11-28)
 

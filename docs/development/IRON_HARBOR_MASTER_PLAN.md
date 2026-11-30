@@ -11,6 +11,13 @@ Deliver the original Iron Harbor mobile frontend on the latest compatible YuriPl
 - Latest validated source `57c066a9b119629bcdfcba71ff3c88eb7aa14829` passed Kotlin/JVM, focused Rust, optimized ARM64, APK assembly, persistent signing, package/signature/alignment verification and artifact upload in Actions run [46053869832](https://github.com/shietgrupe-cpu13/IronHarborMobile/actions/runs/46053869832). This is build-only evidence; no device/gameplay test occurred.
 - Artifact [15226298591](https://github.com/shietgrupe-cpu13/IronHarborMobile/actions/runs/46053869832/artifacts/15226298591), `IronHarborMobile-android-new-arm64-57c066a9b119629bcdfcba71ff3c88eb7aa14829`, is 54,084,031 bytes (Actions artifact digest `d8c6b01a1aacb573eea7aae617804edf8e27fbd915afabdd6e09da73a089a896`), available through 2026-12-11. No device/gameplay test occurred.
 
+### Current active release checkpoint — B69 (2026-12-01)
+
+- B68 is the current validated baseline. Latest B68 diagnostics report a 49.190 s pre-window selection phase; archive registration is 165 ms, so it is not the measured bottleneck. B69 instruments the actual selection substeps and skips the classic RA2 detector under an explicitly selected MO profile.
+- B68 MO logs show optional `thememo.mix` and `expandmo94.mix` absent while several music entries are unavailable. B69 reports missing optional package names and installation guidance; it does not redistribute soundtrack files.
+- B69 diagnostic export omits performance CSV captures older than 24 hours and explains the omission. Available CSV data is stale and not comparable to an equivalent workload; no FPS, thermal, battery, memory, Ares, TMP, AI or LAN result may be claimed from it.
+- B69 source and release metadata are being validated through the existing GitHub Actions workflow only. Physical-device startup, actual MO soundtrack playback and same-workload performance checks remain required after the APK is built.
+
 ## 2. Repository guardrails
 
 - Integration branch: `android-new` in `shietgrupe-cpu13/IronHarborMobile`. Legacy reference: `android-development`; preserve `backup/android-development-2026-11-27`.

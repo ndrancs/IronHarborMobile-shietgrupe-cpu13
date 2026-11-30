@@ -414,6 +414,8 @@ impl App {
             config_file: GameConfig::path(),
             problem: startup_problem,
         };
+        #[cfg(target_os = "android")]
+        let options_load_started = std::time::Instant::now();
         let options_load = select_startup_options_load(
             capture_dimensions,
             &startup_options,
@@ -421,6 +423,11 @@ impl App {
                 .as_ref()
                 .map(|config| config.paths.settings_dir()),
             RetailOptionsLoad::from_settings,
+        );
+        #[cfg(target_os = "android")]
+        log::info!(
+            "Android startup operation options profile read: {} ms",
+            options_load_started.elapsed().as_millis()
         );
         let profile_screen = crate::app::persistence::options_profile::player_launch_window_size(
             options_load.startup_shell_screen,
@@ -465,11 +472,18 @@ impl App {
             );
         }
         // Before the first CSF load below, which layers this language over it.
+        #[cfg(target_os = "android")]
+        let language_init_started = std::time::Instant::now();
         crate::i18n::init(
             game_config
                 .as_ref()
                 .map(|config| config.paths.settings_dir()),
             options_profile.language.as_deref(),
+        );
+        #[cfg(target_os = "android")]
+        log::info!(
+            "Android startup operation language initialization: {} ms",
+            language_init_started.elapsed().as_millis()
         );
         // The Developer page's String Keys box arms Ctrl+Alt+K; a saved choice
         // still opens on the texts until the hotkey asks for keys.
@@ -477,21 +491,35 @@ impl App {
         // After the language is known: a mod that cannot be used is refused
         // in it. A sealed capture takes no mod from config.toml, as it takes
         // no VERA.INI.
+        #[cfg(target_os = "android")]
+        let mod_identity_started = std::time::Instant::now();
         let mut mods = game_config
             .as_ref()
             .map(|config| {
                 crate::app::mods::begin(&config.paths, mod_switch, capture_dimensions.is_some())
             })
             .unwrap_or_default();
+        #[cfg(target_os = "android")]
+        log::info!(
+            "Android startup operation mod identity and folder open: {} ms",
+            mod_identity_started.elapsed().as_millis()
+        );
         let base_ini = game_config
             .as_ref()
             .map(|config| config.ini.clone())
             .unwrap_or_default();
+        #[cfg(target_os = "android")]
+        let resource_selection_started = std::time::Instant::now();
         let (resources, ares_setting, kratos_setting) = mods.select_resources(
             &base_ini,
             startup_options.media_archive_mode,
             ares_setting,
             kratos_setting,
+        );
+        #[cfg(target_os = "android")]
+        log::info!(
+            "Android startup operation resolved mod resources: {} ms",
+            resource_selection_started.elapsed().as_millis()
         );
         #[cfg(target_os = "android")]
         log::info!(

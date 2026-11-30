@@ -30,6 +30,7 @@ final class DiagnosticLogArchive {
     private static final long MAX_DIAGNOSTIC_SUMMARY_BYTES = 512L * 1024;
     private static final long MAX_PREFLIGHT_BYTES = 256L * 1024;
     private static final long MAX_PERF_CSV_BYTES = 8L * 1024 * 1024;
+    private static final long MAX_PERF_CSV_AGE_MILLIS = 24L * 60 * 60 * 1000;
 
     private DiagnosticLogArchive() {}
 
@@ -54,9 +55,7 @@ final class DiagnosticLogArchive {
         }
 
         List<File> children = regularDirectChildren(new File(filesDir, "Logs"));
-        File perfCsv = regularDirectChildren(new File(filesDir, "perf")).stream()
-                .filter(file -> file.getName().matches("perf-[0-9]+-[0-9]+\\.csv"))
-                .max(Comparator.comparing(File::getName)).orElse(null);
+        File perfCsv = newestFreshPerfCsv(new File(filesDir, "perf"), System.currentTimeMillis());
         List<File> logs = new ArrayList<>();
         children.stream().filter(file -> isCampaignEngineLog(file.getName()))
                 .sorted(Comparator.comparingInt(DiagnosticLogArchive::engineLogOrder))
@@ -195,6 +194,16 @@ final class DiagnosticLogArchive {
                 ? file : null;
     }
 
+    static File newestFreshPerfCsv(File directory, long nowMillis) throws IOException {
+        return regularDirectChildren(directory).stream()
+                .filter(file -> file.getName().matches("perf-[0-9]+-[0-9]+\\.csv"))
+                .filter(file -> file.lastModified() <= nowMillis
+                        && nowMillis - file.lastModified() <= MAX_PERF_CSV_AGE_MILLIS)
+                .max(Comparator.comparingLong(File::lastModified)
+                        .thenComparing(File::getName))
+                .orElse(null);
+    }
+
     private static String contentsReport(
             List<File> logs, List<File> crashReports, File panicReport,
             String startupDiagnostics, File perfCsv) {
@@ -207,6 +216,8 @@ final class DiagnosticLogArchive {
         if (perfCsv != null) {
             appendBoundedFile(contents, "perf/" + perfCsv.getName(), perfCsv, MAX_PERF_CSV_BYTES);
             contents.append("perf working_set_mb and peak_working_set_mb are process RSS on Android, not PSS or GPU memory.\n");
+        } else {
+            contents.append("No performance CSV captured in the last 24 hours was available; older captures were omitted.\n");
         }
         if (logs.isEmpty() && crashReports.isEmpty() && panicReport == null) {
             contents.append("No saved engine logs or panic report were present.\n");
