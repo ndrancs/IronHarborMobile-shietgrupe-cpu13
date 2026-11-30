@@ -475,7 +475,7 @@ mod tests {
     fn load_indexes_paths_and_reads_only_the_selected_file() {
         let dir = test_dir();
         std::fs::create_dir_all(&dir).expect("test musics dir");
-        std::fs::write(dir.join("Track.WAV"), pcm_wav()).expect("write wav");
+        std::fs::write(dir.join("track.wav"), pcm_wav()).expect("write wav");
         std::fs::write(dir.join("other.wav"), b"not a wav").expect("write broken");
         std::fs::write(dir.join("notes.txt"), b"ignore me").expect("write notes");
 

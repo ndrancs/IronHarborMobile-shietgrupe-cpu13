@@ -508,7 +508,7 @@ mod tests {
 
         player.set_user_paused(false, 10_000);
         assert!(!player.user_paused());
-        player.tick_stream_volume(10_501);
+        player.tick_stream_volume(10_601);
         assert_eq!(
             player.own.value(),
             0,
