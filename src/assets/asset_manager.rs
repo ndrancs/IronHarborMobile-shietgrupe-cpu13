@@ -1342,7 +1342,7 @@ impl AssetManager {
         let root = self.mod_dir()?;
         let key = name.to_ascii_lowercase();
         self.nested_mod_music_files
-            .get_or_init(|| index_nested_mod_music(root))
+            .get_or_init(|| Self::index_nested_mod_music(root))
             .get(&key)
     }
 
