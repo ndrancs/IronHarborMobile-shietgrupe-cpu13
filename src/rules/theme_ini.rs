@@ -187,31 +187,38 @@ fn scan_catalog_availability(
     opus_sounds: &mut BTreeSet<String>,
 ) {
     for entry in entries {
-        if let Some(opus) = (!entry.sound.is_empty())
-            .then(|| assets.get_ref(&opus_file::override_name(&entry.sound)))
-            .flatten()
-        {
-            entry.available = true;
-            entry.duration_seconds = opus_file::duration_seconds(opus).unwrap_or(0);
-            opus_sounds.insert(entry.sound.to_ascii_lowercase());
-            continue;
-        }
         entry.available = false;
         entry.duration_seconds = 0;
         if entry.sound.is_empty() {
             continue;
         }
-        for extension in ["wav", "aud", "mp3", "ogg", "flac"] {
-            let Some(file) = assets.get_ref(&format!("{}.{}", entry.sound, extension)) else {
-                continue;
-            };
+        let opus_name = opus_file::override_name(&entry.sound);
+        if let Some(opus) = assets.get_ref(&opus_name) {
             entry.available = true;
-            if extension == "wav" {
-                entry.duration_seconds = crate::assets::wav_file::WavFile::parse(file)
-                    .and_then(|wav| wav.native_duration_seconds())
-                    .unwrap_or(0);
+            entry.duration_seconds = opus_file::duration_seconds(opus).unwrap_or(0);
+            opus_sounds.insert(entry.sound.to_ascii_lowercase());
+            continue;
+        }
+        if assets.has_nested_mod_music_asset(&opus_name) {
+            entry.available = true;
+            opus_sounds.insert(entry.sound.to_ascii_lowercase());
+            continue;
+        }
+        for extension in ["wav", "aud", "mp3", "ogg", "flac"] {
+            let name = format!("{}.{}", entry.sound, extension);
+            if let Some(file) = assets.get_ref(&name) {
+                entry.available = true;
+                if extension == "wav" {
+                    entry.duration_seconds = crate::assets::wav_file::WavFile::parse(file)
+                        .and_then(|wav| wav.native_duration_seconds())
+                        .unwrap_or(0);
+                }
+                break;
             }
-            break;
+            if assets.has_nested_mod_music_asset(&name) {
+                entry.available = true;
+                break;
+            }
         }
     }
 }

@@ -1450,7 +1450,7 @@ fn prepare_track_result(
     let mut found_candidate = false;
     if !opus.is_empty()
         && opus.contains(&track_name.to_ascii_lowercase())
-        && let Some(file) = assets.get_shared(&opus_file::override_name(track_name))
+        && let Some(file) = assets.get_music_shared(&opus_file::override_name(track_name))
     {
         found_candidate = true;
         if let Some(track) = PreparedTrack::opus(track_name, &file) {
@@ -1464,7 +1464,7 @@ fn prepare_track_result(
         ("ogg", CustomMusicFormat::Ogg),
         ("flac", CustomMusicFormat::Flac),
     ] {
-        let Some(file) = assets.get_shared(&format!("{track_name}.{extension}")) else {
+        let Some(file) = assets.get_music_shared(&format!("{track_name}.{extension}")) else {
             continue;
         };
         found_candidate = true;
@@ -1931,6 +1931,56 @@ mod tests {
             .expect("Ogg Opus fallback reaches the existing decoder");
         assert_eq!(ogg.sample_rate, 48_000);
         assert_eq!(ogg.by_ref().count(), 9_600 * 2);
+    }
+
+    #[test]
+    fn selected_mod_discovers_and_plays_nested_theme_audio_without_copying_it() {
+        use crate::assets::asset_manager::{MediaArchiveMode, test_support::TestDirectory};
+
+        let install =
+            crate::assets::asset_manager::test_support::audio_test_install("nested-theme-install");
+        let mod_dir = TestDirectory::new("nested-theme-mod");
+        std::fs::write(
+            mod_dir.path().join("thememd.ini"),
+            "[Themes]\n1=NestedTrack\n[NestedTrack]\nSound=NestedTrack\n",
+        )
+        .expect("write mod theme catalog");
+        let sound_dir = mod_dir.path().join("Audio").join("Themes");
+        std::fs::create_dir_all(&sound_dir).expect("create nested mod audio folder");
+        let mut wav = b"RIFF".to_vec();
+        wav.extend_from_slice(&40_u32.to_le_bytes());
+        wav.extend_from_slice(b"WAVEfmt ");
+        wav.extend_from_slice(&16_u32.to_le_bytes());
+        wav.extend_from_slice(&1_u16.to_le_bytes());
+        wav.extend_from_slice(&2_u16.to_le_bytes());
+        wav.extend_from_slice(&22_050_u32.to_le_bytes());
+        wav.extend_from_slice(&88_200_u32.to_le_bytes());
+        wav.extend_from_slice(&4_u16.to_le_bytes());
+        wav.extend_from_slice(&16_u16.to_le_bytes());
+        wav.extend_from_slice(b"data");
+        wav.extend_from_slice(&4_u32.to_le_bytes());
+        wav.extend_from_slice(&[0; 4]);
+        let song_path = sound_dir.join("NestedTrack.wav");
+        std::fs::write(&song_path, wav).expect("write nested theme song");
+
+        let vanilla = AssetManager::new(install.path(), MediaArchiveMode::STOCK_DIGITAL)
+            .expect("open vanilla install");
+        assert!(vanilla.get_music_shared("NestedTrack.wav").is_none());
+
+        let assets = AssetManager::with_mod(
+            install.path(),
+            Some(mod_dir.path()),
+            MediaArchiveMode::STOCK_DIGITAL,
+        )
+        .expect("open modded install");
+        let catalog = ThemeCatalog::select(&assets);
+        assert_eq!(catalog.entries().len(), 1);
+        assert!(catalog.entries()[0].available);
+        let mut playback = prepare_track("NestedTrack", &assets, catalog.opus_sounds())
+            .expect("nested mod soundtrack is playable");
+        assert_eq!(playback.sample_rate, 22_050);
+        assert!(playback.next().is_some());
+        assert!(song_path.is_file(), "the selected source stays in the mod folder");
     }
 
     /// `StreamPlayer__PlayFile @ 0x00407B60` streams: preparing a song decodes

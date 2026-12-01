@@ -399,6 +399,10 @@ pub struct AssetManager {
     /// Payloads are owned snapshots at first lookup (including failed reads).
     /// Mutable profile/seed/preview consumers read the filesystem directly.
     loose_files: HashMap<String, LooseAsset>,
+    /// Selected-mod loose soundtrack files below its root. Built only after a
+    /// declared theme asset misses the normal VFS, and stores paths/snapshots
+    /// rather than copying tracks into shared storage.
+    nested_mod_music_files: OnceLock<HashMap<String, LooseAsset>>,
     /// Selected at AudioSystem::Init, before later bulk/theater mounts.
     audio_pairs: Vec<SelectedAudioPair>,
     /// Frozen root-file policy shared by Rules, Art, AI and tooling.
@@ -442,6 +446,10 @@ pub struct AssetManager {
 #[cfg(any(test, feature = "test-support"))]
 impl Clone for AssetManager {
     fn clone(&self) -> Self {
+        let nested_mod_music_files = OnceLock::new();
+        if let Some(files) = self.nested_mod_music_files.get() {
+            let _ = nested_mod_music_files.set(files.clone());
+        }
         Self {
             archives: self.archives.clone(),
             deferred_md_archives: self.deferred_md_archives.clone(),
@@ -454,6 +462,7 @@ impl Clone for AssetManager {
                     .clone(),
             ),
             loose_files: self.loose_files.clone(),
+            nested_mod_music_files,
             audio_pairs: self.audio_pairs.clone(),
             ini_roots: self.ini_roots.clone(),
             archive_names: self.archive_names.clone(),
@@ -883,6 +892,7 @@ impl AssetManager {
             lookup_index: HashMap::new(),
             mix_file_cache: Mutex::new(HashMap::new()),
             loose_files,
+            nested_mod_music_files: OnceLock::new(),
             audio_pairs: Vec::new(),
             ini_roots: Default::default(),
             archive_names: Default::default(),
@@ -1306,6 +1316,34 @@ impl AssetManager {
         }
         let (named, entry_id) = self.lookup_asset_entry(name)?;
         named.archive.get_shared_by_id(entry_id)
+    }
+
+    /// A theme song as a share of its storage. Nested mod tracks are opened
+    /// only when selected for playback, so catalog discovery never copies a
+    /// whole music library into RAM or app-managed storage.
+    pub fn get_music_shared(&self, name: &str) -> Option<SharedBytes> {
+        self.get_shared(name).or_else(|| {
+            self.nested_mod_music_asset(name)
+                .filter(|loose| !loose.case_collision)
+                .and_then(|loose| loose.snapshot().clone())
+                .map(Into::into)
+        })
+    }
+
+    /// Whether a nested selected-mod music path exists, without reading its
+    /// payload. The first miss builds one bounded directory-name index; later
+    /// theme entries reuse it.
+    pub(crate) fn has_nested_mod_music_asset(&self, name: &str) -> bool {
+        self.nested_mod_music_asset(name)
+            .is_some_and(|asset| !asset.case_collision)
+    }
+
+    fn nested_mod_music_asset(&self, name: &str) -> Option<&LooseAsset> {
+        let root = self.mod_dir()?;
+        let key = name.to_ascii_lowercase();
+        self.nested_mod_music_files
+            .get_or_init(|| index_nested_mod_music(root))
+            .get(&key)
     }
 
     /// Registered archive fallback for mutable loose-file owners. These callers
@@ -2533,6 +2571,84 @@ impl AssetManager {
         Ok(files)
     }
 
+    fn index_nested_mod_music(mod_dir: &Path) -> HashMap<String, LooseAsset> {
+        const MAX_DIRECTORIES: usize = 4096;
+        const MAX_ENTRIES: usize = 100_000;
+        const MAX_DEPTH: usize = 32;
+
+        let Ok(root) = std::fs::canonicalize(mod_dir) else {
+            return HashMap::new();
+        };
+        let mut files = HashMap::new();
+        let mut directories = vec![(root.clone(), 0_usize)];
+        let mut visited = HashSet::new();
+        let mut entries_seen = 0_usize;
+
+        while let Some((directory, depth)) = directories.pop() {
+            if !visited.insert(directory.clone()) || visited.len() > MAX_DIRECTORIES {
+                continue;
+            }
+            let Ok(entries) = crate::util::file_system::read_dir(&directory) else {
+                continue;
+            };
+            for entry in entries {
+                entries_seen += 1;
+                if entries_seen > MAX_ENTRIES {
+                    log::warn!(
+                        "Nested mod music discovery reached its {MAX_ENTRIES}-entry safety limit"
+                    );
+                    return files;
+                }
+                let Ok(entry) = entry else {
+                    continue;
+                };
+                let Ok(kind) = entry.file_type() else {
+                    continue;
+                };
+                let path = entry.path();
+                if kind.is_dir() {
+                    if depth < MAX_DEPTH {
+                        directories.push((path, depth + 1));
+                    }
+                    continue;
+                }
+                if !kind.is_file() || path.parent() == Some(root.as_path()) {
+                    // The root's direct files are already represented by the
+                    // normal VFS and keep their existing precedence.
+                    continue;
+                }
+                let Some(file_name) = path.file_name().and_then(OsStr::to_str) else {
+                    continue;
+                };
+                if !is_theme_music_file(file_name) {
+                    continue;
+                }
+                let key = file_name.to_ascii_lowercase();
+                let collision = files
+                    .get(&key)
+                    .is_some_and(|kept: &LooseAsset| kept.path <= path);
+                if collision {
+                    if let Some(kept) = files.get_mut(&key) {
+                        kept.case_collision = true;
+                    }
+                    continue;
+                }
+                let case_collision = files.contains_key(&key);
+                files.insert(
+                    key,
+                    LooseAsset {
+                        path: path.clone(),
+                        source_name: format!("nested-mod-music:{}", path.display()),
+                        bytes: OnceLock::new(),
+                        installation_copy: None,
+                        case_collision,
+                    },
+                );
+            }
+        }
+        files
+    }
+
     fn loose_asset(&self, name: &str) -> Option<&LooseAsset> {
         if self.pinned(name).is_some() {
             return None;
@@ -2603,6 +2719,17 @@ fn loose_lookup_key(name: &str) -> Option<String> {
     path.file_name()
         .and_then(OsStr::to_str)
         .map(str::to_ascii_lowercase)
+}
+
+fn is_theme_music_file(name: &str) -> bool {
+    Path::new(name)
+        .extension()
+        .and_then(OsStr::to_str)
+        .is_some_and(|extension| {
+            ["opus", "wav", "aud", "mp3", "ogg", "flac"]
+                .iter()
+                .any(|supported| extension.eq_ignore_ascii_case(supported))
+        })
 }
 
 /// Whether a retail directory listing keeps `path`: a regular file without the
@@ -3779,6 +3906,7 @@ mod tests {
             lookup_index: HashMap::new(),
             mix_file_cache: Mutex::new(HashMap::new()),
             loose_files: HashMap::new(),
+            nested_mod_music_files: OnceLock::new(),
             audio_pairs: Vec::new(),
             ini_roots: Default::default(),
             archive_names: Default::default(),
@@ -3870,6 +3998,7 @@ mod tests {
             lookup_index: HashMap::new(),
             mix_file_cache: Mutex::new(HashMap::new()),
             loose_files: HashMap::new(),
+            nested_mod_music_files: OnceLock::new(),
             audio_pairs: Vec::new(),
             ini_roots: Default::default(),
             archive_names: Default::default(),
@@ -3951,6 +4080,7 @@ mod tests {
             lookup_index: HashMap::new(),
             mix_file_cache: Mutex::new(HashMap::new()),
             loose_files: HashMap::new(),
+            nested_mod_music_files: OnceLock::new(),
             audio_pairs: Vec::new(),
             ini_roots: Default::default(),
             archive_names: Default::default(),
@@ -4000,6 +4130,7 @@ mod tests {
             lookup_index: HashMap::new(),
             mix_file_cache: Mutex::new(HashMap::new()),
             loose_files: HashMap::new(),
+            nested_mod_music_files: OnceLock::new(),
             audio_pairs: Vec::new(),
             ini_roots: Default::default(),
             archive_names: Default::default(),
@@ -4047,6 +4178,7 @@ mod tests {
             lookup_index: HashMap::new(),
             mix_file_cache: Mutex::new(HashMap::new()),
             loose_files: HashMap::new(),
+            nested_mod_music_files: OnceLock::new(),
             audio_pairs: Vec::new(),
             ini_roots: Default::default(),
             archive_names: Default::default(),
@@ -4095,6 +4227,7 @@ mod tests {
             lookup_index: HashMap::new(),
             mix_file_cache: Mutex::new(HashMap::new()),
             loose_files: HashMap::new(),
+            nested_mod_music_files: OnceLock::new(),
             audio_pairs: Vec::new(),
             ini_roots: Default::default(),
             archive_names: Default::default(),
@@ -4140,6 +4273,7 @@ mod tests {
                     case_collision: false,
                 },
             )]),
+            nested_mod_music_files: OnceLock::new(),
             audio_pairs: Vec::new(),
             ini_roots: Default::default(),
             archive_names: Default::default(),
@@ -4204,6 +4338,7 @@ mod tests {
             lookup_index: HashMap::new(),
             mix_file_cache: Mutex::new(HashMap::new()),
             loose_files: HashMap::new(),
+            nested_mod_music_files: OnceLock::new(),
             audio_pairs: Vec::new(),
             ini_roots: Default::default(),
             archive_names: Default::default(),

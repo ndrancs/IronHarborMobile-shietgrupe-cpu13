@@ -26,6 +26,13 @@ or the mod's folder (a taunt in its `Taunts` folder), or inside any MIX
 archive the game mounts. Names are not case sensitive. An override wins over
 the original file; the game looks for it once per name.
 
+Theme playlists may also refer to loose audio files nested below the selected
+mod folder. The engine builds a bounded, filename-only index on the first
+playlist miss, then opens only the selected track for playback. It reads the
+mod file in place: it does not copy a soundtrack into shared storage or stage
+the music library. Existing direct-file and mounted-archive resolution keeps
+its normal precedence, and files in an unselected mod are not visible.
+
 ## The files
 
 Ogg Opus as `opusenc` or `ffmpeg -c:a libopus` writes it, mono or stereo.
