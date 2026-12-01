@@ -21,6 +21,46 @@ pub(crate) fn prepare_sprite_atlas(
     existing: Option<&SpriteAtlas>,
     interner: Option<&crate::sim::intern::StringInterner>,
 ) -> PreparedSpriteAtlas {
+    let object_pairs =
+        collect_world_object_pairs(entities, house_colors, extra_building_types, interner);
+    prepare_sprite_atlas_from_object_pairs(
+        max_texture_dimension_2d,
+        entities,
+        asset_manager,
+        palette,
+        theater_ext,
+        theater_name,
+        rules,
+        art,
+        house_colors,
+        &object_pairs,
+        anim_remap_keys,
+        cell_drawer_type_ids,
+        additional_keys,
+        cell_palette,
+        existing,
+        interner,
+    )
+}
+
+pub(crate) fn prepare_sprite_atlas_from_object_pairs(
+    max_texture_dimension_2d: u32,
+    entities: &crate::sim::entity_store::EntityStore,
+    asset_manager: &AssetManager,
+    palette: &Palette,
+    theater_ext: &str,
+    theater_name: &str,
+    rules: Option<&RuleSet>,
+    art: Option<&ArtRegistry>,
+    house_colors: &HouseColorMap,
+    object_pairs: &[(String, HouseColorIndex)],
+    anim_remap_keys: &HashSet<AnimRemapKey>,
+    cell_drawer_type_ids: &HashSet<String>,
+    additional_keys: &HashSet<ShpSpriteKey>,
+    cell_palette: Option<&Palette>,
+    existing: Option<&SpriteAtlas>,
+    interner: Option<&crate::sim::intern::StringInterner>,
+) -> PreparedSpriteAtlas {
     let started = Instant::now();
     let previous_atlas = existing;
 
@@ -30,11 +70,11 @@ pub(crate) fn prepare_sprite_atlas(
     let collected = |type_id: &str, color| {
         previous_atlas.is_some_and(|atlas| atlas.covers_object(type_id, color))
     };
-    let new_objects: HashSet<(String, HouseColorIndex)> =
-        object_pairs(entities, house_colors, extra_building_types, interner)
-            .filter(|&(type_id, color)| !collected(type_id, color))
-            .map(|(type_id, color)| (type_id.to_string(), color))
-            .collect();
+    let new_objects: HashSet<(String, HouseColorIndex)> = object_pairs
+        .iter()
+        .filter(|(type_id, color)| !collected(type_id, *color))
+        .cloned()
+        .collect();
     let new_remaps: HashSet<AnimRemapKey> = anim_remap_keys
         .iter()
         .filter(|remap| {

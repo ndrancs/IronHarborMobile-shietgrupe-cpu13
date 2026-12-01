@@ -205,13 +205,17 @@ impl EntityAtlasGrowth {
             static_coverage,
         );
         let extra_type_refs = &coverage.extra_types;
-        if sprite_atlas::atlas_covers_world(
-            sprite_atlas,
+        let object_pairs = sprite_atlas::collect_world_object_pairs(
             sim.entities(),
             source.house_colors,
             &extra_type_refs,
-            &coverage.anim_remap_keys,
             Some(sim.interner()),
+        );
+        if sprite_atlas::atlas_covers_object_pairs(
+            sprite_atlas,
+            &object_pairs,
+            sim.entities(),
+            &coverage.anim_remap_keys,
         ) && sprite_atlas::atlas_covers_sprite_keys(
             sprite_atlas,
             &coverage.frozen_keys,
@@ -237,7 +241,7 @@ impl EntityAtlasGrowth {
         };
         log::info!("Refreshing the sprite atlas: new SHP object types or colour remaps");
         let began = Instant::now();
-        let prepared = sprite_atlas::prepare_sprite_atlas(
+        let prepared = sprite_atlas::prepare_sprite_atlas_from_object_pairs(
             source.max_texture_dimension_2d,
             sim.entities(),
             source.asset_manager,
@@ -247,7 +251,7 @@ impl EntityAtlasGrowth {
             source.rules,
             source.rules.map(|rules| rules.art()),
             source.house_colors,
-            &extra_type_refs,
+            &object_pairs,
             &coverage.anim_remap_keys,
             &coverage.cell_drawer_type_ids,
             &coverage.frozen_keys,

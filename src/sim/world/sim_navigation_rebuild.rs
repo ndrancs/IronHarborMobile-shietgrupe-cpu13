@@ -37,6 +37,7 @@ use crate::sim::world::ObjectSubstrate;
 use crate::sim::world::lifecycle::classify_object;
 use crate::sim::world::lifecycle::object_placement_scope_active;
 use crate::sim::world::sim_construction::resolve_rule_animation_lists;
+use std::collections::HashSet;
 
 /// Derived cache: the marked-structure movement cells last published into
 /// the path grid. Source of truth is the marked structures themselves
@@ -417,14 +418,21 @@ pub(super) fn finalize_frame_overlays_and_navigation(
         *frame_overlay_removals = grid.take_removed_render_cells();
         let dirty_cells = grid.take_dirty_cells();
         navigation_cells = grid.take_synchronous_navigation_cells();
+        // Most frames touch only a handful of cells, where Vec membership is
+        // cheaper and allocation-free. Large overlay batches can make the
+        // old repeated linear membership check quadratic, so index only those
+        // batches while retaining the Vec's deterministic publication order.
+        let mut navigation_cell_index = (dirty_cells
+            .len()
+            .saturating_mul(navigation_cells.len().saturating_add(dirty_cells.len()))
+            >= 256)
+            .then(|| navigation_cells.iter().copied().collect::<HashSet<_>>());
 
         let terrain = resolved_terrain.as_mut().expect("overlay-ready terrain");
         let registry = overlay_registry.expect("overlay-ready registry");
         for &(rx, ry) in &dirty_cells {
-            if recalc_overlay_passability(grid, terrain, registry, rx, ry)
-                && !navigation_cells.contains(&(rx, ry))
-            {
-                navigation_cells.push((rx, ry));
+            if recalc_overlay_passability(grid, terrain, registry, rx, ry) {
+                append_navigation_cell(&mut navigation_cells, &mut navigation_cell_index, (rx, ry));
             }
         }
         for (rx, ry) in dirty_cells {
@@ -483,6 +491,23 @@ pub(super) fn finalize_frame_overlays_and_navigation(
         );
     }
     overlay_updates
+}
+
+pub(super) fn append_navigation_cell(
+    cells: &mut Vec<(u16, u16)>,
+    index: &mut Option<HashSet<(u16, u16)>>,
+    cell: (u16, u16),
+) {
+    let inserted = if let Some(index) = index {
+        index.insert(cell)
+    } else if cells.contains(&cell) {
+        false
+    } else {
+        true
+    };
+    if inserted {
+        cells.push(cell);
+    }
 }
 
 impl Simulation {

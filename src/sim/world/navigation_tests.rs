@@ -11,6 +11,7 @@ use crate::sim::snapshot::GameSnapshot;
 use crate::sim::world::lifecycle::unmark_entity_remove;
 use crate::sim::world::sim_construction::intern_rule_type_ids;
 use crate::sim::world::sim_construction::resolve_type_handles;
+use crate::sim::world::sim_navigation_rebuild::append_navigation_cell;
 use crate::sim::world::sim_navigation_rebuild::finalize_frame_overlays_and_navigation;
 use crate::sim::world::sim_navigation_rebuild::path_grid_snapshot;
 use crate::sim::world::sim_navigation_rebuild::rebuild_caches_after_load;
@@ -19,6 +20,25 @@ use crate::sim::world::sim_navigation_rebuild::rebuild_dynamic_navigation;
 use crate::sim::world::sim_navigation_rebuild::rebuild_zone_grid;
 use crate::sim::world::sim_state_access::install_resolved_terrain_for_new_map;
 use crate::sim::world::{Simulation, TickLane};
+
+#[test]
+fn overlay_navigation_membership_keeps_order_and_avoids_duplicate_cells() {
+    let first = (4, 5);
+    let second = (6, 7);
+    let third = (8, 9);
+
+    let mut small_batch = vec![first];
+    let mut no_index = None;
+    append_navigation_cell(&mut small_batch, &mut no_index, first);
+    append_navigation_cell(&mut small_batch, &mut no_index, second);
+    assert_eq!(small_batch, [first, second]);
+
+    let mut large_batch = vec![first, second];
+    let mut index = Some([first, second].into_iter().collect());
+    append_navigation_cell(&mut large_batch, &mut index, second);
+    append_navigation_cell(&mut large_batch, &mut index, third);
+    assert_eq!(large_batch, [first, second, third]);
+}
 
 #[test]
 fn native_bridge_record_geometry_changes_rebuild_and_restore_navigation() {

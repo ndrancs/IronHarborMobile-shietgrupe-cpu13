@@ -47,6 +47,7 @@ pub(crate) use loading::SpriteAtlasLoadingJob;
 #[path = "sprite_atlas_prepare.rs"]
 mod prepare;
 pub(crate) use prepare::prepare_sprite_atlas;
+pub(crate) use prepare::prepare_sprite_atlas_from_object_pairs;
 
 /// Edge of a growth page: 16 MiB of newly needed physical frame indices.
 /// New palette/context aliases reuse their existing rectangles.
@@ -1177,6 +1178,19 @@ impl SpriteAtlas {
     /// a harvester exists. It allocates nothing per object and stops at the
     /// first miss. Keys found unrenderable count as collected: a sprite with
     /// nothing to draw never forces another refresh.
+    fn covers_object_pairs(
+        &self,
+        object_pairs: &[(String, HouseColorIndex)],
+        anim_remaps: &HashSet<AnimRemapKey>,
+        entities: &crate::sim::entity_store::EntityStore,
+    ) -> bool {
+        object_pairs
+            .iter()
+            .all(|(type_id, color)| self.covers_object(type_id, *color))
+            && anim_remaps.is_subset(&self.covered_anim_remaps)
+            && self.covers_harvest_overlay(entities.values())
+    }
+
     fn covers_world(
         &self,
         entities: &crate::sim::entity_store::EntityStore,
@@ -1479,6 +1493,21 @@ pub fn atlas_covers_world(
     }
 }
 
+/// Coverage check against an already collected world snapshot. Runtime atlas
+/// growth shares this snapshot with preparation so both decisions observe the
+/// same set of entities without rescanning the store.
+pub(crate) fn atlas_covers_object_pairs(
+    atlas: Option<&SpriteAtlas>,
+    object_pairs: &[(String, HouseColorIndex)],
+    entities: &crate::sim::entity_store::EntityStore,
+    anim_remaps: &HashSet<AnimRemapKey>,
+) -> bool {
+    match atlas {
+        Some(atlas) => atlas.covers_object_pairs(object_pairs, anim_remaps, entities),
+        None => object_pairs.is_empty() && anim_remaps.is_empty(),
+    }
+}
+
 /// Every (type, house colour) pair the world's objects draw: each
 /// [`entity_pairs`] pair of a stored object, and every building a unit can
 /// deploy into in every house colour. Every sprite key an object needs
@@ -1493,6 +1522,21 @@ fn object_pairs<'a>(
         .iter()
         .flat_map(move |&type_id| house_colors.values().map(move |&color| (type_id, color)));
     entity_pairs(entities.values(), house_colors, interner).chain(deploy_targets)
+}
+
+/// Materialize the world's unique object coverage once when a runtime atlas
+/// growth needs both a coverage check and a list of missing sprites. This
+/// avoids traversing the entity store twice and rebuilding `entity_pairs`'
+/// deduplication set on every growth.
+pub(crate) fn collect_world_object_pairs(
+    entities: &crate::sim::entity_store::EntityStore,
+    house_colors: &HouseColorMap,
+    extra_building_types: &[&str],
+    interner: Option<&crate::sim::intern::StringInterner>,
+) -> Vec<(String, HouseColorIndex)> {
+    object_pairs(entities, house_colors, extra_building_types, interner)
+        .map(|(type_id, color)| (type_id.to_owned(), color))
+        .collect()
 }
 
 /// The (type, house colour) pairs `objects` draw: each non-voxel object in

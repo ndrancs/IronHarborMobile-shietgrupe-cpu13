@@ -2533,6 +2533,11 @@ fn object_and_remap_coverage_are_separate_and_follow_the_world() {
         HouseColorIndex(3),
     )]);
     let none = HashSet::new();
+    let object_pairs = collect_world_object_pairs(&world, &colors, &[], Some(&interner));
+    assert_eq!(
+        object_pairs,
+        [("CRATE_SPARK".to_owned(), HouseColorIndex(3))]
+    );
     let covers = |atlas: Option<&SpriteAtlas>, remaps| {
         atlas_covers_world(atlas, &world, &colors, &[], remaps, Some(&interner))
     };
@@ -2540,6 +2545,12 @@ fn object_and_remap_coverage_are_separate_and_follow_the_world() {
         !covers(None, &none),
         "no atlas yet, and the world draws a sprite"
     );
+    assert!(!atlas_covers_object_pairs(
+        None,
+        &object_pairs,
+        &world,
+        &none
+    ));
 
     let mut atlas = SpriteAtlas::new(Vec::new(), HashMap::new(), ShpPalettes::default());
     assert!(!covers(Some(&atlas), &none));
