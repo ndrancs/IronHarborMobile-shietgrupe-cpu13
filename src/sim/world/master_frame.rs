@@ -1812,7 +1812,8 @@ impl Simulation {
             &mut self.overlay_grid,
             rules,
             overlay_registry,
-            bridge_state_changed || ice_zones_stale,
+            bridge_state_changed,
+            ice_zones_stale,
             destroyed_structure || spawned_entities,
         );
         profile_phase!(OVERLAYS);

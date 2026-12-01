@@ -608,6 +608,90 @@ fn normal_zone_storage(sim: &Simulation) -> *const crate::sim::pathfinding::zone
 }
 
 #[test]
+fn ice_zone_invalidation_reuses_the_incrementally_published_path_grid() {
+    use crate::map::resolved_terrain::zone_class;
+    use crate::rules::locomotor_type::MovementZone;
+    use crate::sim::movement::locomotor::MovementLayer;
+    use std::sync::Arc;
+
+    let (rules, overlays) = rules_and_overlays();
+    let mut sim = Simulation::with_seed(0x4531b0);
+    install_resolved_terrain_for_new_map(
+        &mut sim.terrain_objects,
+        &mut sim.houses,
+        &mut sim.movement_pass_cache,
+        &mut sim.resolved_terrain,
+        &mut sim.shared_cell_dummy,
+        &mut sim.real_cell_bridge_flags_0x1180,
+        &mut sim.dynamic_terrain_cells,
+        &mut sim.ice_cracks,
+        gsi_04_10_clear_terrain(16, 16),
+    );
+    *sim.overlay_grid = Some(OverlayGrid::new(16, 16));
+    assert!(rebuild_dynamic_navigation(
+        sim.playfield_bounds(),
+        &sim.substrate.entities,
+        &sim.interner,
+        &mut sim.zone_grid,
+        &mut sim.path_grid,
+        &mut sim.structure_navigation_cells,
+        sim.resolved_terrain.as_ref(),
+        sim.bridge_state.as_ref(),
+        sim.overlay_grid.as_ref(),
+        &rules
+    ));
+
+    // Model an ice recalc that changed each cell's movement class and already
+    // published those cells to PathGrid before the frame-tail zone rebuild.
+    let recalced: Vec<_> = (0..16).map(|y| (8, y)).collect();
+    for &(x, y) in &recalced {
+        let cell = sim
+            .resolved_terrain
+            .as_mut()
+            .and_then(|terrain| terrain.cell_mut_for_test(x, y))
+            .unwrap();
+        cell.zone_type = zone_class::OUTSIDE;
+        cell.ground_walk_blocked = true;
+        cell.base_ground_walk_blocked = true;
+    }
+    sim.publish_recalculated_cells(&rules, &recalced);
+    let published_path = path_grid_snapshot(&sim.path_grid).unwrap();
+    finalize_frame_overlays_and_navigation(
+        sim.playfield_bounds(),
+        &sim.substrate.entities,
+        &sim.interner,
+        &mut sim.frame_overlay_removals,
+        &mut sim.zone_grid,
+        &mut sim.path_grid,
+        &mut sim.structure_navigation_cells,
+        &mut sim.resolved_terrain,
+        sim.bridge_state.as_ref(),
+        &mut sim.overlay_grid,
+        &rules,
+        Some(&overlays),
+        false,
+        true,
+        false,
+    );
+
+    let after = path_grid_snapshot(&sim.path_grid).unwrap();
+    assert!(
+        Arc::ptr_eq(&published_path, &after),
+        "ice-only zone repair must retain the current path projection"
+    );
+    assert!(
+        !sim.zone_grid.as_ref().unwrap().can_reach(
+            MovementZone::Normal,
+            (5, 5),
+            MovementLayer::Ground,
+            (12, 5),
+            MovementLayer::Ground,
+        ),
+        "the recalculated ice barrier must split ground connectivity"
+    );
+}
+
+#[test]
 fn structure_changes_publish_footprint_cells_without_rebuilding_zones() {
     let (rules, overlays) = rules_and_overlays();
     let mut sim = Simulation::with_seed(0x442048);
@@ -659,6 +743,7 @@ fn structure_changes_publish_footprint_cells_without_rebuilding_zones() {
             &rules,
             Some(&overlays),
             false,
+            false,
             true
         )
         .is_empty()
@@ -708,6 +793,7 @@ fn structure_changes_publish_footprint_cells_without_rebuilding_zones() {
         &mut sim.overlay_grid,
         &rules,
         Some(&overlays),
+        false,
         false,
         true,
     );

@@ -408,7 +408,8 @@ pub(super) fn finalize_frame_overlays_and_navigation(
     overlay_grid: &mut Option<OverlayGrid>,
     rules: &RuleSet,
     overlay_registry: Option<&crate::rules::overlay_types::OverlayTypeRegistry>,
-    navigation_rebuild_requested: bool,
+    bridge_state_changed: bool,
+    ice_zones_stale: bool,
     structures_changed: bool,
 ) -> Vec<OverlayEntry> {
     let mut overlay_updates = Vec::new();
@@ -448,7 +449,7 @@ pub(super) fn finalize_frame_overlays_and_navigation(
         }
     }
 
-    if navigation_rebuild_requested {
+    if bridge_state_changed {
         let _ = rebuild_dynamic_navigation(
             playfield_bounds,
             entities,
@@ -489,6 +490,35 @@ pub(super) fn finalize_frame_overlays_and_navigation(
             rules,
             &navigation_cells,
         );
+        if ice_zones_stale {
+            // Ice changes have already published each recalculated cell into
+            // the current PathGrid. Only zone connectivity is stale; avoid
+            // rebuilding the full path projection and rescanning structures.
+            if let Some(path) = path_grid_slot.as_ref().cloned() {
+                rebuild_zone_grid_full(
+                    playfield_bounds,
+                    zone_grid_slot,
+                    path_grid_slot,
+                    resolved_terrain.as_ref(),
+                    bridge_state,
+                    overlay_grid.as_ref(),
+                    path,
+                );
+            } else {
+                let _ = rebuild_dynamic_navigation(
+                    playfield_bounds,
+                    entities,
+                    interner,
+                    zone_grid_slot,
+                    path_grid_slot,
+                    structure_navigation_cells,
+                    resolved_terrain.as_ref(),
+                    bridge_state,
+                    overlay_grid.as_ref(),
+                    rules,
+                );
+            }
+        }
     }
     overlay_updates
 }
