@@ -33,7 +33,7 @@ pub(crate) fn prepare_sprite_atlas(
         rules,
         art,
         house_colors,
-        &object_pairs,
+        object_pairs,
         anim_remap_keys,
         cell_drawer_type_ids,
         additional_keys,
@@ -53,7 +53,7 @@ pub(crate) fn prepare_sprite_atlas_from_object_pairs(
     rules: Option<&RuleSet>,
     art: Option<&ArtRegistry>,
     house_colors: &HouseColorMap,
-    object_pairs: &[(String, HouseColorIndex)],
+    object_pairs: HashSet<(String, HouseColorIndex)>,
     anim_remap_keys: &HashSet<AnimRemapKey>,
     cell_drawer_type_ids: &HashSet<String>,
     additional_keys: &HashSet<ShpSpriteKey>,
@@ -70,11 +70,8 @@ pub(crate) fn prepare_sprite_atlas_from_object_pairs(
     let collected = |type_id: &str, color| {
         previous_atlas.is_some_and(|atlas| atlas.covers_object(type_id, color))
     };
-    let new_objects: HashSet<(String, HouseColorIndex)> = object_pairs
-        .iter()
-        .filter(|(type_id, color)| !collected(type_id, *color))
-        .cloned()
-        .collect();
+    let mut new_objects = object_pairs;
+    new_objects.retain(|(type_id, color)| !collected(type_id, *color));
     let new_remaps: HashSet<AnimRemapKey> = anim_remap_keys
         .iter()
         .filter(|remap| {

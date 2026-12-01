@@ -29,7 +29,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: "sync-android-new-${{ github.event_name == 'workflow_dispatch' && inputs.build_type || (github.event_name == 'push' && startsWith(github.event.head_commit.message, 'release: B70') && 'release' || (github.event_name == 'push' && 'perf' || 'debug')) }}"
+  group: "sync-android-new-${{ github.event_name == 'workflow_dispatch' && inputs.build_type || (github.event_name == 'push' && startsWith(github.event.head_commit.message, 'release: B71') && 'release' || (github.event_name == 'push' && 'perf' || 'debug')) }}"
   cancel-in-progress: true
 
 jobs:
@@ -46,8 +46,8 @@ jobs:
       build_type: ${{ steps.upstream.outputs.build_type }}
       build_profile: ${{ steps.upstream.outputs.build_profile }}
     env:
-      BUILD_TYPE: "${{ inputs.build_type || (github.event_name == 'push' && startsWith(github.event.head_commit.message, 'release: B70') && 'release' || (github.event_name == 'push' && 'perf' || 'debug')) }}"
-      PUBLISH_RELEASE: "${{ inputs.publish_release || (github.event_name == 'push' && startsWith(github.event.head_commit.message, 'release: B70')) }}"
+      BUILD_TYPE: "${{ inputs.build_type || (github.event_name == 'push' && startsWith(github.event.head_commit.message, 'release: B71') && 'release' || (github.event_name == 'push' && 'perf' || 'debug')) }}"
+      PUBLISH_RELEASE: "${{ inputs.publish_release || (github.event_name == 'push' && startsWith(github.event.head_commit.message, 'release: B71')) }}"
     steps:
       - name: Check out selected candidate (android-new for scheduled runs)
         uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
@@ -550,7 +550,7 @@ jobs:
       SOURCE_CHANGED: ${{ needs.prepare.outputs.changed }}
       UPSTREAM_SHA: ${{ needs.prepare.outputs.upstream_sha }}
       BUILD_TYPE: ${{ needs.prepare.outputs.build_type }}
-      PUBLISH_RELEASE: "${{ inputs.publish_release || (github.event_name == 'push' && startsWith(github.event.head_commit.message, 'release: B70')) }}"
+      PUBLISH_RELEASE: "${{ inputs.publish_release || (github.event_name == 'push' && startsWith(github.event.head_commit.message, 'release: B71')) }}"
       CARGO_PROFILE_SHIPPING_STRIP: symbols
     steps:
       - name: Check out frozen base revision
@@ -792,11 +792,11 @@ jobs:
             --prerelease --latest=false
           echo "APK release: https://github.com/$GITHUB_REPOSITORY/releases/tag/$tag" >> "$GITHUB_STEP_SUMMARY"
 
-      - name: Publish verified B70 release
+      - name: Publish verified B71 release
         if: >-
           success() && needs.prepare.outputs.build_type == 'release' &&
           (inputs.publish_release || (github.event_name == 'push' &&
-          startsWith(github.event.head_commit.message, 'release: B70')))
+          startsWith(github.event.head_commit.message, 'release: B71')))
         env:
           GH_TOKEN: ${{ secrets.ANDROID_RELEASE_GITHUB_TOKEN || github.token }}
           SOURCE_SHA: ${{ needs.prepare.outputs.source_sha }}
@@ -807,8 +807,8 @@ jobs:
           version_name="$(sed -n 's/^version = "\(.*\)"$/\1/p' Cargo.toml | head -n 1)"
           version_code="$(sed -n 's/^val veraVersionCode = \([0-9][0-9]*\)$/\1/p' android/app/build.gradle.kts)"
           build_label="$(sed -n 's/^val veraBuildLabel = "\([^"]*\)"$/\1/p' android/app/build.gradle.kts)"
-          if [[ "$build_label" != B70 || "$version_code" != 277 ]]; then
-            echo "::error::Refusing release: expected B70 and versionCode 277."
+          if [[ "$build_label" != B71 || "$version_code" != 278 ]]; then
+            echo "::error::Refusing release: expected B71 and versionCode 278."
             exit 1
           fi
           tag="android-${build_label,,}"
@@ -821,17 +821,17 @@ jobs:
           sha="$(sha256sum "$apk" | cut -d ' ' -f1)"
           notes="$RUNNER_TEMP/release-notes.md"
           cat > "$notes" <<EOF
-          ## What's new since B69
+          ## What's new since B70
 
-          - Reuses case-insensitive directory listings during each client catalog scan. The catalog no longer enumerates the same Maps, INI, theme, and resource directories once for every metadata path lookup; a regression test covers a 64-map catalog.
-          - Adds an Android diagnostic count of distinct directories indexed during client catalog resolution, so the next device report can confirm how much filesystem enumeration the selected mod requires.
-          - Music diagnostics now distinguish missing soundtrack files from files that were found but could not be prepared by an available decoder. Existing track lookup order and playback behavior are unchanged.
-          - Preserves the B69 Mental Omega profile selection, optional soundtrack archive guidance, fresh-performance-CSV export policy, map preview fix, Sound Previous/Next controls, and the in-game Sound dialog location.
-          - No FPS, frame-time, memory, thermal, or battery improvement is claimed. Comparable on-device B69/B70 gameplay captures are still required; B70 keeps the existing performance instrumentation available for that test.
+          - Reuses the live object/type/house-colour snapshot across atlas coverage and preparation during runtime atlas growth, avoiding a second full entity-store traversal and redundant set construction.
+          - Large dirty-overlay batches use indexed navigation-cell membership while small batches keep their allocation-free vector path and deterministic publication order.
+          - Adds focused regressions for atlas coverage and overlay navigation-cell deduplication/order.
+          - Selected-mod nested loose soundtrack files remain discoverable without copying. If a selected soundtrack entry is only present in an absent MO archive, the player still needs to provide that archive or loose track.
+          - No FPS or frame-time improvement is claimed. Compare fresh B70/B71 perf captures on the same device, map, seed, camera and game settings before drawing a performance conclusion.
 
           ## Compatibility
 
-          - Package: org.ironharbor.mobile; version code: $version_code (B69 was 276).
+          - Package: org.ironharbor.mobile; version code: $version_code (B70 was 277).
           - ARM64 APK signed with the existing Iron Harbor release certificate for in-place updates.
           - You provide your own legally obtained game files; none are included.
           - Launcher preview depends on Android's media decoders; engine playback is provided by VERA's audio decoders.

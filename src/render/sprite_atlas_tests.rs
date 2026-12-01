@@ -2536,7 +2536,7 @@ fn object_and_remap_coverage_are_separate_and_follow_the_world() {
     let object_pairs = collect_world_object_pairs(&world, &colors, &[], Some(&interner));
     assert_eq!(
         object_pairs,
-        [("CRATE_SPARK".to_owned(), HouseColorIndex(3))]
+        HashSet::from([("CRATE_SPARK".to_owned(), HouseColorIndex(3))])
     );
     let covers = |atlas: Option<&SpriteAtlas>, remaps| {
         atlas_covers_world(atlas, &world, &colors, &[], remaps, Some(&interner))

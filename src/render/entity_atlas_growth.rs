@@ -251,7 +251,7 @@ impl EntityAtlasGrowth {
             source.rules,
             source.rules.map(|rules| rules.art()),
             source.house_colors,
-            &object_pairs,
+            object_pairs,
             &coverage.anim_remap_keys,
             &coverage.cell_drawer_type_ids,
             &coverage.frozen_keys,

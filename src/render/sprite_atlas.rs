@@ -1180,7 +1180,7 @@ impl SpriteAtlas {
     /// nothing to draw never forces another refresh.
     fn covers_object_pairs(
         &self,
-        object_pairs: &[(String, HouseColorIndex)],
+        object_pairs: &HashSet<(String, HouseColorIndex)>,
         anim_remaps: &HashSet<AnimRemapKey>,
         entities: &crate::sim::entity_store::EntityStore,
     ) -> bool {
@@ -1498,7 +1498,7 @@ pub fn atlas_covers_world(
 /// same set of entities without rescanning the store.
 pub(crate) fn atlas_covers_object_pairs(
     atlas: Option<&SpriteAtlas>,
-    object_pairs: &[(String, HouseColorIndex)],
+    object_pairs: &HashSet<(String, HouseColorIndex)>,
     entities: &crate::sim::entity_store::EntityStore,
     anim_remaps: &HashSet<AnimRemapKey>,
 ) -> bool {
@@ -1533,7 +1533,7 @@ pub(crate) fn collect_world_object_pairs(
     house_colors: &HouseColorMap,
     extra_building_types: &[&str],
     interner: Option<&crate::sim::intern::StringInterner>,
-) -> Vec<(String, HouseColorIndex)> {
+) -> HashSet<(String, HouseColorIndex)> {
     object_pairs(entities, house_colors, extra_building_types, interner)
         .map(|(type_id, color)| (type_id.to_owned(), color))
         .collect()
