@@ -110,6 +110,45 @@ impl EntityAtlasCheck {
         self.anims.absorb(looks.anims);
     }
 
+    /// Inputs for an ordinary changed-look refresh. `None` requires the full
+    /// coverage path: tracking was reset, colours changed, or an image override
+    /// can make an entity draw a type other than its own.
+    pub(crate) fn changed_inputs<'a>(
+        &'a self,
+        sim: &'a Simulation,
+        house_colors: &HouseColorMap,
+    ) -> Option<(
+        Vec<&'a crate::sim::game_entity::GameEntity>,
+        Vec<&'a crate::sim::anim_class::AnimObject>,
+        Vec<&'a crate::sim::vision::FoggedObjectFootprintRecord>,
+    )> {
+        if self.house_colors.as_ref() != Some(house_colors) {
+            return None;
+        }
+        let (Touched::Ids(entity_ids), Touched::Ids(anim_ids)) = (&self.entities, &self.anims)
+        else {
+            return None;
+        };
+        let entities: Vec<_> = entity_ids
+            .iter()
+            .filter_map(|&id| sim.entities().get(id))
+            .collect();
+        if entities
+            .iter()
+            .any(|object| sim.ext_module_image(object.stable_id()).is_some())
+        {
+            return None;
+        }
+        let anims = anim_ids.iter().filter_map(|&id| sim.anim(id)).collect();
+        let records = sim
+            .fog()
+            .fogged_objects()
+            .range(self.fogged_through.saturating_add(1)..)
+            .map(|(_, record)| record)
+            .collect();
+        Some((entities, anims, records))
+    }
+
     /// Whether the atlases may lack something `sim` now draws: a changed look
     /// or a new FoggedObject record they do not cover, or anything at all once
     /// a log lost track or the colours changed.
@@ -184,10 +223,14 @@ impl EntityAtlasCheck {
 impl EntityAtlasGrowth {
     /// Start a growth, unless one is running, when the atlas lacks an object
     /// (type, house colour), an AnimClass colour remap, the harvest overlay
-    /// or a FoggedObject frame the world now draws. The checks are per object
-    /// type, never per sprite key, but walk the whole world: the tick asks
-    /// for this only when [`EntityAtlasCheck`] finds a miss.
-    pub(crate) fn start(&mut self, source: &GrowthSource, sprite_atlas: Option<&SpriteAtlas>) {
+    /// or a FoggedObject frame the world now draws. Ordinary misses use the
+    /// accumulated changed IDs; first checks and exceptional state scan fully.
+    pub(crate) fn start(
+        &mut self,
+        source: &GrowthSource,
+        sprite_atlas: Option<&SpriteAtlas>,
+        check: Option<&EntityAtlasCheck>,
+    ) {
         let sim = source.sim;
         if self.sprite.is_some() {
             return;
@@ -198,29 +241,66 @@ impl EntityAtlasGrowth {
         let static_coverage = self.static_coverage.get_or_insert_with(|| {
             sprite_atlas::EntityAtlasStaticCoverage::collect(sim, source.rules)
         });
-        let coverage = sprite_atlas::EntityAtlasCoverage::collect_with_static(
-            sim,
-            source.rules,
-            source.house_colors,
-            static_coverage,
-        );
+        let incremental = sprite_atlas
+            .and_then(|_| check.and_then(|check| check.changed_inputs(sim, source.house_colors)));
+        if let Some((objects, anims, records)) = incremental.as_ref()
+            && sprite_atlas::atlas_covers_changes(
+                sprite_atlas,
+                objects,
+                anims,
+                records.iter().copied(),
+                sim.interner(),
+                source.rules,
+                source.house_colors,
+            )
+        {
+            return;
+        }
+        let coverage = if let Some((_, anims, records)) = incremental.as_ref() {
+            sprite_atlas::EntityAtlasCoverage::collect_changes_with_static(
+                sim,
+                source.rules,
+                source.house_colors,
+                anims,
+                records,
+                static_coverage,
+            )
+        } else {
+            sprite_atlas::EntityAtlasCoverage::collect_with_static(
+                sim,
+                source.rules,
+                source.house_colors,
+                static_coverage,
+            )
+        };
         let extra_type_refs = &coverage.extra_types;
-        let object_pairs = sprite_atlas::collect_world_object_pairs(
-            sim.entities(),
-            source.house_colors,
-            &extra_type_refs,
-            Some(sim.interner()),
-        );
-        if sprite_atlas::atlas_covers_object_pairs(
-            sprite_atlas,
-            &object_pairs,
-            sim.entities(),
-            &coverage.anim_remap_keys,
-        ) && sprite_atlas::atlas_covers_sprite_keys(
-            sprite_atlas,
-            &coverage.frozen_keys,
-            source.rules,
-        ) {
+        let object_pairs = if let Some((objects, _, _)) = incremental.as_ref() {
+            sprite_atlas::collect_changed_object_pairs(
+                objects,
+                source.house_colors,
+                Some(sim.interner()),
+            )
+        } else {
+            sprite_atlas::collect_world_object_pairs(
+                sim.entities(),
+                source.house_colors,
+                extra_type_refs,
+                Some(sim.interner()),
+            )
+        };
+        if incremental.is_none()
+            && sprite_atlas::atlas_covers_object_pairs(
+                sprite_atlas,
+                &object_pairs,
+                sim.entities(),
+                &coverage.anim_remap_keys,
+            )
+            && sprite_atlas::atlas_covers_sprite_keys(
+                sprite_atlas,
+                &coverage.frozen_keys,
+                source.rules,
+            )
+        {
             return;
         }
         // Growth pages must key on the palettes the load-time pages used.
@@ -258,6 +338,7 @@ impl EntityAtlasGrowth {
             Some(cell_palette),
             sprite_atlas,
             Some(sim.interner()),
+            incremental.as_ref().map(|(objects, _, _)| objects.as_slice()),
         );
         match prepared {
             PreparedSpriteAtlas::Unchanged => {}
@@ -326,7 +407,6 @@ impl EntityAtlasGrowth {
         self.published
     }
 
-    #[cfg(test)]
     pub(crate) fn running(&self) -> bool {
         self.sprite.is_some()
     }

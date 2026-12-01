@@ -1539,6 +1539,19 @@ pub(crate) fn collect_world_object_pairs(
         .collect()
 }
 
+/// Materialize only object/colour pairs whose changed looks can introduce
+/// atlas entries. Match-stable deploy targets remain covered by the initial
+/// atlas and are not rescanned on ordinary runtime growth.
+pub(crate) fn collect_changed_object_pairs(
+    objects: &[&crate::sim::game_entity::GameEntity],
+    house_colors: &HouseColorMap,
+    interner: Option<&crate::sim::intern::StringInterner>,
+) -> HashSet<(String, HouseColorIndex)> {
+    entity_pairs(objects.iter().copied(), house_colors, interner)
+        .map(|(type_id, color)| (type_id.to_owned(), color))
+        .collect()
+}
+
 /// The (type, house colour) pairs `objects` draw: each non-voxel object in
 /// its owner's colour, and each active Infantry disguise in its disguise
 /// house's colour. Objects of one type and owner give one pair between them,
@@ -1704,6 +1717,52 @@ impl<'r> EntityAtlasCoverage<'r> {
             frozen_keys: rules.map_or_else(HashSet::new, |rules| {
                 fogged_sprite_keys(
                     sim.fog().fogged_objects().values(),
+                    sim.interner(),
+                    rules,
+                    house_colors,
+                )
+            }),
+        }
+    }
+
+    /// Collect changed live inputs while reusing match-stable rule and terrain
+    /// coverage. Only new fog records and touched animations are scanned.
+    pub(crate) fn collect_changes_with_static(
+        sim: &crate::sim::world::Simulation,
+        rules: Option<&'r RuleSet>,
+        house_colors: &HouseColorMap,
+        anims: &[&crate::sim::anim_class::AnimObject],
+        records: &[&crate::sim::vision::FoggedObjectFootprintRecord],
+        static_coverage: &'r EntityAtlasStaticCoverage,
+    ) -> Self {
+        let mut extra_types: Vec<&str> = static_coverage
+            .extra_types
+            .iter()
+            .map(String::as_str)
+            .collect();
+        if let Some(rules) = rules {
+            for image in sim.ext_module_images() {
+                if let Some(object) = rules.object(image)
+                    && !extra_types
+                        .iter()
+                        .any(|known| known.eq_ignore_ascii_case(&object.id))
+                {
+                    extra_types.push(&object.id);
+                }
+            }
+        }
+        Self {
+            extra_types,
+            anim_remap_keys: anim_remap_keys(
+                anims.iter().copied(),
+                sim.interner(),
+                house_colors,
+            )
+            .collect(),
+            cell_drawer_type_ids: static_coverage.cell_drawer_type_ids.clone(),
+            frozen_keys: rules.map_or_else(HashSet::new, |rules| {
+                fogged_sprite_keys(
+                    records.iter().copied(),
                     sim.interner(),
                     rules,
                     house_colors,
@@ -2467,18 +2526,32 @@ fn insert_new_object_keys(
     theater_name: &str,
     rules: Option<&RuleSet>,
     art: Option<&ArtRegistry>,
+    delta_entities: Option<&[&crate::sim::game_entity::GameEntity]>,
     mut pictures: Option<&mut PictureRoutes<'_>>,
 ) -> HashMap<(ShpImageKind, String), Option<ShpSource>> {
-    let categories: HashMap<&str, EntityCategory> = entities
-        .values()
-        .filter(|entity| !entity.is_voxel())
-        .map(|entity| {
-            (
-                interner.map_or("", |i| i.resolve(entity.type_ref())),
-                entity.category(),
-            )
-        })
-        .collect();
+    let categories: HashMap<&str, EntityCategory> = match delta_entities {
+        Some(objects) => objects
+            .iter()
+            .copied()
+            .filter(|entity| !entity.is_voxel())
+            .map(|entity| {
+                (
+                    interner.map_or("", |i| i.resolve(entity.type_ref())),
+                    entity.category(),
+                )
+            })
+            .collect(),
+        None => entities
+            .values()
+            .filter(|entity| !entity.is_voxel())
+            .map(|entity| {
+                (
+                    interner.map_or("", |i| i.resolve(entity.type_ref())),
+                    entity.category(),
+                )
+            })
+            .collect(),
+    };
     let mut sources = HashMap::new();
     let mut frame_sets: HashMap<&str, Vec<u16>> = HashMap::new();
     let water_images = ares_shp_water_image_types(rules);

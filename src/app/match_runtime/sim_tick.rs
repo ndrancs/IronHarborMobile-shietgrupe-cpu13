@@ -3679,6 +3679,11 @@ fn atlas_check_finds_miss(match_state: &mut MatchState) -> bool {
     if match_state.sim_runtime.is_lent() {
         return false;
     }
+    // Keep changed-look IDs accumulated while the raster worker is preparing
+    // an earlier delta. Publication retries the complete pending delta.
+    if match_state.match_presentation.atlas_growth.running() {
+        return false;
+    }
     let Some(runtime) = match_state.sim_runtime.runtime() else {
         return false;
     };
@@ -4173,12 +4178,15 @@ pub(crate) fn refresh_entity_atlases(
             max_texture_dimension_2d: renderer.gpu.device.limits().max_texture_dimension_2d,
         },
         presentation.sprite_atlas.as_ref(),
+        Some(&presentation.atlas_check),
     );
-    // A growth this found running checks the whole world again once it
-    // publishes (`publish_entity_atlas_growth`).
-    presentation
-        .atlas_check
-        .checked(&rt.simulation, house_colors);
+    // Keep the look log until the worker finishes; publication will test all
+    // changes accumulated since it started against the newly published atlas.
+    if !presentation.atlas_growth.running() {
+        presentation
+            .atlas_check
+            .checked(&rt.simulation, house_colors);
+    }
 }
 
 /// Publish the finished atlas growths before a picture is judged, then start

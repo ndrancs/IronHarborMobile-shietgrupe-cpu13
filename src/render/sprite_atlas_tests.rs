@@ -4127,8 +4127,27 @@ fn the_atlas_check_asks_for_the_full_check_only_for_an_uncovered_look() {
         "new colours are checked whole"
     );
 
+    let unaffected = spawn(&mut sim, 12);
+    assert!(sim.entities().get(unaffected).is_some());
+    check.note(sim.take_looks());
+    assert!(!finds_miss(&check, &sim, &colors));
+    check.checked(&sim, &colors);
+
     sim.change_owner(rifleman, russians);
     check.note(sim.take_looks());
+    let (changed, anims, frozen) = check
+        .changed_inputs(&sim, &colors)
+        .expect("an ordinary uncovered look has an incremental input set");
+    assert_eq!(
+        changed
+            .iter()
+            .map(|object| object.stable_id())
+            .collect::<std::collections::HashSet<_>>(),
+        std::collections::HashSet::from([rifleman]),
+        "incremental atlas preparation should receive only changed objects"
+    );
+    assert!(anims.is_empty());
+    assert!(frozen.is_empty());
     assert!(finds_miss(&check, &sim, &colors));
 }
 

@@ -40,6 +40,7 @@ pub(crate) fn prepare_sprite_atlas(
         cell_palette,
         existing,
         interner,
+        None,
     )
 }
 
@@ -60,6 +61,7 @@ pub(crate) fn prepare_sprite_atlas_from_object_pairs(
     cell_palette: Option<&Palette>,
     existing: Option<&SpriteAtlas>,
     interner: Option<&crate::sim::intern::StringInterner>,
+    delta_entities: Option<&[&crate::sim::game_entity::GameEntity]>,
 ) -> PreparedSpriteAtlas {
     let started = Instant::now();
     let previous_atlas = existing;
@@ -99,6 +101,7 @@ pub(crate) fn prepare_sprite_atlas_from_object_pairs(
         theater_name,
         rules,
         art,
+        delta_entities,
         picture_routes.as_mut(),
     );
 
@@ -1232,8 +1235,12 @@ pub(crate) fn prepare_sprite_atlas_from_object_pairs(
 
     // Step 2b: Render the harvest overlay frames once harvesters exist. Uses
     // anim.pal (effect palette) — no house color remap.
-    let load_harvest_overlay = !previous_atlas.is_some_and(|atlas| atlas.harvest_overlay_loaded)
-        && entities.values().any(|e| e.miner.is_some());
+    let has_harvester = delta_entities.map_or_else(
+        || entities.values().any(|entity| entity.miner.is_some()),
+        |changed| changed.iter().any(|entity| entity.miner.is_some()),
+    );
+    let load_harvest_overlay =
+        !previous_atlas.is_some_and(|atlas| atlas.harvest_overlay_loaded) && has_harvester;
     if load_harvest_overlay {
         raster.harvest_overlay = harvest_overlay_source(asset_manager);
     }
