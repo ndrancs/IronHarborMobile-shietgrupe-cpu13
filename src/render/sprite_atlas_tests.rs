@@ -538,6 +538,7 @@ fn retail_shp_vehicle_keys_include_the_native_embedded_shadow_half() {
             Some(&rules),
             Some(rules.art()),
             None,
+            None,
         );
         let source = sources
             .get(&(ShpImageKind::Object, type_id.to_owned()))
@@ -647,6 +648,7 @@ fn a_turreted_shp_unit_registers_the_turret_frames_after_its_body_blocks() {
             Some(&rules),
             Some(rules.art()),
             None,
+            None,
         );
         for frame in 0..48u16 {
             let key = ShpSpriteKey {
@@ -718,6 +720,7 @@ fn deploy_targets_get_the_same_keys_as_placed_structures() {
         "TEMPERATE",
         Some(&rules),
         Some(&art),
+        None,
         None,
     );
 
@@ -1060,6 +1063,7 @@ fn gate_structure_keys_cover_every_stage_and_damaged_stage_frame() {
         Some(&rules),
         Some(rules.art()),
         None,
+        None,
     );
     assert_eq!(
         sources[&(ShpImageKind::Object, "GAGATE_A".to_owned())]
@@ -1134,6 +1138,7 @@ fn a_counting_shp_unit_draws_death_frames_the_atlas_holds() {
         "TEMPERATE",
         Some(&rules),
         Some(rules.art()),
+        None,
         None,
     );
     let has = |frame| {
@@ -1387,6 +1392,7 @@ fn raw_infantry_atlas_keeps_guard_and_actions_without_sequence_kinds() {
             Some(&rules),
             Some(&art),
             None,
+            None,
         );
         assert_eq!(sources.len(), 1, "one decoded source for both colours");
         let source = sources[&(ShpImageKind::Object, "RAWGI".to_owned())]
@@ -1437,6 +1443,7 @@ fn raw_infantry_atlas_bounds_signed_records_without_aliasing_indices() {
             "TEMPERATE",
             Some(&rules),
             Some(&art),
+            None,
             None,
         );
         assert_eq!(
@@ -1614,6 +1621,7 @@ fn raw_infantry_atlas_missing_source_has_no_invented_frame_fallback() {
         "TEMPERATE",
         Some(&rules),
         Some(&art),
+        None,
         None,
     );
     assert_eq!(sources.len(), 1);
@@ -3933,6 +3941,7 @@ fn retail_spy_atlas_loads_its_default_disguise_without_a_real_infantryman() {
         "TEMPERATE",
         Some(&rules),
         Some(rules.art()),
+        None,
         None,
     );
     let source = sources
