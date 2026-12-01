@@ -29,7 +29,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: "sync-android-new-${{ github.event_name == 'workflow_dispatch' && inputs.build_type || (github.event_name == 'push' && startsWith(github.event.head_commit.message, 'release: B71') && 'release' || (github.event_name == 'push' && 'perf' || 'debug')) }}"
+  group: "sync-android-new-${{ github.event_name == 'workflow_dispatch' && inputs.build_type || (github.event_name == 'push' && 'perf' || 'debug') }}"
   cancel-in-progress: true
 
 jobs:
@@ -46,8 +46,8 @@ jobs:
       build_type: ${{ steps.upstream.outputs.build_type }}
       build_profile: ${{ steps.upstream.outputs.build_profile }}
     env:
-      BUILD_TYPE: "${{ inputs.build_type || (github.event_name == 'push' && startsWith(github.event.head_commit.message, 'release: B71') && 'release' || (github.event_name == 'push' && 'perf' || 'debug')) }}"
-      PUBLISH_RELEASE: "${{ inputs.publish_release || (github.event_name == 'push' && startsWith(github.event.head_commit.message, 'release: B71')) }}"
+      BUILD_TYPE: "${{ inputs.build_type || (github.event_name == 'push' && 'perf' || 'debug') }}"
+      PUBLISH_RELEASE: "${{ inputs.publish_release || false }}"
     steps:
       - name: Check out selected candidate (android-new for scheduled runs)
         uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
@@ -550,7 +550,7 @@ jobs:
       SOURCE_CHANGED: ${{ needs.prepare.outputs.changed }}
       UPSTREAM_SHA: ${{ needs.prepare.outputs.upstream_sha }}
       BUILD_TYPE: ${{ needs.prepare.outputs.build_type }}
-      PUBLISH_RELEASE: "${{ inputs.publish_release || (github.event_name == 'push' && startsWith(github.event.head_commit.message, 'release: B71')) }}"
+      PUBLISH_RELEASE: "${{ inputs.publish_release || false }}"
       CARGO_PROFILE_SHIPPING_STRIP: symbols
     steps:
       - name: Check out frozen base revision
@@ -795,8 +795,7 @@ jobs:
       - name: Publish verified B71 release
         if: >-
           success() && needs.prepare.outputs.build_type == 'release' &&
-          (inputs.publish_release || (github.event_name == 'push' &&
-          startsWith(github.event.head_commit.message, 'release: B71')))
+          inputs.publish_release
         env:
           GH_TOKEN: ${{ secrets.ANDROID_RELEASE_GITHUB_TOKEN || github.token }}
           SOURCE_SHA: ${{ needs.prepare.outputs.source_sha }}
