@@ -214,6 +214,11 @@ NPExt-only.
   0 (`0x0070202E`), so a soldier dying to an `InfDeath=1/2` warhead inside a
   radiation field ran the death ladder a second time. Under NPatch the
   radiation step returns before its cell read.
+- #2949 (NPExt item 43): a Unit's `Burst=1` shot uses two parity slots, so its
+  lateral firing offset alternates. Native wraps the one-slot count to index
+  0, leaving Aegis missiles on one side; NPatch keeps the stored index at 0/1.
+  Infantry, structures, multi-slot bursts and stock retain their native slot
+  behavior (`GetFLH` `0x006F3B37..0x006F3B58`).
 
 ### Weapon, wave and projectile source, path and range
 
