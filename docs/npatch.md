@@ -465,3 +465,8 @@ that matrix when it became a per-game switch: every build carries it, and a game
 keys differs from a stock game through its rules digest, not through the build stamp. A save
 written by a build that still had the `npatch` feature names that capability and is refused by
 the current build, which names the mismatch.
+
+- #2985 (NPExt changelog item 77): a submerged `LandTargeting=1` unit refuses
+  a terrain object on land. Native T41 (`0x006FC7EB..0x006FC868`) reads
+  land type for Cell targets only; shore trees are Object targets and the
+  naval weapon projectile is `AG=yes`, so submarines could force-attack them.
