@@ -4153,7 +4153,7 @@ pub(crate) fn refresh_entity_atlases(
         log::warn!("Atlas refresh skipped: no asset manager available");
         return;
     };
-    let refresh_started = Instant::now();
+    let refresh_started = crate::util::time::Instant::now();
     let presentation = &mut match_state.match_presentation;
     let house_colors = presentation
         .relation_color_map
@@ -4162,7 +4162,7 @@ pub(crate) fn refresh_entity_atlases(
     let changed = presentation
         .atlas_check
         .changed_inputs(&rt.simulation, house_colors);
-    let admission_started = Instant::now();
+    let admission_started = crate::util::time::Instant::now();
     if presentation.sprite_atlas.is_some()
         && presentation.unit_atlas.is_some()
         && let Some(changed) = changed.as_ref()
