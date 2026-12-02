@@ -55,7 +55,7 @@ fn an_entry_after_a_burnt_first_bullet_takes_its_own_id() {
         bullet: FiredBullet {
             native_unique_id: next_native_runtime_id(&mut sim.native_unique_ids),
             source_id: shooter,
-            target: ProjectileTarget::looked_up_cell(sim.map.resolved_terrain.as_ref(), 17, 16),
+            target: ProjectileTarget::looked_up_cell(sim.resolved_terrain.as_ref(), 17, 16),
             target_position: cell(17),
             payload: ProjectilePayload::new(
                 10,
@@ -68,7 +68,6 @@ fn an_entry_after_a_burnt_first_bullet_takes_its_own_id() {
             velocity: ProjectileVelocity::new(0, 0, 0),
             speed: 100,
             target_on_bridge: false,
-            ares_nuke_sw: None,
         },
     };
     let native = ProjectileSpec {
