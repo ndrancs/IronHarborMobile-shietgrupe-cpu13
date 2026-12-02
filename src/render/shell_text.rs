@@ -313,6 +313,54 @@ mod tests {
         assert_eq!((clip.x, clip.y, clip.w, clip.h), (27, 43, 120, 34));
     }
 
+    #[test]
+    fn keyboard_description_uses_six_full_natural_lines_at_each_scale() {
+        use crate::ui::shell::keyboard::KeyboardLayout;
+        let ferry = include_str!("../i18n/vera20k.zh-CN.ini")
+            .lines()
+            .find_map(|line| line.strip_prefix("VERA:FerryDesc="))
+            .unwrap();
+        let glyphs: Vec<_> = ferry.chars().chain(['字']).map(|ch| (ch as u16, 16)).collect();
+        let font = make_test_font(&glyphs, 4);
+        for layout in [
+            KeyboardLayout::new(800, 600, None),
+            KeyboardLayout::responsive(1600, 1200),
+            KeyboardLayout::wide(1920, 1080).unwrap(),
+        ] {
+            let body = layout.description;
+            let rect = TextRect {
+                x: body.x,
+                y: body.y,
+                w: body.w as u32,
+                h: body.h as u32,
+            };
+            let scale = layout.scale.factor();
+            let draw = |text, flags| {
+                draw_in_rect_scaled(&font, text, rect, [1.0; 3], flags, [0.0; 2], 0.5, scale)
+                    .instances
+            };
+            let short = draw("字", ShellAlign::NONE);
+            let natural = draw("字", ShellAlign::NATURAL_WRAP);
+            assert_eq!(natural[0].position, short[0].position);
+            assert_eq!(natural[0].size, short[0].size);
+
+            let long = draw("字\n字\n字\n字\n字\n字", ShellAlign::NATURAL_WRAP);
+            assert_eq!(long.len(), 6);
+            assert!(long.iter().all(|glyph| glyph.size == natural[0].size));
+            let wrapped = draw(ferry, ShellAlign::NATURAL_WRAP);
+            assert_eq!(wrapped.len(), ferry.chars().count());
+            assert!(wrapped.iter().all(|glyph| glyph.size == natural[0].size));
+            assert!(wrapped.last().unwrap().position[1] - wrapped[0].position[1]
+                >= 4.0 * font.cell_height() * scale);
+            assert!(long[5].position[1] + long[5].size[1] <= (body.y + body.h) as f32);
+            assert!(body.y + body.h < layout.group.y + layout.group.h);
+            assert_eq!(
+                draw("字\n字\n字\n字\n字\n字\n字", ShellAlign::NATURAL_WRAP).len(),
+                6
+            );
+        }
+    }
+
     /// A clip at a fractional scale keeps both edges on the whole pixels its
     /// text's pixels round to, so it never reaches past the rect's right edge.
     #[test]
