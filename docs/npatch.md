@@ -242,6 +242,13 @@ NPExt-only.
 
 ### Building placement, construction, economy and sensors
 
+- #2954 (NPExt item 49): a `WeaponsFactory=` keeps its finished vehicle in
+  limbo while its construction body is still state 0. Native `Factory_AI`
+  gates production start only; `BuildingClass::Exit_Object`
+  (`0x00443C60`) and the Strip PLACE tail had no construction admission.
+  The NPatch path returns the existing placement-wait result, and manual
+  PLACE refuses before acceptance/refund, without changing cloning vats,
+  hospitals, armories, transports or reinforcement exits.
 - #2930 (NPExt changelog item 53): the selected-building ring radius
   (`GetSensorRange @ 0x004566B0`) no longer consults `SensorArray=` — a
   `SensorArray=yes` building falls through to its normal weapon-range radius
