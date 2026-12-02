@@ -71,7 +71,7 @@ Every item begins pending until its implementation is compared in both trees. Co
 
 ## CI validation record
 
-- Run `46939382113` tested source SHA `7501363e50face5b002c79895d46d51b7443f129`; Android launcher tests passed, while the Rust regression job failed during test compilation because 8 test references still used the pre-owner `Simulation.map` path. The failure log is retained in the Actions artifact. Updated those tests to use the current `Simulation.resolved_terrain` and `Simulation.shared_cell_dummy` fields; no production gameplay code changed. A new CI run is required before this candidate can be called validated.
+- Run `46939382113` tested source SHA `7501363e50face5b002c79895d46d51b7443f129`; launcher tests passed, while the Rust job first failed on 8 test references to the pre-owner `Simulation.map` fields. Those were corrected in `9923b3801` without changing production gameplay code. Replacement push run `46942116467` compiled the optimized ARM64 library and passed launcher tests, then found two more stale test APIs: the wrapping test called absent `KeyboardLayout::wide`, and the Firestorm atlas test omitted optional `PictureRoutes`. Corrected in `d87977bfd` using existing responsive layout and `None`. Neither run produced an APK because Rust tests are a required package gate. The corrected commit still needs a complete CI run.
 
 ## Candidate-specific decisions
 
