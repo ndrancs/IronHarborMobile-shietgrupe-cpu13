@@ -375,7 +375,6 @@ pub(crate) fn render_game(
         > 1.0;
     state.renderer.hd_voxels_seen |= zooms_in;
     crate::render::vxl_raster::set_hd_voxels(state.renderer.hd_voxels_seen);
-    crate::render::hd_art::set_active(hd_art_on);
     if let Some(zoom) = crate::render::hd_switch::capture_zoom() {
         state.match_state.input.zoom_level = zoom;
         state.match_state.input.zoom_target = zoom;
