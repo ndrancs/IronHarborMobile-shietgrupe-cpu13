@@ -274,6 +274,13 @@ NPExt-only.
 
 ### Movement, crash, ejection, garrison and lifecycle
 
+- #2957 (NPExt changelog item 26): when a parasite's aircraft host dies in
+  flight, the ejected drone retains the victim's world coordinate and Z, then
+  runs `FootClass::Crash`; stock `CanPlaceAtVictim` (`0x0062AB52`) refuses the
+  airborne victim and `GetReleaseCoords` (`0x0062AC30`) snaps the drone to the
+  ground below. The live `RuleSet::npatch_fixes` gate leaves stock and Ares
+  ground/bomb release behavior unchanged. Adapted to Iron Harbor's current
+  `Simulation` owners rather than importing the newer world-owner refactor.
 - #2934 (NPExt changelog item 4): the `MakeInfantry=` anim end
   (`AnimClass::AI @ 0x00423AC0`, refused-Unlimbo branch `0x00424B23`) frees
   the failed creation instead of leaving it in limbo. Natively a Genetic
