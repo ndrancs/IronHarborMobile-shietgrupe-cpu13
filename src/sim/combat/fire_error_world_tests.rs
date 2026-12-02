@@ -406,7 +406,7 @@ fn npatch_a_submerged_unit_refuses_a_shore_tree() {
         .map(|(rx, ry)| crate::map::resolved_terrain::test_flat_cell(rx, ry))
         .collect();
     let mut sim = crate::sim::world::Simulation::new();
-    *sim.map.resolved_terrain =
+    *sim.resolved_terrain =
         Some(crate::map::resolved_terrain::ResolvedTerrainGrid::from_cells(16, 16, cells));
     crate::sim::arena_fixture::flat_ground(&mut sim, &rules);
     spawn(
@@ -440,8 +440,8 @@ fn npatch_a_submerged_unit_refuses_a_shore_tree() {
             alliances: &sim.house_alliances,
             active_wave_links: &sim.active_wave_links,
             houses: &sim.houses,
-            terrain: sim.map.resolved_terrain.as_ref(),
-            overlays: sim.map.overlay_grid.as_ref(),
+            terrain: sim.resolved_terrain.as_ref(),
+            overlays: sim.overlay_grid.as_ref(),
             power_states: &sim.power_states,
             rules,
             fog: None,
@@ -508,8 +508,8 @@ fn npatch_a_crashing_firer_or_target_is_illegal() {
             alliances: &sim.house_alliances,
             active_wave_links: &sim.active_wave_links,
             houses: &sim.houses,
-            terrain: sim.map.resolved_terrain.as_ref(),
-            overlays: sim.map.overlay_grid.as_ref(),
+            terrain: sim.resolved_terrain.as_ref(),
+            overlays: sim.overlay_grid.as_ref(),
             power_states: &sim.power_states,
             rules,
             fog: None,

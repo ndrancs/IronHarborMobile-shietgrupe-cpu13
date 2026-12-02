@@ -263,6 +263,10 @@ jobs:
             cargo test --locked -p vera20k --lib --features tests-audio -- audio::
             cargo test --locked -p vera20k --lib --features tests-ui -- app::map_picture::pictures::tests::android_activity_does_not_spawn_the_map_picture_helper ui::shell::sound::tests::previous_and_next_captions_use_packaged_vera_translations
             cargo test --locked -p vera20k-core --lib --features dev-overlays,test-support -- sim::combat::fire_plan_tests::an_entry_after_a_burnt_first_bullet_takes_its_own_id
+            cargo test --locked -p vera20k-core --lib --features dev-overlays,test-support -- sim::combat::fire_error_world::tests::npatch_a_submerged_unit_refuses_a_shore_tree
+            cargo test --locked -p vera20k-core --lib --features dev-overlays,test-support -- sim::combat::fire_error_world::tests::npatch_a_crashing_firer_or_target_is_illegal
+            cargo test --locked -p vera20k --lib -- app::spawn_probe::tests::campaign_probe_lists_the_authored_missions_without_a_multiplayer_catalog
+            cargo test --locked -p vera20k --lib -- render::shell_text::tests::keyboard_description_uses_six_full_natural_lines_at_each_scale
             cargo test --locked -p vera20k-core --lib --features dev-overlays,test-support -- sim::world::bridge_orchestrator::deck_tests::a_detonated_bridge_huts_collapse_reaches_the_frames_end
             cargo test --locked -p vera20k-core --lib --features dev-overlays,test-support -- sim::ares_firestorm_tests::a_damaged_trench_draws_its_first_frame
             cargo test --locked -p vera20k --lib -- render::sprite_atlas_tests::an_ares_firestorm_wall_body_holds_every_connection_frame_its_shp_has
