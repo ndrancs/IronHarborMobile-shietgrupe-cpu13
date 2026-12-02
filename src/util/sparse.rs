@@ -62,6 +62,12 @@ impl<T: SparseDefault> DerefMut for Sparse<T> {
     }
 }
 
+impl<T: SparseDefault> PartialEq for Sparse<T> {
+    fn eq(&self, other: &Self) -> bool {
+        **self == **other
+    }
+}
+
 impl<T: SparseDefault + std::fmt::Debug> std::fmt::Debug for Sparse<T> {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         (**self).fmt(f)
@@ -152,5 +158,17 @@ mod tests {
             save_codec::layout::describe::<Sparse<Slots>>().unwrap(),
             save_codec::layout::describe::<Slots>().unwrap()
         );
+    }
+
+    #[test]
+    fn sparse_equality_compares_values_not_storage_state() {
+        let implicit = Sparse::<Slots>::default();
+        let mut explicit_default = Sparse::<Slots>::default();
+        explicit_default.variant = UNWRITTEN.variant;
+        assert!(explicit_default.is_stored());
+        assert_eq!(implicit, explicit_default);
+
+        explicit_default.variant = 4;
+        assert_ne!(implicit, explicit_default);
     }
 }

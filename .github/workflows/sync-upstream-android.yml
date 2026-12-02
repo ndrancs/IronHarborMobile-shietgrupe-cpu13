@@ -240,6 +240,7 @@ jobs:
             cargo test --locked -p vera20k-core --lib --features dev-overlays,test-support -- sim::vision::shroud_knowledge::tests::sparse_viewer_clocks_avoid_default_storage_and_roundtrip
             cargo test --locked -p vera20k-core --lib --features dev-overlays,test-support -- sim::slave_manager::tests::sparse_slave_link_avoids_default_storage_and_roundtrips
             cargo test --locked -p vera20k-core --lib --features dev-overlays,test-support -- sim::game_entity::distributed_fire::tests::sparse_distributed_fire_avoids_default_storage_and_roundtrips
+            cargo test --locked -p vera20k-core --lib --features tests-util -- util::sparse::tests::sparse_equality_compares_values_not_storage_state
             cargo test --locked -p vera20k --lib -- app::mods::tests::managed_mod_selection_does_not_treat_descendants_as_profiles app::persistence::options_profile::tests::launcher_renderer_write_is_narrow_persistent_and_rejects_desktop_only_apis app::persistence::startup_backend::tests::android_renderer_fallback_tries_one_alternate_backend_without_a_cycle app::input::touch:: app::input::camera:: app::input::dispatch::android_hud_group_tests:: app::input::android_stylus:: render::skirmish_shell_chrome::
             cargo test --locked -p vera20k --lib -- render::sprite_atlas_tests::object_and_remap_coverage_are_separate_and_follow_the_world
             cargo test --locked -p vera20k --lib -- render::sprite_atlas_tests::the_atlas_check_asks_for_the_full_check_only_for_an_uncovered_look
