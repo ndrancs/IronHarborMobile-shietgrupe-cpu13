@@ -231,6 +231,7 @@ jobs:
           {
             cargo test --locked -p vera20k-core --lib --features dev-overlays,test-support -- util::config::tests::android_config_folder_is_canonical_and_root_config_is_a_migration_fallback util::config::tests::android_and_desktop_maps_use_the_shared_maps_directory assets::asset_manager::install_inspection_tests::shared_ares_support_is_mod_only_and_a_mod_archive_takes_precedence util::ini_roots::tests::explicit_mo_profile_resolves_its_roots_and_requires_the_complete_triplet util::mod_definition::tests::mo_profile_defaults_to_mo_resources_and_manifest_overrides_only_named_slots util::mod_definition::tests::mental_omega_manifest_identity_selects_mo_without_changing_unknown_mods map::scenario_sources::tests::mental_omega_loose_catalog_discovers_and_loads_nested_maps map::scenario_sources::tests::client_catalog_without_native_mode_match_keeps_native_modes_and_shared_maps assets::client_install::tests::legacy_catalog_infers_modes_from_map_memberships_without_game_modes_registry assets::client_install::tests::client_catalog_reuses_directory_indexes_across_many_map_lookups map::scenario_sources::tests::catalog_map_paths_reject_parent_and_absolute_components assets::asset_manager::tests::mo_profile_resolves_and_loads_mo_roots_expansion_archive_and_mod_ares assets::asset_manager::tests::mo_auto_keeps_ares_ini_semantics_when_the_optional_archive_is_absent
             cargo test --locked -p vera20k-core --lib --features dev-overlays,test-support -- sim::world::world_tests::navigation_tests::
+            cargo test --locked -p vera20k-core --lib --features dev-overlays,test-support -- sim::overlay_grid::tests::dirty_cell_receipt_reuses_normal_capacity_and_drops_oversized_buffers
             cargo test --locked -p vera20k-core --lib --features dev-overlays,test-support -- sim::world::world_spawn::construction::sparse_building_facts_keep_the_original_type_facts_wire_layout
             cargo test --locked -p vera20k-core --lib --features dev-overlays,test-support -- sim::radio::contacts::sparse_contacts_avoid_default_allocation_and_roundtrip
             cargo test --locked -p vera20k-core --lib --features dev-overlays,test-support -- sim::passenger::tests::sparse_passenger_role_avoids_default_storage_and_roundtrips
@@ -804,7 +805,7 @@ jobs:
             --prerelease --latest=false
           echo "APK release: https://github.com/$GITHUB_REPOSITORY/releases/tag/$tag" >> "$GITHUB_STEP_SUMMARY"
 
-      - name: Publish verified B74 release
+      - name: Publish verified B75 release
         if: >-
           success() && needs.prepare.outputs.build_type == 'release' &&
           inputs.publish_release
@@ -818,8 +819,8 @@ jobs:
           version_name="$(sed -n 's/^version = "\(.*\)"$/\1/p' Cargo.toml | head -n 1)"
           version_code="$(sed -n 's/^val veraVersionCode = \([0-9][0-9]*\)$/\1/p' android/app/build.gradle.kts)"
           build_label="$(sed -n 's/^val veraBuildLabel = "\([^"]*\)"$/\1/p' android/app/build.gradle.kts)"
-          if [[ "$build_label" != B74 || "$version_code" != 281 ]]; then
-            echo "::error::Refusing release: expected B74 and versionCode 281."
+          if [[ "$build_label" != B75 || "$version_code" != 282 ]]; then
+            echo "::error::Refusing release: expected B75 and versionCode 282."
             exit 1
           fi
           tag="android-${build_label,,}"
@@ -832,21 +833,19 @@ jobs:
           sha="$(sha256sum "$apk" | cut -d ' ' -f1)"
           notes="$RUNNER_TEMP/release-notes.md"
           cat > "$notes" <<EOF
-          ## What's new since B73
+          ## What's new since B74
 
-          - Ordinary live atlas refreshes now build one changed-input snapshot and reuse it for both SHP coverage and voxel-model admission, avoiding a redundant scan of all live entities.
-          - Initial/reset coverage and module image overrides retain the existing full-world fallback.
-          - Atlas logs now identify delta refreshes and the changed entity, animation, and fog-record counts.
-          - Adds a focused regression proving that delta voxel demand excludes unchanged live models.
-          - No FPS or frame-time improvement is claimed without a same-device, same-workload B73/B74 comparison.
+          - Frame-end overlay reconciliation now processes repeated dirty coordinates once, preserving their first-seen order and final cell state.
+          - The overlay dirty-coordinate buffer is reused across frames and capped at twice the map-cell count to bound retained memory.
+          - Adds regressions for final overlay output, navigation preservation, buffer reuse, and oversized-buffer release.
+          - This is a targeted reduction in duplicate overlay work; no device FPS gain is claimed until a matched B74/B75 capture is measured.
 
           ## Compatibility
 
-          - Package: org.ironharbor.mobile; version code: $version_code (B73 was 280).
+          - Package: org.ironharbor.mobile; version code: $version_code (B74 was 281).
           - ARM64 APK signed with the existing Iron Harbor release certificate for in-place updates.
           - You provide your own legally obtained game files; none are included.
-          - Launcher preview depends on Android's media decoders; engine playback is provided by VERA's audio decoders.
-          - No FPS, frame-pacing, thermal, battery, Ares armor, TMP, AI, or LAN improvement is claimed: the available B68 performance CSV was stale and the diagnostics do not provide a same-workload comparison or enough effective mod data to change those engine paths safely.
+          - Simulation rules, update order, RNG, save data, and multiplayer state are unchanged.
 
           Fork source: $SOURCE_SHA
 

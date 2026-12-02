@@ -1063,6 +1063,18 @@ impl OverlayGrid {
     pub fn take_dirty_cells(&mut self) -> Vec<(u16, u16)> {
         std::mem::take(&mut self.dirty_cells)
     }
+
+    /// Return the frame finalizer's drained receipt buffer after it has
+    /// projected the batch. Keeping its allocation avoids growing a new
+    /// coordinate vector on every committed frame with overlay changes.
+    pub(crate) fn recycle_dirty_cells(&mut self, mut cells: Vec<(u16, u16)>) {
+        debug_assert!(self.dirty_cells.is_empty());
+        cells.clear();
+        if cells.capacity() > self.cells.len().saturating_mul(2) {
+            cells = Vec::new();
+        }
+        self.dirty_cells = cells;
+    }
 }
 
 /// Recompute overlay-driven fields on ResolvedTerrainCell after an overlay mutation.
@@ -2331,6 +2343,27 @@ mod tests {
         grid.place_overlay(0, 0, 2, 0);
         grid.place_overlay(9, 3, 3, 0);
         assert_eq!(grid.take_dirty_cells(), vec![(5, 5), (0, 0), (9, 3)]);
+    }
+
+    #[test]
+    fn dirty_cell_receipt_reuses_normal_capacity_and_drops_oversized_buffers() {
+        let mut grid = OverlayGrid::new(10, 10);
+        for x in 0..8 {
+            grid.place_overlay(x, 0, 1, 0);
+        }
+        let drained = grid.take_dirty_cells();
+        let retained_capacity = drained.capacity();
+        assert!(retained_capacity >= 8);
+        grid.recycle_dirty_cells(drained);
+        assert_eq!(grid.dirty_cells.capacity(), retained_capacity);
+        grid.place_overlay(9, 0, 1, 0);
+        assert_eq!(grid.dirty_cells.capacity(), retained_capacity);
+
+        grid.dirty_cells.clear();
+        let oversized = Vec::with_capacity(grid.cell_storage_len() * 2 + 1);
+        grid.recycle_dirty_cells(oversized);
+        assert!(grid.dirty_cells.is_empty());
+        assert_eq!(grid.dirty_cells.capacity(), 0);
     }
 
     fn single_cell_terrain(

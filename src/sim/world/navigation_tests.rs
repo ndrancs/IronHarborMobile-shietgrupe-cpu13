@@ -60,6 +60,76 @@ fn overlay_navigation_membership_keeps_order_and_avoids_duplicate_cells() {
 }
 
 #[test]
+fn frame_overlay_finalizer_coalesces_repeated_cell_projection_in_first_seen_order() {
+    let (rules, registry) = rules_and_overlays();
+    let mut sim = Simulation::with_seed(0x0A11_0A);
+    sim.session.set_map_width_for_test(16);
+    sim.session.set_map_height_for_test(16);
+    install_resolved_terrain_for_new_map(
+        &mut sim.terrain_objects,
+        &mut sim.houses,
+        &mut sim.movement_pass_cache,
+        &mut sim.resolved_terrain,
+        &mut sim.shared_cell_dummy,
+        &mut sim.real_cell_bridge_flags_0x1180,
+        &mut sim.dynamic_terrain_cells,
+        &mut sim.ice_cracks,
+        gsi_04_10_clear_terrain(16, 16),
+    );
+    *sim.overlay_grid = Some(OverlayGrid::new(16, 16));
+    assert!(rebuild_dynamic_navigation(
+        sim.playfield_bounds(),
+        &sim.substrate.entities,
+        &sim.interner,
+        &mut sim.zone_grid,
+        &mut sim.path_grid,
+        &mut sim.structure_navigation_cells,
+        sim.resolved_terrain.as_ref(),
+        sim.bridge_state.as_ref(),
+        sim.overlay_grid.as_ref(),
+        &rules
+    ));
+
+    let before = path_grid_snapshot(&sim.path_grid).unwrap();
+    let grid = sim.overlay_grid.as_mut().unwrap();
+    grid.place_overlay(2, 2, 0, 0);
+    for data in 0..30 {
+        grid.set_overlay_data(2, 2, data);
+    }
+    grid.place_overlay(4, 4, 0, 9);
+
+    let updates = finalize_frame_overlays_and_navigation(
+        sim.playfield_bounds(),
+        &sim.substrate.entities,
+        &sim.interner,
+        &mut sim.frame_overlay_removals,
+        &mut sim.zone_grid,
+        &mut sim.path_grid,
+        &mut sim.structure_navigation_cells,
+        &mut sim.resolved_terrain,
+        sim.bridge_state.as_ref(),
+        &mut sim.overlay_grid,
+        &rules,
+        Some(&registry),
+        false,
+        false,
+        false,
+    );
+
+    assert_eq!(updates.len(), 2);
+    assert_eq!(
+        (updates[0].rx, updates[0].ry, updates[0].frame),
+        (2, 2, 29)
+    );
+    assert_eq!(
+        (updates[1].rx, updates[1].ry, updates[1].frame),
+        (4, 4, 9)
+    );
+    assert_eq!(*path_grid_snapshot(&sim.path_grid).unwrap(), *before);
+    assert!(sim.overlay_grid.as_ref().unwrap().pending_dirty_cells().is_empty());
+}
+
+#[test]
 fn native_bridge_record_geometry_changes_rebuild_and_restore_navigation() {
     use crate::map::resolved_terrain::zone_class;
     use crate::rules::locomotor_type::MovementZone;

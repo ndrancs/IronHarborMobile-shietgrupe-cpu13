@@ -428,7 +428,26 @@ pub(super) fn finalize_frame_overlays_and_navigation(
     let overlay_ready = resolved_terrain.as_ref().is_some() && overlay_registry.is_some();
     if overlay_ready && let Some(grid) = overlay_grid.as_mut() {
         *frame_overlay_removals = grid.take_removed_render_cells();
-        let dirty_cells = grid.take_dirty_cells();
+        let mut dirty_cells = grid.take_dirty_cells();
+        // Ore growth and other overlay writers can touch one cell repeatedly
+        // before this final projection. At this boundary every writer has
+        // finished, and each recalculation reads the final cell state, so a
+        // duplicate coordinate would repeat identical projection/upsert work.
+        // Keep first-seen order because navigation repairs publish in that
+        // order. Small batches stay allocation-free; large batches use a set
+        // rather than quadratic Vec membership checks.
+        if dirty_cells.len() >= 32 {
+            let mut seen = HashSet::with_capacity(dirty_cells.len());
+            let mut write = 0;
+            for read in 0..dirty_cells.len() {
+                let cell = dirty_cells[read];
+                if seen.insert(cell) {
+                    dirty_cells[write] = cell;
+                    write += 1;
+                }
+            }
+            dirty_cells.truncate(write);
+        }
         navigation_cells = grid.take_synchronous_navigation_cells();
         // Most frames touch only a handful of cells, where Vec membership is
         // cheaper and allocation-free. Large overlay batches can make the
@@ -447,7 +466,7 @@ pub(super) fn finalize_frame_overlays_and_navigation(
                 append_navigation_cell(&mut navigation_cells, &mut navigation_cell_index, (rx, ry));
             }
         }
-        for (rx, ry) in dirty_cells {
+        for &(rx, ry) in &dirty_cells {
             let cell = grid.cell(rx, ry);
             if let Some(overlay_id) = cell.overlay_id {
                 overlay_updates.push(OverlayEntry {
@@ -458,6 +477,7 @@ pub(super) fn finalize_frame_overlays_and_navigation(
                 });
             }
         }
+        grid.recycle_dirty_cells(dirty_cells);
     }
 
     if bridge_state_changed {
