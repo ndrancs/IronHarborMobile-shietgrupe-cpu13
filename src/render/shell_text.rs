@@ -325,7 +325,7 @@ mod tests {
         for layout in [
             KeyboardLayout::new(800, 600, None),
             KeyboardLayout::responsive(1600, 1200),
-            KeyboardLayout::wide(1920, 1080).unwrap(),
+            KeyboardLayout::responsive(1920, 1080),
         ] {
             let body = layout.description;
             let rect = TextRect {

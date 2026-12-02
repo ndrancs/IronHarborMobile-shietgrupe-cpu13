@@ -1603,6 +1603,7 @@ fn an_ares_firestorm_wall_body_holds_every_connection_frame_its_shp_has() {
         Some(&rules),
         Some(rules.art()),
         None,
+        None,
     );
     let frames: HashSet<u16> = needed
         .iter()
