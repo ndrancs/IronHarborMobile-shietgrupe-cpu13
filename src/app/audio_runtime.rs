@@ -76,7 +76,7 @@ pub(crate) struct AppAudioRuntime {
     launcher_audio_available: bool,
     /// `-X…Q` (`Parse_Command_Line` writes `0x00A8ED64` at `0x0052FB0A`):
     /// every Theme entry point and Vox's dequeue refuse to run.
-    pub(crate) theme_startup_suppressed: bool,
+    theme_startup_suppressed: bool,
 }
 
 /// The process volume groups that only lifecycle code writes, with the
@@ -762,6 +762,16 @@ impl AppAudioRuntime {
             master_groups: Default::default(),
             restore_muted: false,
         })
+    }
+
+    /// A runtime with no output whose process-start gates are `gates`, so
+    /// Theme admission runs without an audio device.
+    pub(crate) fn without_outputs_for_test(theme: ThemeRuntime, gates: ThemeGates) -> Self {
+        Self {
+            launcher_audio_available: gates.launcher_audio_available,
+            theme_startup_suppressed: gates.startup_suppressed,
+            ..Self::new(theme, None, None, false, false)
+        }
     }
 }
 
