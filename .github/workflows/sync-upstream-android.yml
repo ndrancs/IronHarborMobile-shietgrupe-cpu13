@@ -260,6 +260,8 @@ jobs:
             cargo test --locked -p vera20k --lib -- render::sprite_atlas_tests::the_atlas_check_asks_for_the_full_check_only_for_an_uncovered_look
             cargo test --locked -p vera20k --lib -- render::unit_atlas::tests::changed_unit_demand_excludes_unchanged_world_models
             cargo test --locked -p vera20k-core --lib --features tests-util -- util::config::tests::music_library_is_a_sibling_of_android_config_and_shared_profile_files
+            cargo test --locked -p vera20k-core --lib --features tests-util -- util::save_storage::tests::
+            cargo test --locked -p vera20k --lib -- app::persistence::tests::zlib_storage_writes_a_smaller_file_and_reads_back_the_same_snapshot app::persistence::tests::save_compression_option_drives_the_repository_storage app::persistence::options_profile::tests::save_compression_defaults_off_and_round_trips_from_the_profile
             cargo test --locked -p vera20k --lib --features tests-audio -- audio::
             cargo test --locked -p vera20k --lib --features tests-ui -- app::map_picture::pictures::tests::android_activity_does_not_spawn_the_map_picture_helper ui::shell::sound::tests::previous_and_next_captions_use_packaged_vera_translations
             cargo test --locked -p vera20k-core --lib --features dev-overlays,test-support -- sim::combat::fire_plan_tests::an_entry_after_a_burnt_first_bullet_takes_its_own_id
