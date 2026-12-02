@@ -236,6 +236,13 @@ NPExt-only.
   Infantry, structures, multi-slot bursts and stock retain their native slot
   behavior (`GetFLH` `0x006F3B37..0x006F3B58`).
 
+- #2947 (NPExt changelog item 44): a `Suicide=` weapon in a non-primary
+  slot still runs the type's `DeathWeapon`. Native reads `CurrentWeaponNumber`
+  (`+0x138`, the gunner's IFVMode or 0), so a modded `Explodes=no` type
+  firing a secondary suicide weapon only self-destructed. Under NPatch the
+  death arm treats the fired slot as numbered; the suicide shot itself is not
+  launched, preserving the Terrorist and IFV passenger single blast.
+
 ### Weapon, wave and projectile source, path and range
 
 - #2944 (NPExt item 14): a Sonic wave and copied radiation beam retain
