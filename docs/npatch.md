@@ -211,6 +211,13 @@ NPExt-only.
 
 ### Weapon, wave and projectile source, path and range
 
+- #2944 (NPExt item 14): a Sonic wave and copied radiation beam retain
+  FireAt's selected weapon slot for their FLH anchor, and the wave uses that
+  slot's sonic damage data. The stock path still reads the primary weapon;
+  the optional slot is stored and included in the wave hash only while
+  `RuleSet::npatch_fixes` is active. Native sites: `WaveClass::Update`
+  (`0x00762AF0`), `WaveClass::DamageArea` (`0x0075F395`) and copied beam
+  anchor (`0x006FD620`). Added save-default and NPatch/stock regression cases.
 - #2946 (NPExt changelog item 59): the GetROF early return for sonic
   weapons and live spark/fire/railgun systems (`0x006FCFE0..0x006FD036`)
   also takes the ROF-ability reduction (`0x006FD0E2..0x006FD14C`), so
