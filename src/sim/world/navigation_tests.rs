@@ -12,6 +12,7 @@ use crate::sim::world::lifecycle::unmark_entity_remove;
 use crate::sim::world::sim_construction::intern_rule_type_ids;
 use crate::sim::world::sim_construction::resolve_type_handles;
 use crate::sim::world::sim_navigation_rebuild::append_navigation_cell;
+use crate::sim::world::sim_navigation_rebuild::changed_structure_navigation_cells;
 use crate::sim::world::sim_navigation_rebuild::finalize_frame_overlays_and_navigation;
 use crate::sim::world::sim_navigation_rebuild::path_grid_snapshot;
 use crate::sim::world::sim_navigation_rebuild::rebuild_caches_after_load;
@@ -20,6 +21,24 @@ use crate::sim::world::sim_navigation_rebuild::rebuild_dynamic_navigation;
 use crate::sim::world::sim_navigation_rebuild::rebuild_zone_grid;
 use crate::sim::world::sim_state_access::install_resolved_terrain_for_new_map;
 use crate::sim::world::{Simulation, TickLane};
+
+#[test]
+fn structure_navigation_reconciles_only_added_and_removed_cells() {
+    let published = [(4, 5), (6, 7)].into_iter().collect();
+    let current = [(6, 7), (8, 9)].into_iter().collect();
+
+    assert_eq!(
+        changed_structure_navigation_cells(&published, &current),
+        [(4, 5), (8, 9)],
+    );
+}
+
+#[test]
+fn unchanged_structure_navigation_has_no_cells_to_republish() {
+    let published = [(4, 5), (6, 7)].into_iter().collect();
+
+    assert!(changed_structure_navigation_cells(&published, &published).is_empty());
+}
 
 #[test]
 fn overlay_navigation_membership_keeps_order_and_avoids_duplicate_cells() {

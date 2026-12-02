@@ -43,8 +43,8 @@ use std::collections::HashSet;
 /// the path grid. Source of truth is the marked structures themselves
 /// (`navigation::structure_movement_cells`). A full navigation rebuild
 /// resets it; synchronous Mark/Recalc publication updates affected cells.
-/// Frame-end structure publication reconciles the union of this set and
-/// the current one, skipping cells already current.
+/// Frame-end structure publication reconciles only cells whose presence
+/// changed between this set and the current one.
 #[derive(Clone, Debug, Default)]
 pub(crate) struct StructureNavigationCells(BTreeSet<(u16, u16)>);
 
@@ -366,10 +366,14 @@ fn publish_structure_navigation(
     };
     let current: BTreeSet<_> =
         navigation::structure_movement_cells(entities, interner, rules, terrain).collect();
-    let candidates: Vec<_> = current
-        .union(structure_navigation_cells.cells())
-        .copied()
-        .collect();
+    // This cache records the exact structure occupancy last published to the
+    // PathGrid. Unchanged occupied cells need no Recalc pass: only a newly
+    // blocked or newly unblocked cell can differ from the cached projection.
+    // BTreeSet::symmetric_difference keeps the derived update order
+    // deterministic while avoiding per-cell PathGrid/zone checks for
+    // unchanged foundations whenever any entity is spawned or removed.
+    let candidates =
+        changed_structure_navigation_cells(structure_navigation_cells.cells(), &current);
     publish_recalculated_cells_with_presence(
         playfield_bounds,
         entities,
@@ -384,6 +388,13 @@ fn publish_structure_navigation(
         &candidates,
         &current,
     );
+}
+
+pub(super) fn changed_structure_navigation_cells(
+    published: &BTreeSet<(u16, u16)>,
+    current: &BTreeSet<(u16, u16)>,
+) -> Vec<(u16, u16)> {
+    published.symmetric_difference(current).copied().collect()
 }
 
 /// Finalize mutable overlay identity, passability, and canonical navigation
