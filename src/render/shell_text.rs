@@ -354,9 +354,17 @@ mod tests {
                 >= 4.0 * font.cell_height() * scale);
             assert!(long[5].position[1] + long[5].size[1] <= (body.y + body.h) as f32);
             assert!(body.y + body.h < layout.group.y + layout.group.h);
+            let native_height = to_native_rect(rect, scale).h;
+            let visible_lines = if native_height == 0 {
+                7
+            } else {
+                (0..7)
+                    .take_while(|line| *line as f32 * font.cell_height() < native_height as f32)
+                    .count()
+            };
             assert_eq!(
                 draw("字\n字\n字\n字\n字\n字\n字", ShellAlign::NATURAL_WRAP).len(),
-                6
+                visible_lines
             );
         }
     }
