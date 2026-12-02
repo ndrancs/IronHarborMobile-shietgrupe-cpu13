@@ -17,7 +17,7 @@ Every item begins pending until its implementation is compared in both trees. Co
 | 7 | Android lifecycle improvements. | not pinned in handoff | pending | Source equivalence and dependencies not yet audited | No candidate evidence yet |
 | 8 | Android map picture service. | not pinned in handoff | pending | Source equivalence and dependencies not yet audited | No candidate evidence yet |
 | 9 | Projectile duplicate ID crash fix | 50e0ffc2 (upstream commit); regression tests included | integrated | Cherry-picked without conflict; Ares fire-plan projectile identity path in `src/sim/combat/fire_plan.rs` | Upstream regressions in `src/sim/combat/fire_plan_tests.rs`; CI pending; behavior correctness fix, no FPS claim |
-| 10 | Bridge demolition navigation fix (75db7bc4 / d7daacc4; PR #5562). | 75db7bc4 / d7daacc4; PR #5562 | pending | Source equivalence and dependencies not yet audited | No candidate evidence yet |
+| 10 | Bridge demolition navigation fix (75db7bc4 / d7daacc4; PR #5562). | 75db7bc4 / d7daacc4; PR #5562 | adapted | Implemented the upstream frame-end notification at the B75 bridge owner using `TriggerEffect::BridgeStateChanged`; kept existing bool-return APIs. Added synchronized DETONATE frame-finalizer regression in `src/sim/world/bridge_deck_tests.rs`. | Test and CI pending; no gameplay/device claim until the targeted regression passes |
 | 11 | Death-weapon blast handling. | not pinned in handoff | pending | Source equivalence and dependencies not yet audited | No candidate evidence yet |
 | 12 | Superweapon aircraft handling. | not pinned in handoff | pending | Source equivalence and dependencies not yet audited | No candidate evidence yet |
 | 13 | Cargo destruction handling. | not pinned in handoff | pending | Source equivalence and dependencies not yet audited | No candidate evidence yet |
@@ -41,13 +41,13 @@ Every item begins pending until its implementation is compared in both trees. Co
 | 31 | Spawned aircraft selection fix (048e6a51). | 048e6a51 | pending | Source equivalence and dependencies not yet audited | No candidate evidence yet |
 | 32 | Target immunity and attack cursor fix (f70baff0). | f70baff0 | pending | Source equivalence and dependencies not yet audited | No candidate evidence yet |
 | 33 | Infantry pip frame corrections (8d9f7b27). | 8d9f7b27 | pending | Source equivalence and dependencies not yet audited | No candidate evidence yet |
-| 34 | Ares disappearing Firestorm wall fix (d4e65024). | d4e65024 | pending | Source equivalence and dependencies not yet audited | No candidate evidence yet |
-| 35 | Ares trench sprite rendering fix (32147fdd). | 32147fdd | pending | Source equivalence and dependencies not yet audited | No candidate evidence yet |
-| 36 | Building construction animation frame fix (ddb05e9c). | ddb05e9c | pending | Source equivalence and dependencies not yet audited | No candidate evidence yet |
-| 37 | HD art sidebar smoothing changes (1fb03319). | 1fb03319 | pending | Source equivalence and dependencies not yet audited | No candidate evidence yet |
-| 38 | Fullscreen startup splash centering (c9ed1608). | c9ed1608 | pending | Source equivalence and dependencies not yet audited | No candidate evidence yet |
+| 34 | Ares disappearing Firestorm wall fix. | d4e65024 | integrated | Cherry-pick `79d6a7183`; preserved the existing B75 death-frame regression while adding the upstream neighbor-connection regression | Focused CI pending; rendering behavior not device-verified |
+| 35 | Ares trench sprite rendering fix. | 32147fdd | integrated | Cherry-pick `b3d4e9399`; retained the B75 trench test and added the upstream first-frame/damaged-state case | Focused CI pending; rendering behavior not device-verified |
+| 36 | Building construction animation frame fix. | ddb05e9c | integrated | Cherry-pick `026558e03`; upstream source change applied without conflict | Focused CI pending; no device test yet |
+| 37 | HD art sidebar smoothing changes (1fb03319). | 1fb03319 | integrated | Adapted in `287dbbd88`: passed the frame setting into smoothing and removed sidebar process-global state; retained B75 zoom-tracked voxel owner and Android `capture_choices()` interface | Focused CI pending; no device test yet |
+| 38 | Fullscreen startup splash centering (c9ed1608). | c9ed1608 | integrated | Cherry-pick `5120b109d`; upstream splash centering correction applied without conflict | Focused CI pending; no device test yet |
 | 39 | Renderer ownership refactor (PR #5550, 65768878; 95 files in reviewed merge). | PR #5550, 65768878; 95 files in reviewed merge | pending | Source equivalence and dependencies not yet audited | No candidate evidence yet |
-| 40 | Simulation thread CPU measurement (0b46b2d3). | 0b46b2d3 | pending | Source equivalence and dependencies not yet audited | No candidate evidence yet |
+| 40 | Simulation thread CPU measurement (0b46b2d3). | 0b46b2d3 | integrated | Cherry-pick `44b60004f`; wired per-job simulation CPU duration into existing fork diagnostics, preserving its GPU timer API | Focused CI pending; metrics not yet collected on device |
 | 41 | Performance overlay improvements. | not pinned in handoff | pending | Source equivalence and dependencies not yet audited | No candidate evidence yet |
 | 42 | Diagnostics ownership refactor (PR #5542, 844f8b8b). | PR #5542, 844f8b8b | pending | Source equivalence and dependencies not yet audited | No candidate evidence yet |
 | 43 | Simulation ownership refactors. | not pinned in handoff | pending | Source equivalence and dependencies not yet audited | No candidate evidence yet |
