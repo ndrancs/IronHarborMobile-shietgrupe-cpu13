@@ -234,6 +234,7 @@ jobs:
             cargo test --locked -p vera20k --lib -- app::mods::tests::managed_mod_selection_does_not_treat_descendants_as_profiles app::persistence::options_profile::tests::launcher_renderer_write_is_narrow_persistent_and_rejects_desktop_only_apis app::persistence::startup_backend::tests::android_renderer_fallback_tries_one_alternate_backend_without_a_cycle app::input::touch:: app::input::camera:: app::input::dispatch::android_hud_group_tests:: app::input::android_stylus:: render::skirmish_shell_chrome::
             cargo test --locked -p vera20k --lib -- render::sprite_atlas_tests::object_and_remap_coverage_are_separate_and_follow_the_world
             cargo test --locked -p vera20k --lib -- render::sprite_atlas_tests::the_atlas_check_asks_for_the_full_check_only_for_an_uncovered_look
+            cargo test --locked -p vera20k --lib -- render::unit_atlas::tests::changed_unit_demand_excludes_unchanged_world_models
             cargo test --locked -p vera20k-core --lib --features tests-util -- util::config::tests::music_library_is_a_sibling_of_android_config_and_shared_profile_files
             cargo test --locked -p vera20k --lib --features tests-audio -- audio::
             cargo test --locked -p vera20k --lib --features tests-ui -- app::map_picture::pictures::tests::android_activity_does_not_spawn_the_map_picture_helper ui::shell::sound::tests::previous_and_next_captions_use_packaged_vera_translations
@@ -793,7 +794,7 @@ jobs:
             --prerelease --latest=false
           echo "APK release: https://github.com/$GITHUB_REPOSITORY/releases/tag/$tag" >> "$GITHUB_STEP_SUMMARY"
 
-      - name: Publish verified B73 release
+      - name: Publish verified B74 release
         if: >-
           success() && needs.prepare.outputs.build_type == 'release' &&
           inputs.publish_release
@@ -807,8 +808,8 @@ jobs:
           version_name="$(sed -n 's/^version = "\(.*\)"$/\1/p' Cargo.toml | head -n 1)"
           version_code="$(sed -n 's/^val veraVersionCode = \([0-9][0-9]*\)$/\1/p' android/app/build.gradle.kts)"
           build_label="$(sed -n 's/^val veraBuildLabel = "\([^"]*\)"$/\1/p' android/app/build.gradle.kts)"
-          if [[ "$build_label" != B73 || "$version_code" != 280 ]]; then
-            echo "::error::Refusing release: expected B73 and versionCode 280."
+          if [[ "$build_label" != B74 || "$version_code" != 281 ]]; then
+            echo "::error::Refusing release: expected B74 and versionCode 281."
             exit 1
           fi
           tag="android-${build_label,,}"
@@ -821,16 +822,17 @@ jobs:
           sha="$(sha256sum "$apk" | cut -d ' ' -f1)"
           notes="$RUNNER_TEMP/release-notes.md"
           cat > "$notes" <<EOF
-          ## What's new since B72
+          ## What's new since B73
 
-          - Runtime sprite-atlas growth now prepares coverage from changed entity, animation and fog records when match colours and tracked inputs are valid. It retains the full scan for initial/reset state and image overrides.
-          - Atlas look changes remain queued while a raster worker is running and are checked after publication, avoiding lost changes and redundant whole-world preparation.
-          - Adds a regression asserting that an ordinary atlas refresh receives the changed entity only while an unrelated entity remains in the world.
-          - No FPS or frame-time improvement is claimed yet. Compare fresh B72/B73 captures on the same device, map, seed, camera and game settings before drawing a performance conclusion.
+          - Ordinary live atlas refreshes now build one changed-input snapshot and reuse it for both SHP coverage and voxel-model admission, avoiding a redundant scan of all live entities.
+          - Initial/reset coverage and module image overrides retain the existing full-world fallback.
+          - Atlas logs now identify delta refreshes and the changed entity, animation, and fog-record counts.
+          - Adds a focused regression proving that delta voxel demand excludes unchanged live models.
+          - No FPS or frame-time improvement is claimed without a same-device, same-workload B73/B74 comparison.
 
           ## Compatibility
 
-          - Package: org.ironharbor.mobile; version code: $version_code (B72 was 279).
+          - Package: org.ironharbor.mobile; version code: $version_code (B73 was 280).
           - ARM64 APK signed with the existing Iron Harbor release certificate for in-place updates.
           - You provide your own legally obtained game files; none are included.
           - Launcher preview depends on Android's media decoders; engine playback is provided by VERA's audio decoders.

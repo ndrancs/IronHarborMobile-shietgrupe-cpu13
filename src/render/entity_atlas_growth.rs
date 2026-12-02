@@ -91,6 +91,14 @@ pub(crate) struct EntityAtlasCheck {
     house_colors: Option<HouseColorMap>,
 }
 
+/// The live inputs shared by the SHP and voxel atlas refresh paths. Building
+/// these once keeps an ordinary refresh from re-reading the changed-ID logs.
+pub(crate) struct ChangedAtlasInputs<'a> {
+    pub(crate) entities: Vec<&'a crate::sim::game_entity::GameEntity>,
+    pub(crate) anims: Vec<&'a crate::sim::anim_class::AnimObject>,
+    pub(crate) records: Vec<&'a crate::sim::vision::FoggedObjectFootprintRecord>,
+}
+
 impl Default for EntityAtlasCheck {
     /// A new check knows nothing, so its first asks for the full one.
     fn default() -> Self {
@@ -117,11 +125,7 @@ impl EntityAtlasCheck {
         &'a self,
         sim: &'a Simulation,
         house_colors: &HouseColorMap,
-    ) -> Option<(
-        Vec<&'a crate::sim::game_entity::GameEntity>,
-        Vec<&'a crate::sim::anim_class::AnimObject>,
-        Vec<&'a crate::sim::vision::FoggedObjectFootprintRecord>,
-    )> {
+    ) -> Option<ChangedAtlasInputs<'a>> {
         if self.house_colors.as_ref() != Some(house_colors) {
             return None;
         }
@@ -146,7 +150,11 @@ impl EntityAtlasCheck {
             .range(self.fogged_through.saturating_add(1)..)
             .map(|(_, record)| record)
             .collect();
-        Some((entities, anims, records))
+        Some(ChangedAtlasInputs {
+            entities,
+            anims,
+            records,
+        })
     }
 
     /// Whether the atlases may lack something `sim` now draws: a changed look
@@ -229,7 +237,7 @@ impl EntityAtlasGrowth {
         &mut self,
         source: &GrowthSource,
         sprite_atlas: Option<&SpriteAtlas>,
-        check: Option<&EntityAtlasCheck>,
+        changed: Option<&ChangedAtlasInputs<'_>>,
     ) {
         let sim = source.sim;
         if self.sprite.is_some() {
@@ -241,14 +249,13 @@ impl EntityAtlasGrowth {
         let static_coverage = self.static_coverage.get_or_insert_with(|| {
             sprite_atlas::EntityAtlasStaticCoverage::collect(sim, source.rules)
         });
-        let incremental = sprite_atlas
-            .and_then(|_| check.and_then(|check| check.changed_inputs(sim, source.house_colors)));
-        if let Some((objects, anims, records)) = incremental.as_ref()
+        let incremental = sprite_atlas.and(changed);
+        if let Some(changed) = incremental
             && sprite_atlas::atlas_covers_changes(
                 sprite_atlas,
-                objects,
-                anims,
-                records.iter().copied(),
+                &changed.entities,
+                &changed.anims,
+                changed.records.iter().copied(),
                 sim.interner(),
                 source.rules,
                 source.house_colors,
@@ -256,13 +263,13 @@ impl EntityAtlasGrowth {
         {
             return;
         }
-        let coverage = if let Some((_, anims, records)) = incremental.as_ref() {
+        let coverage = if let Some(changed) = incremental {
             sprite_atlas::EntityAtlasCoverage::collect_changes_with_static(
                 sim,
                 source.rules,
                 source.house_colors,
-                anims,
-                records,
+                &changed.anims,
+                &changed.records,
                 static_coverage,
             )
         } else {
@@ -274,9 +281,9 @@ impl EntityAtlasGrowth {
             )
         };
         let extra_type_refs = &coverage.extra_types;
-        let object_pairs = if let Some((objects, _, _)) = incremental.as_ref() {
+        let object_pairs = if let Some(changed) = incremental {
             sprite_atlas::collect_changed_object_pairs(
-                objects,
+                &changed.entities,
                 source.house_colors,
                 Some(sim.interner()),
             )
@@ -319,7 +326,16 @@ impl EntityAtlasGrowth {
             log::warn!("Sprite atlas refresh skipped: theater palettes not found");
             return;
         };
-        log::info!("Refreshing the sprite atlas: new SHP object types or colour remaps");
+        if let Some(changed) = incremental {
+            log::info!(
+                "Refreshing the sprite atlas from changed looks: {} entities, {} animations, {} fog records",
+                changed.entities.len(),
+                changed.anims.len(),
+                changed.records.len(),
+            );
+        } else {
+            log::info!("Refreshing the sprite atlas with full coverage: new SHP object types or colour remaps");
+        }
         let began = Instant::now();
         let prepared = sprite_atlas::prepare_sprite_atlas_from_object_pairs(
             source.max_texture_dimension_2d,
@@ -338,7 +354,7 @@ impl EntityAtlasGrowth {
             Some(cell_palette),
             sprite_atlas,
             Some(sim.interner()),
-            incremental.as_ref().map(|(objects, _, _)| objects.as_slice()),
+            incremental.map(|changed| changed.entities.as_slice()),
         );
         match prepared {
             PreparedSpriteAtlas::Unchanged => {}

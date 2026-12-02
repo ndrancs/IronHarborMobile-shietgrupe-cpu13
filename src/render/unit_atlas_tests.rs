@@ -4,6 +4,33 @@ use crate::rules::ini_parser::IniFile;
 use crate::rules::voxel_frame_catalog::draws_turret_parts;
 
 #[test]
+fn changed_unit_demand_excludes_unchanged_world_models() {
+    let mut changed = crate::sim::game_entity::GameEntity::test_default(
+        1, "HTNK", "Americans", 5, 5,
+    );
+    changed.set_is_voxel_for_test(true);
+    let mut unchanged = crate::sim::game_entity::GameEntity::test_default(
+        2, "ORCA", "Americans", 6, 5,
+    );
+    unchanged.set_is_voxel_for_test(true);
+
+    let mut world = crate::sim::entity_store::EntityStore::new();
+    world.insert(changed);
+    world.insert(unchanged);
+    let changed = [world.get(1).expect("changed object remains live")];
+    let interner = crate::sim::intern::test_interner();
+
+    let demand = UnitAtlasDemand::of_objects(changed.into_iter(), None, Some(&interner));
+    assert_eq!(
+        demand.ground,
+        BTreeSet::from(["HTNK".to_owned()]),
+        "delta admission must not revisit an unrelated live voxel type"
+    );
+    assert!(demand.air.is_empty());
+    assert!(demand.turrets.is_empty());
+}
+
+#[test]
 fn retail_jumpjet_unit_demand_includes_native_shadow_stencils() {
     use crate::rules::retail_ini_fixture::{retail_assets, retail_battle_rules};
     let Some(battle) = retail_battle_rules() else {

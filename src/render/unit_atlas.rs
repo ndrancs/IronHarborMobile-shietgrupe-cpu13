@@ -409,8 +409,17 @@ impl UnitAtlasDemand {
         rules: Option<&RuleSet>,
         interner: Option<&crate::sim::intern::StringInterner>,
     ) -> Self {
+        Self::of_objects(entities.values(), rules, interner)
+    }
+
+    /// The voxel models drawn by a changed subset of world objects.
+    fn of_objects<'a>(
+        objects: impl Iterator<Item = &'a crate::sim::game_entity::GameEntity> + 'a,
+        rules: Option<&'a RuleSet>,
+        interner: Option<&'a crate::sim::intern::StringInterner>,
+    ) -> Self {
         let mut demand = Self::default();
-        for model in voxel_models(entities.values(), rules, interner) {
+        for model in voxel_models(objects, rules, interner) {
             if !demand.contains(model) {
                 let (set, type_id) = match model {
                     VoxelModel::Ground(type_id) => (&mut demand.ground, type_id),
@@ -1189,6 +1198,21 @@ pub(crate) fn admit_world_models(
     );
 }
 
+/// Admit voxel models only for the entities whose presentation look changed.
+/// The initial and exceptional refreshes continue through
+/// [`admit_world_and_image_models`] so module image overrides remain covered.
+pub(crate) fn admit_changed_objects(
+    atlas: &mut Option<UnitAtlas>,
+    objects: &[&crate::sim::game_entity::GameEntity],
+    asset_manager: &AssetManager,
+    rules: Option<&RuleSet>,
+    interner: Option<&crate::sim::intern::StringInterner>,
+    max_texture_dim: u32,
+) {
+    let demand = UnitAtlasDemand::of_objects(objects.iter().copied(), rules, interner);
+    admit_demand(atlas, demand, asset_manager, rules, max_texture_dim);
+}
+
 /// [`admit_world_models`] with the types a Wasm module's `ImageOverride`
 /// draws objects as (`Simulation::ext_module_images`): a voxel one no
 /// object of the map has is admitted too.
@@ -1222,6 +1246,18 @@ pub(crate) fn admit_world_and_image_models<'i>(
             set.insert(object.id.clone());
         }
     }
+    admit_demand(atlas, demand, asset_manager, rules, max_texture_dim);
+}
+
+/// Admit a materialized set of models. Both the full-world fallback and the
+/// changed-object path use this same owner and preserve first-use rendering.
+fn admit_demand(
+    atlas: &mut Option<UnitAtlas>,
+    demand: UnitAtlasDemand,
+    asset_manager: &AssetManager,
+    rules: Option<&RuleSet>,
+    max_texture_dim: u32,
+) {
     // No atlas yet is made even with nothing to read: the unit draw visits
     // objects only while an atlas exists, and a world whose voxel units all
     // draw declared models (`docs/picture-model-art.md`) demands no VXL.

@@ -4153,20 +4153,43 @@ pub(crate) fn refresh_entity_atlases(
         log::warn!("Atlas refresh skipped: no asset manager available");
         return;
     };
+    let refresh_started = Instant::now();
     let presentation = &mut match_state.match_presentation;
-    crate::render::unit_atlas::admit_world_and_image_models(
-        &mut presentation.unit_atlas,
-        rt.simulation.entities(),
-        rt.simulation.ext_module_images(),
-        asset_manager,
-        Some(&rt.resources.rules),
-        Some(rt.simulation.interner()),
-        renderer.gpu.device.limits().max_texture_dimension_2d,
-    );
     let house_colors = presentation
         .relation_color_map
         .as_ref()
         .unwrap_or(&presentation.house_color_map);
+    let changed = presentation
+        .atlas_check
+        .changed_inputs(&rt.simulation, house_colors);
+    let admission_started = Instant::now();
+    if presentation.sprite_atlas.is_some()
+        && presentation.unit_atlas.is_some()
+        && let Some(changed) = changed.as_ref()
+    {
+        // Ordinary atlas growth only needs voxel models for the changed
+        // objects. Initial/reset checks and module image overrides retain the
+        // full-world admission path below.
+        crate::render::unit_atlas::admit_changed_objects(
+            &mut presentation.unit_atlas,
+            &changed.entities,
+            asset_manager,
+            Some(&rt.resources.rules),
+            Some(rt.simulation.interner()),
+            renderer.gpu.device.limits().max_texture_dimension_2d,
+        );
+    } else {
+        crate::render::unit_atlas::admit_world_and_image_models(
+            &mut presentation.unit_atlas,
+            rt.simulation.entities(),
+            rt.simulation.ext_module_images(),
+            asset_manager,
+            Some(&rt.resources.rules),
+            Some(rt.simulation.interner()),
+            renderer.gpu.device.limits().max_texture_dimension_2d,
+        );
+    }
+    let admission_ms = admission_started.elapsed().as_secs_f64() * 1000.0;
     presentation.atlas_growth.start(
         &crate::render::entity_atlas_growth::GrowthSource {
             sim: &rt.simulation,
@@ -4178,7 +4201,17 @@ pub(crate) fn refresh_entity_atlases(
             max_texture_dimension_2d: renderer.gpu.device.limits().max_texture_dimension_2d,
         },
         presentation.sprite_atlas.as_ref(),
-        Some(&presentation.atlas_check),
+        changed.as_ref(),
+    );
+    log::info!(
+        "Entity atlas refresh pass: {} inputs ({} entities, {} animations, {} fog records), voxel admission {:.1} ms, synchronous total {:.1} ms, raster worker running={}",
+        if changed.is_some() { "delta" } else { "full" },
+        changed.as_ref().map_or(0, |inputs| inputs.entities.len()),
+        changed.as_ref().map_or(0, |inputs| inputs.anims.len()),
+        changed.as_ref().map_or(0, |inputs| inputs.records.len()),
+        admission_ms,
+        refresh_started.elapsed().as_secs_f64() * 1000.0,
+        presentation.atlas_growth.running(),
     );
     // Keep the look log until the worker finishes; publication will test all
     // changes accumulated since it started against the newly published atlas.
