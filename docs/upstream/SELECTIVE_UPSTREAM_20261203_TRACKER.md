@@ -1,6 +1,6 @@
-# Selective upstream integration tracker â€” 2026-12-03
+# Selective upstream integration tracker Ã¢â‚¬â€ 2026-12-03
 
-Approved scope: IDs 06â€“60 in `docs/android-selective-upstream-integration.md`; IDs 01â€“05 remain explicitly excluded.
+Approved scope: IDs 06Ã¢â‚¬â€œ60 in `docs/android-selective-upstream-integration.md`; IDs 01Ã¢â‚¬â€œ05 remain explicitly excluded.
 
 - Candidate branch: `integration/selective-upstream-20261203`
 - Recoverable baseline: `backup/android-new-before-selective-20261203` at `052949d91111e1a72aa4c6f9102a9e06c9fb7123` (B75)
@@ -9,11 +9,11 @@ Approved scope: IDs 06â€“60 in `docs/android-selective-upstream-integration
 - Upstream delta at audit start: fork is 391 commits behind and 146 ahead; item status is based on source equivalence, not ancestry.
 - Validation policy: GitHub Actions only for compile/tests/APK; physical-device verification is separately labeled.
 
-Every item begins pending until its implementation is compared in both trees. Commit, CI, test and device evidence is appended to its row as work proceeds. â€œIntegratedâ€ does not mean CI/device verified.
+Every item begins pending until its implementation is compared in both trees. Commit, CI, test and device evidence is appended to its row as work proceeds. Ã¢â‚¬Å“IntegratedÃ¢â‚¬Â does not mean CI/device verified.
 
 | ID | Approved item | Anchor | Initial status | Existing equivalent / files / dependencies / conflict decision | Validation / perf impact / remaining evidence |
 |---:|---|---|---|---|---|
-| 6 | Stylus input improvements. | not pinned in handoff | pending | Source equivalence and dependencies not yet audited | No candidate evidence yet |
+| 6 | Stylus input improvements | 168eba392 (upstream); 71609cad already in B75 | integrated | Existing Android stylus gesture path preserved; pressure-threshold anchoring adapted in `StylusInput.kt` and `android_stylus.rs` | Regression `a_light_first_sample_still_drags_when_the_pressure_rises` included; CI pending; upstream reported OnePlus/Intuos device test, Iron Harbor device validation pending |
 | 7 | Android lifecycle improvements. | not pinned in handoff | pending | Source equivalence and dependencies not yet audited | No candidate evidence yet |
 | 8 | Android map picture service. | not pinned in handoff | pending | Source equivalence and dependencies not yet audited | No candidate evidence yet |
 | 9 | Projectile duplicate ID crash fix | 50e0ffc2 (upstream commit); regression tests included | integrated | Cherry-picked without conflict; Ares fire-plan projectile identity path in `src/sim/combat/fire_plan.rs` | Upstream regressions in `src/sim/combat/fire_plan_tests.rs`; CI pending; behavior correctness fix, no FPS claim |
@@ -77,4 +77,4 @@ Every item begins pending until its implementation is compared in both trees. Co
 
 ## Exclusions
 
-- IDs 01â€“05 (Android ZIP game import tasks) and replacement upstream Mobile HUD are out of scope.
+- IDs 01Ã¢â‚¬â€œ05 (Android ZIP game import tasks) and replacement upstream Mobile HUD are out of scope.
