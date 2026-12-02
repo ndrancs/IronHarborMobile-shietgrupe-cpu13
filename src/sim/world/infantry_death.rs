@@ -1168,7 +1168,7 @@ mod corpse_tests {
             10,
             &sim.session.theater(),
             &rules,
-            sim.map.resolved_terrain.as_ref(),
+            sim.resolved_terrain.as_ref(),
             &mut sim.lighting_sources,
         );
         for frame in 10..24 {
