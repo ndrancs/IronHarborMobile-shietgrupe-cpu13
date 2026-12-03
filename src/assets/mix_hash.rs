@@ -190,7 +190,7 @@ mod tests {
     }
 
     #[test]
-    fn mix_hash_matches_padded_crc_without_allocating_folded_names() {
+    fn mix_hash_matches_padded_crc_for_mixed_case_residues() {
         for name in ["a", "Ab", "cON", "rules.ini", "CONQUER.MIX"] {
             let folded: Vec<u8> = name.bytes().map(|byte| byte.to_ascii_uppercase()).collect();
             assert_eq!(mix_hash(name), crc_engine(&folded) as i32, "{name}");

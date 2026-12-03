@@ -2,7 +2,8 @@
 
 Status is source-audited unless a row explicitly says CI or device-tested. This
 ledger tracks selected Android-safe work against upstream VERA20K and B77
-diagnostics; it is not a claim that Android performance has improved.
+diagnostics; it is not a claim that Android performance has improved. Updated
+2026-12-04 for the unvalidated B80 candidate.
 
 ## Baseline and upstream comparison
 
@@ -40,7 +41,20 @@ reported atlas-preparation regression requires same-session, same-batch
 comparison; historical whole-file medians mix sessions and are not a valid
 before/after benchmark.
 
-## Selected changes on `feature/android-performance-b76`
+## Current and prior selected changes
+
+### B80 candidate on `feature/android-whole-zoom-ground-cache` (not CI-validated)
+
+| Area | Change | Evidence/status |
+| --- | --- | --- |
+| Whole-zoom ground | Adapted upstream `c21b629595c2d0a5256fb184fabe2dd15f22ffb`: retain/reuse ground while scrolling at integer zoom, keep fractional zoom redraw, invalidate retained output for HD tile/overlay changes. | Source port; existing whole-zoom test wired to B80 Actions. No device A/B yet. |
+| Ares type query | Adapted upstream `4950c36d4`: narrow unit-existence checks through the entity-category index while keeping order. | Existing focused test wired to B80 Actions; no local build/test. |
+| INI/MIX hashing | Adapted upstream `c3efffb`: static CRC table, streamed padding and ASCII INI names without a narrowed copy. Added byte-folding MIX hash to remove the remaining uppercase filename `Vec`. | Existing CRC semantics plus new parity test; source-inspected only. |
+| Performance CSV | Adapted upstream `e422eeb`: open the capture only on first recorded frame, reuse the row buffer and skip further work after writer failure. | Existing tests wired to B80 Actions; perf-capture overhead still needs matched measurement. |
+| Voxel recoil | Adapted upstream `a5d96f4`: inline small recoil state rather than allocating a per-recoil box; keep save encoding and record-size bounds. | Existing serialization/boundary regression wired to B80 Actions. Static layout review estimates +60 B per GameEntity (~1.2 MB at 20,000 entities) in exchange for removing per-recoil boxes; net memory benefit is unmeasured. |
+| Simulation follow-up allocations | Adapted the buffer-reuse idea from upstream `f3e989e` to this branch's AnimStore and DiscoveryFollowUps owners: drain in place, retain both producer buffers, and prepend nested events without an intermediate combined `Vec`. | Read-only critic confirmed Anim-first order and no sim decisions/RNG/timer changes. Tests cover retained capacity and prepend order; Actions pending. Pending `VecDeque` remains per invocation. |
+
+The candidate also bumps APK metadata to B80/versionCode 287 and updates prerelease/stable release notes. B79 `android-new` remains untouched until validation. It is a perf prerelease candidate, not a stable release. No performance gain is claimed.
 
 | Area | Change | Evidence/status |
 | --- | --- | --- |
@@ -75,14 +89,13 @@ before/after benchmark.
 
 - Local compilation and test execution are prohibited; all compilation,
   regression tests, release/perf APKs and benchmarks must run in GitHub Actions.
-- B79 run `47150343429` validated launcher tests, but both Rust jobs failed to
-  compile because `[u128; 36]: Default` and Serde's derived fixed-array support
-  for `[f64; 36]` were unavailable. The focused source fix now preserves the
-  array API and JSON sequence shape, with length-validation regression tests;
-  rerun all workflow gates before treating B79 as validated.
-- B78 retry completed successfully in run `47143420541`; the run produced the
-  B78 performance APK. B79 validation is pending; no APK performance claims are
-  established until the device workload is repeated.
+- B79 passed the focused Rust/JVM tests, ARM64 native compilation, APK signing,
+  package/ABI/alignment checks, and performance prerelease publication in run
+  `47157128900` from source `35b2d1a`. Earlier failed attempts `47150343429`
+  and `47151911472` are superseded. No device performance claim is established;
+  the latest Drive diagnostics are still B77.
+- B78 retry completed successfully in run `47143420541`; it produced the B78
+  performance APK. Later B79 validation does not replace a same-device A/B.
 - On device, repeat the same B77 map/mod and workload with equivalent renderer,
   camera, speed, AI count, temperature state and build type. Capture startup
   time, FPS/1% lows, frame times, simulation phases, GPU time, RSS/PSS and

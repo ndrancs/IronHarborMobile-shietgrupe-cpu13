@@ -1,10 +1,10 @@
 # Iron Harbor Mobile development roadmap
 
-Updated 2026-12-01. Authoritative specification: [IRON_HARBOR_MASTER_PLAN.md](IRON_HARBOR_MASTER_PLAN.md). Integration branch: `android-new`.
+Updated 2026-12-04. Authoritative specification: [IRON_HARBOR_MASTER_PLAN.md](IRON_HARBOR_MASTER_PLAN.md). Integration branch: `android-new`.
 
-Active task: B70 candidate removes repeated directory listings in client-catalog path resolution and distinguishes missing soundtrack files from present-but-unplayable files. Actions and physical-device validation are pending. B69 reported 39.494 s in client catalog/DLL metadata; B70 is not considered fixed until a matched device log confirms the result. Available performance captures are not equivalent workloads, so no FPS or sustained-performance gain is established. See [PROGRESS.md](PROGRESS.md), [HANDOFF.md](HANDOFF.md), and [DEVICE_TEST_MATRIX.md](DEVICE_TEST_MATRIX.md).
+Active task: B80 performance candidate on `feature/android-whole-zoom-ground-cache`, based on B79 at `android-new`. It selectively adapts five upstream optimizations, removes an additional MIX filename allocation, and reuses simulation follow-up queue buffers while preserving the existing owner and event order. Source is not yet CI-validated. No B79 device log is available; the latest IHLOGS archive is B77 and shows building and overlay spikes, not a matched B80 comparison. The candidate advances to `android-new` only by fast-forward after static review; the existing hosted perf workflow then performs tests, ARM64 build, APK validation and prerelease publication. No local compile/test or FPS claim. See [PROGRESS.md](PROGRESS.md), [HANDOFF.md](HANDOFF.md), and [DEVICE_TEST_MATRIX.md](DEVICE_TEST_MATRIX.md).
 
-## Latest checkpoint — workflow 46090355627 passed
+## Historical checkpoint — workflow 46090355627 passed
 
 Commit `f4ef8bbf1` passed run [46090355627](https://github.com/shietgrupe-cpu13/IronHarborMobile/actions/runs/46090355627): Kotlin/JVM, focused Rust regressions, optimized ARM64 native build, debug APK assembly, persistent signature, package identity, ZIP/ELF alignment checks and artifact upload. Artifact [15241902961](https://github.com/shietgrupe-cpu13/IronHarborMobile/actions/runs/46090355627/artifacts/15241902961) is 54,431,155 bytes, SHA-256 `e9e96beb5bc217792df712842c8fef3e197b89296f6c754263bbc1a1e40b0b15d`, expires 2026-12-12. CI then merged upstream change `c7868bc8f0756f063dd944b91a1a90d565849246`; local/remote `android-new` is `b94e433a9`. No physical-device validation occurred.
 

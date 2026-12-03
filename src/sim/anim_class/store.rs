@@ -389,9 +389,10 @@ impl AnimStore {
         !self.follow_ups.is_empty()
     }
 
-    /// What is left for the world, in order, leaving none.
-    pub(crate) fn take_follow_ups(&mut self) -> Vec<AnimFollowUp> {
-        std::mem::take(&mut self.follow_ups)
+    /// Drain what is left for the world, in order, keeping this store's
+    /// allocation for the next animation update.
+    pub(crate) fn drain_follow_ups(&mut self) -> std::vec::Drain<'_, AnimFollowUp> {
+        self.follow_ups.drain(..)
     }
 
     pub fn iter(&self) -> impl Iterator<Item = (&AnimId, &AnimObject)> {
@@ -468,6 +469,24 @@ impl Eq for AnimStore {}
 impl std::fmt::Debug for AnimStore {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_tuple("AnimStore").field(&self.anims).finish()
+    }
+}
+
+#[cfg(all(test, tests_sim_a_b))]
+mod follow_up_buffer_tests {
+    use super::*;
+
+    #[test]
+    fn draining_follow_ups_retains_the_store_buffer() {
+        let mut store = AnimStore::default();
+        store.push_follow_up(AnimFollowUp::RetireSmudge(7));
+        let capacity = store.follow_ups.capacity();
+
+        assert_eq!(
+            store.drain_follow_ups().collect::<Vec<_>>(),
+            [AnimFollowUp::RetireSmudge(7)]
+        );
+        assert_eq!(store.follow_ups.capacity(), capacity);
     }
 }
 

@@ -82,9 +82,10 @@ impl DiscoveryFollowUps {
         self.0.is_empty()
     }
 
-    /// Take every waiting one, in order, leaving none.
-    pub(crate) fn take(&mut self) -> Vec<DiscoveryFollowUp> {
-        std::mem::take(&mut self.0)
+    /// Drain every waiting one, in order, keeping this store's allocation
+    /// for the next world update.
+    pub(crate) fn drain(&mut self) -> std::vec::Drain<'_, DiscoveryFollowUp> {
+        self.0.drain(..)
     }
 }
 
@@ -103,19 +104,31 @@ pub(crate) fn has_world_follow_ups(
     anims.has_follow_ups() || !discovery_follow_ups.is_empty()
 }
 
-/// What the anims and discoveries left, the anims' first: one store does
-/// not see the other's order.
-fn take_world_follow_ups(
+/// Append what the anims and discoveries left, the anims' first: one store
+/// does not see the other's order. Draining in place preserves both owners'
+/// buffers, and the caller reuses `pending` while applying nested follow-ups.
+fn queue_world_follow_ups(
     anim_store: &mut AnimStore,
     discovery_follow_ups: &mut crate::sim::world::DiscoveryFollowUps,
-) -> Vec<WorldFollowUp> {
-    let anims = anim_store.take_follow_ups();
-    let discoveries = discovery_follow_ups.take();
-    anims
-        .into_iter()
-        .map(WorldFollowUp::Anim)
-        .chain(discoveries.into_iter().map(WorldFollowUp::Discovery))
-        .collect()
+    pending: &mut VecDeque<WorldFollowUp>,
+) {
+    pending.extend(anim_store.drain_follow_ups().map(WorldFollowUp::Anim));
+    pending.extend(discovery_follow_ups.drain().map(WorldFollowUp::Discovery));
+}
+
+/// Prepend newly emitted follow-ups before older pending work, preserving the
+/// anim-first order that `queue_world_follow_ups` uses when appending them.
+fn prepend_world_follow_ups(
+    anim_store: &mut AnimStore,
+    discovery_follow_ups: &mut crate::sim::world::DiscoveryFollowUps,
+    pending: &mut VecDeque<WorldFollowUp>,
+) {
+    for follow_up in discovery_follow_ups.drain().rev() {
+        pending.push_front(WorldFollowUp::Discovery(follow_up));
+    }
+    for follow_up in anim_store.drain_follow_ups().rev() {
+        pending.push_front(WorldFollowUp::Anim(follow_up));
+    }
 }
 
 impl Simulation {
@@ -130,10 +143,12 @@ impl Simulation {
         rules: &RuleSet,
         frame_effects: &mut FrameEffects<'_>,
     ) {
-        let mut pending = VecDeque::from(take_world_follow_ups(
+        let mut pending = VecDeque::new();
+        queue_world_follow_ups(
             &mut self.substrate.anims,
             &mut self.substrate.discovery_follow_ups,
-        ));
+            &mut pending,
+        );
         while let Some(follow_up) = pending.pop_front() {
             match follow_up {
                 WorldFollowUp::Anim(follow_up) => {
@@ -145,15 +160,77 @@ impl Simulation {
                     }
                 }
             }
-            for nested in take_world_follow_ups(
+            prepend_world_follow_ups(
                 &mut self.substrate.anims,
                 &mut self.substrate.discovery_follow_ups,
-            )
-            .into_iter()
-            .rev()
-            {
-                pending.push_front(nested);
-            }
+                &mut pending,
+            );
         }
+    }
+}
+
+#[cfg(all(test, tests_sim_world_c_o))]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn draining_discoveries_retains_the_store_buffer() {
+        let mut follow_ups = DiscoveryFollowUps::default();
+        let follow_up = DiscoveryFollowUp::TagEvent {
+            id: 3,
+            viewer: InternedId::from_index(2),
+        };
+        follow_ups.push(follow_up);
+        let capacity = follow_ups.0.capacity();
+
+        assert_eq!(follow_ups.drain().collect::<Vec<_>>(), [follow_up]);
+        assert_eq!(follow_ups.0.capacity(), capacity);
+    }
+
+    #[test]
+    fn prepending_nested_work_keeps_anim_then_discovery_order() {
+        let mut anims = AnimStore::default();
+        anims.push_follow_up(AnimFollowUp::RetireSmudge(1));
+        anims.push_follow_up(AnimFollowUp::RetireSmudge(2));
+        let mut discoveries = DiscoveryFollowUps::default();
+        discoveries.push(DiscoveryFollowUp::TagEvent {
+            id: 3,
+            viewer: InternedId::from_index(4),
+        });
+        discoveries.push(DiscoveryFollowUp::TagEvent {
+            id: 5,
+            viewer: InternedId::from_index(6),
+        });
+        let mut pending = VecDeque::from([WorldFollowUp::Anim(AnimFollowUp::RetireSmudge(7))]);
+
+        prepend_world_follow_ups(&mut anims, &mut discoveries, &mut pending);
+
+        assert!(matches!(
+            pending.pop_front(),
+            Some(WorldFollowUp::Anim(AnimFollowUp::RetireSmudge(1)))
+        ));
+        assert!(matches!(
+            pending.pop_front(),
+            Some(WorldFollowUp::Anim(AnimFollowUp::RetireSmudge(2)))
+        ));
+        assert!(matches!(
+            pending.pop_front(),
+            Some(WorldFollowUp::Discovery(DiscoveryFollowUp::TagEvent {
+                id: 3,
+                ..
+            }))
+        ));
+        assert!(matches!(
+            pending.pop_front(),
+            Some(WorldFollowUp::Discovery(DiscoveryFollowUp::TagEvent {
+                id: 5,
+                ..
+            }))
+        ));
+        assert!(matches!(
+            pending.pop_front(),
+            Some(WorldFollowUp::Anim(AnimFollowUp::RetireSmudge(7)))
+        ));
+        assert!(pending.is_empty());
     }
 }

@@ -1,5 +1,19 @@
 # Android device test matrix
 
+Updated 2026-12-04. B80 is not yet built or installed. The newest IHLOGS upload is a B77 diagnostic archive (not a B79/B80 result); see the entries below for baseline measurements and the required equivalent device run.
+
+## B80 performance prerelease — pending build and device test
+
+| Device / API | ABI | Status | Required observations |
+|---|---|---|---|
+| Xiaomi 2412DPC0AG / Android 16 (API 36) | ARM64 | Awaiting successful Android Actions run; no B80 APK yet | Update-install B80 perf over B79; repeat the same mod/map/save/camera/player count/game speed/session duration and thermal start as the B77 capture where possible. Export fresh CSVs. Compare FPS and 1% lows, frame-time P95/P99, distinct simulation tick phases, GPU time, RSS/peak RSS, mod switching, and sustained gameplay. Record PSS/GPU allocation, temperature and battery only if available. No claim of improvement until equivalent measurements exist. |
+
+## Latest IHLOGS baseline — B77 (uploaded 2026-12-03 23:35 PHT)
+
+| Device / API | ABI | Status | Observed checks |
+|---|---|---|---|
+| Xiaomi 2412DPC0AG / Android 16 (API 36) | ARM64 | User diagnostic; package 0.4.5 B77, code 284, source `7a8967a08b5865a0ea91af81bf95cfc86fb1a3f8`; Vulkan requested | 6,235 sampled simulation rows. Simulation median/P95/max 5.713/13.730/359.047 ms; building spikes 356.015 ms (tick 2581), 289.293 ms (2413), 286.092 ms (2245); overlay max 160.945 ms (tick 4081); pathfinding max 24.089 ms. GPU median/P95/max 11.252/15.016/31.169 ms. RSS median/P95/max 2,269/2,304.3/2,414.9 MiB; peak RSS P95/max 2,323.9/2,459.5 MiB. Vanilla Play preflight passed in 92 ms, with engine selection validation 81 ms. This is a B77 baseline, not a B80 comparison. |
+
 Updated 2026-12-01. User-reported results are identified separately from CI. Device model/API and artifact hashes are recorded only when supplied.
 
 ## B70 release — device test pending (2026-12-01)
