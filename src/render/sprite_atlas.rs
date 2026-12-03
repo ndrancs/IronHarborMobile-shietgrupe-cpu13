@@ -22,7 +22,9 @@
 //! - Reads from sim/ via EntityStore iteration (GameEntity fields).
 
 use crate::util::time::Instant;
+use std::borrow::Cow;
 use std::collections::{HashMap, HashSet};
+use std::sync::Arc;
 
 use crate::assets::asset_manager::AssetManager;
 use crate::assets::mix_archive::SharedBytes;
@@ -673,8 +675,8 @@ impl ShpPalettes {
         let colors = &self.colors[sprite.palette as usize];
         sprite
             .indices()
-            .into_iter()
-            .flat_map(|index| {
+            .iter()
+            .flat_map(|&index| {
                 let entry = &colors[usize::from(index) * 4..usize::from(index) * 4 + 4];
                 [
                     entry[0],
@@ -1426,6 +1428,10 @@ struct RenderedShpSprite {
     shp: SharedBytes,
     source_digest: [u8; 32],
     frame: usize,
+    /// Runtime growth may decode this frame on its raster worker before the
+    /// render thread packs it. Initial map loads leave it empty to bound peak
+    /// memory while building the full atlas.
+    indices: Option<Arc<[u8]>>,
     width: u32,
     height: u32,
     /// Offset from cell center to top-left of sprite.
@@ -1444,10 +1450,48 @@ impl RenderedShpSprite {
     }
 
     /// Palette indices of the stored frame rectangle, without canvas padding.
-    fn indices(&self) -> Vec<u8> {
-        ShpFile::decode_frame(&self.shp, self.frame)
-            .expect("a rendered sprite's SHP decoded whole when it was rendered")
+    fn indices(&self) -> Cow<'_, [u8]> {
+        self.indices.as_deref().map_or_else(
+            || {
+                Cow::Owned(
+                    ShpFile::decode_frame(&self.shp, self.frame)
+                        .expect("a rendered sprite's SHP decoded whole when it was rendered"),
+                )
+            },
+            Cow::Borrowed,
+        )
     }
+}
+
+/// Keep runtime atlas growth's worker-predecoded indices bounded. The full
+/// initial atlas continues to decode one upload band at a time.
+const GROWTH_PREDECODE_BUDGET_BYTES: usize = 16 << 20;
+
+fn predecode_growth_indices(
+    sprite: &mut RenderedShpSprite,
+    decoded: &mut HashMap<ShpPhysicalFrame, Arc<[u8]>>,
+    decoded_bytes: &mut usize,
+) -> bool {
+    let physical = sprite.physical_frame();
+    if let Some(indices) = decoded.get(&physical) {
+        sprite.indices = Some(Arc::clone(indices));
+        return true;
+    }
+    let estimated_bytes = (sprite.width as usize).saturating_mul(sprite.height as usize);
+    if decoded_bytes.saturating_add(estimated_bytes) > GROWTH_PREDECODE_BUDGET_BYTES {
+        return false;
+    }
+    let indices = Arc::<[u8]>::from(
+        ShpFile::decode_frame(&sprite.shp, sprite.frame)
+            .expect("a rendered sprite's SHP decoded whole when it was rendered"),
+    );
+    if decoded_bytes.saturating_add(indices.len()) > GROWTH_PREDECODE_BUDGET_BYTES {
+        return false;
+    }
+    *decoded_bytes += indices.len();
+    decoded.insert(physical, Arc::clone(&indices));
+    sprite.indices = Some(indices);
+    true
 }
 
 /// End a refresh without changing the atlas the renderer is already using.
@@ -3187,6 +3231,8 @@ pub(crate) struct ShpRasterWork {
     harvest_overlay: Option<(Palette, SharedBytes)>,
     /// The device's 2D texture limit, which bounds the palette rows.
     max_rows: u32,
+    /// True only for live atlas growth; full map-load atlases decode on demand.
+    predecode_indices: bool,
 }
 
 /// What [`ShpRasterWork`] drew, or why its refresh must be abandoned.
@@ -3213,9 +3259,12 @@ impl ShpRasterWork {
             mut rows,
             harvest_overlay,
             max_rows,
+            predecode_indices,
         } = self;
         let mut rendered: Vec<RenderedShpSprite> = Vec::with_capacity(keys.len());
         let mut unrenderable: Vec<ShpSpriteKey> = Vec::new();
+        let mut decoded_indices = HashMap::new();
+        let mut decoded_indices_bytes = 0;
         // Only the current type's decoded file is held.
         let mut decoded: Option<(usize, Option<ShpSource>)> = None;
         for raster in keys {
@@ -3241,7 +3290,16 @@ impl ShpRasterWork {
                     )
                 });
             match sprite {
-                Some(sprite) => rendered.push(sprite),
+                Some(mut sprite) => {
+                    if predecode_indices {
+                        predecode_growth_indices(
+                            &mut sprite,
+                            &mut decoded_indices,
+                            &mut decoded_indices_bytes,
+                        );
+                    }
+                    rendered.push(sprite);
+                }
                 None if raster.required => {
                     return ShpRasterOutput(ShpRaster::Abandoned(format!(
                         "bound cell-drawer animation [{}] frame {} failed SHP rendering",
@@ -3879,6 +3937,7 @@ fn render_shp_frame(
         shp: source.data.clone(),
         source_digest: source.source_digest,
         frame: frame_idx,
+        indices: None,
         width: fw,
         height: fh,
         offset_x: offset_x + fx as f32,
@@ -4071,6 +4130,7 @@ fn render_harvest_overlay_frames(
             shp: source.data.clone(),
             source_digest: source.source_digest,
             frame: frame_idx,
+            indices: None,
             width: fw,
             height: fh,
             offset_x,

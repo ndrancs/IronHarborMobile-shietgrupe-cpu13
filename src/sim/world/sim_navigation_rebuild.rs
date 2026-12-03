@@ -428,26 +428,10 @@ pub(super) fn finalize_frame_overlays_and_navigation(
     let overlay_ready = resolved_terrain.as_ref().is_some() && overlay_registry.is_some();
     if overlay_ready && let Some(grid) = overlay_grid.as_mut() {
         *frame_overlay_removals = grid.take_removed_render_cells();
-        let mut dirty_cells = grid.take_dirty_cells();
         // Ore growth and other overlay writers can touch one cell repeatedly
-        // before this final projection. At this boundary every writer has
-        // finished, and each recalculation reads the final cell state, so a
-        // duplicate coordinate would repeat identical projection/upsert work.
-        // Keep first-seen order because navigation repairs publish in that
-        // order. Small batches stay allocation-free; large batches use a set
-        // rather than quadratic Vec membership checks.
-        if dirty_cells.len() >= 32 {
-            let mut seen = HashSet::with_capacity(dirty_cells.len());
-            let mut write = 0;
-            for read in 0..dirty_cells.len() {
-                let cell = dirty_cells[read];
-                if seen.insert(cell) {
-                    dirty_cells[write] = cell;
-                    write += 1;
-                }
-            }
-            dirty_cells.truncate(write);
-        }
+        // before this final projection. The grid owns and reuses its membership
+        // index for large batches; first-seen ordering remains unchanged.
+        let mut dirty_cells = grid.take_coalesced_dirty_cells();
         navigation_cells = grid.take_synchronous_navigation_cells();
         // Most frames touch only a handful of cells, where Vec membership is
         // cheaper and allocation-free. Large overlay batches can make the

@@ -1,5 +1,14 @@
 # Iron Harbor Mobile handoff
 
+## Current performance candidate — B77 (2026-12-03)
+
+- Baseline is remote `android-new` B76, commit `5ed51660eb02dab56ded0b80e290f3f8cb2dd522`; work is isolated on `feature/android-performance-b76`. The main checkout's dirty work and other worktrees are untouched.
+- B76 Xiaomi/Android 16 perf CSV has 3,927 distinct simulation ticks: `sim_total_ms` P95 15.47 ms, P99 31.31 ms, max 97.40 ms; overlay max 83.59 ms; pathfinding max 39.73 ms; building phase has repeated 58–73 ms spikes. Across all recorded frames (including startup/menu), `wall_ms` P95 is 17.46 ms and P99 20.29 ms; 318/4,386 frames exceed 16.67 ms. GPU time is blank for this GLES capture, so GPU attribution is unavailable. This is one workload, not an RA2AndroidPort-matched A/B comparison.
+- B77 candidate reuses the overlay grid's transient membership set when coalescing large dirty batches, preserving first-seen order. It predecodes SHP indices on the raster worker for runtime atlas growth only, sharing physical frames and capping retained decoded bytes at 16 MiB; initial atlas loads remain band-decoded. Two focused regressions are added and wired into Android CI.
+- The atlas-decoding branch's delta preparation is already in B76; its whole branch is not safe to merge. This candidate adapts only its unique worker-decode idea. No device FPS or hitch improvement is claimed yet.
+- Android version metadata is B77 / code 284. Next: inspect diff, commit and push this feature branch; dispatch `sync-upstream-android.yml` manually with `build_type=perf`, `publish_release=false`; inspect the exact workflow, caches, tests and APK artifact. Do not publish a public stable release or merge into `android-new` without authorization.
+- Physical-device A/B still needed: same Xiaomi, renderer, mod, map, save, camera, speed, match duration and thermal start state. Export fresh B76/B77 CSVs and compare 1% low, frame-time P95/P99, distinct-tick simulation phases, RSS/PSS and temperature. Building-phase spikes remain an unoptimized follow-up; trace their substage before changing AI or construction behavior.
+
 ## Current checkpoint — B70 published; device validation pending (2026-12-01)
 
 - Source `654b929ad2f0ef2bbd05f435f56d4a194bc3a28c` is on `android-new`, release `android-b70` is published, and exact ARM64 APK is [IronHarborMobile.B70.apk](https://github.com/shietgrupe-cpu13/IronHarborMobile/releases/download/android-b70/IronHarborMobile.B70.apk). SHA-256 `0a9dedc8d98b1aa8d9fdf895c2ad1b4b35fda850f79a156689cce01c0bcc551f`, code277, 92,216,937 bytes. Actions run [46490236166](https://github.com/shietgrupe-cpu13/IronHarborMobile/actions/runs/46490236166) passed tests, shipping ARM64, signing and APK checks.

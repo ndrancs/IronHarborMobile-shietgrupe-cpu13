@@ -996,6 +996,7 @@ pub(crate) fn prepare_sprite_atlas_from_object_pairs(
             .unwrap_or_default(),
         harvest_overlay: None,
         max_rows: max_texture_dimension_2d,
+        predecode_indices: previous_atlas.is_some(),
     };
     let mut render_palette_rows: HashMap<
         (SpritePaletteChoice, &str, Option<HouseColorIndex>),

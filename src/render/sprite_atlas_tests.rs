@@ -60,6 +60,7 @@ fn loading_job_publishes_the_same_index_pages_after_gpu_retirement() {
             rows: ShpPalettes::default(),
             harvest_overlay: None,
             max_rows: gpu.device.limits().max_texture_dimension_2d,
+            predecode_indices: false,
         };
         PreparedSpriteAtlas::Raster(work, empty_upload(true))
     };
@@ -136,6 +137,7 @@ fn a_growth_that_changes_no_atlas_is_not_published() {
         rows: ShpPalettes::default(),
         harvest_overlay: None,
         max_rows: gpu.device.limits().max_texture_dimension_2d,
+        predecode_indices: false,
     };
     let mut growth = crate::render::entity_atlas_growth::EntityAtlasGrowth::default();
     growth.grow_sprites_for_test(work, empty_upload(false));
@@ -445,6 +447,7 @@ fn a_map_load_raster_missing_a_required_frame_is_an_error() {
         rows: ShpPalettes::default(),
         harvest_overlay: None,
         max_rows: 8192,
+        predecode_indices: false,
     };
     let failure = empty_upload(true)
         .drawn(work.render())
@@ -2103,6 +2106,57 @@ fn raw_shp(frames: &[([u32; 2], u8)]) -> Vec<u8> {
 }
 
 #[test]
+fn growth_predecode_shares_physical_frames_and_obeys_its_memory_budget() {
+    let bytes = raw_shp(&[([2, 2], 7), ([1, 1], 9)]);
+    let shared: crate::assets::mix_archive::SharedBytes =
+        std::sync::Arc::<[u8]>::from(bytes.as_slice()).into();
+    let source = ShpSource::decode(shared.clone(), "growth indices".into(), (0, 0)).unwrap();
+    let make_sprite = |type_id: &str, frame: usize, width, height| RenderedShpSprite {
+        key: make_shp_key(type_id, 0),
+        palette: 0,
+        shp: shared.clone(),
+        source_digest: source.source_digest,
+        frame,
+        indices: None,
+        width,
+        height,
+        offset_x: 0.0,
+        offset_y: 0.0,
+        canvas_rect: [0.0, 0.0, width as f32, height as f32],
+        extended: false,
+    };
+    let mut decoded = HashMap::new();
+    let mut decoded_bytes = 0;
+    let mut first = make_sprite("FIRST", 0, 2, 2);
+    let mut alias = make_sprite("ALIAS", 0, 2, 2);
+
+    assert!(predecode_growth_indices(
+        &mut first,
+        &mut decoded,
+        &mut decoded_bytes
+    ));
+    assert!(predecode_growth_indices(
+        &mut alias,
+        &mut decoded,
+        &mut decoded_bytes
+    ));
+    let first_indices = first.indices.as_ref().unwrap();
+    let alias_indices = alias.indices.as_ref().unwrap();
+    assert!(std::sync::Arc::ptr_eq(first_indices, alias_indices));
+    assert_eq!(first.indices().as_ref(), &[7, 7, 7, 7]);
+    assert_eq!(decoded_bytes, 4, "a palette alias adds no decoded storage");
+
+    let mut over_budget = GROWTH_PREDECODE_BUDGET_BYTES;
+    let mut deferred = make_sprite("DEFERRED", 1, 1, 1);
+    assert!(!predecode_growth_indices(
+        &mut deferred,
+        &mut decoded,
+        &mut over_budget
+    ));
+    assert!(deferred.indices.is_none());
+}
+
+#[test]
 fn gsi_13_04_tem_only_tile_root_uses_iso_palette_and_registers_every_frame() {
     let mut rules = crate::rules::ruleset::RuleSet::from_ini(
         &crate::rules::ini_parser::IniFile::from_str("[General]\nDamageFireTypes=\n"),
@@ -2709,6 +2763,7 @@ fn refreshed_sprites_upload_to_a_growth_page_and_leave_resident_ones_in_place() 
         shp: std::sync::Arc::<[u8]>::from(shp.as_slice()).into(),
         source_digest,
         frame,
+        indices: None,
         width: frames[frame].0[0],
         height: frames[frame].0[1],
         offset_x: 0.0,
@@ -2864,6 +2919,7 @@ fn map_load_pages_upload_in_shelf_bands_decoding_each_sprite_frame() {
                 shp: std::sync::Arc::<[u8]>::from(shp.as_slice()).into(),
                 source_digest,
                 frame,
+                indices: None,
                 width,
                 height,
                 offset_x: 0.0,

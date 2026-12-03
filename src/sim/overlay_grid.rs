@@ -7,6 +7,8 @@
 //! Dependency rules: depends on map/overlay (OverlayEntry for seeding).
 //! Never depends on render/, ui/, audio/, net/.
 
+use std::collections::HashSet;
+
 use crate::map::authored_overlay::{FinalizedOverlayCell, FinalizedOverlayPayload};
 use crate::map::overlay::{OverlayDataPack, OverlayEntry};
 use crate::map::resolved_terrain::ResolvedTerrainGrid;
@@ -106,6 +108,10 @@ pub struct OverlayGrid {
     /// before the authoritative hash. Not part of game state; never serialized.
     #[serde(skip, default)]
     dirty_cells: Vec<(u16, u16)>,
+    /// Reused membership scratch for coalescing large frame-finalization
+    /// batches. It is not game state and never affects publication order.
+    #[serde(skip, default)]
+    dirty_cell_index: HashSet<(u16, u16)>,
     /// Test-only epoch bumped by mutators that can change overlay identity or
     /// retained neighbor bytes; movement reads `wall_plane_epoch` instead.
     /// Not every internal write bumps it; the public and wall-transaction entry
@@ -154,6 +160,7 @@ impl OverlayGrid {
             retained_neighbor_counts: crate::util::synced::ChunkedVec::filled(0u8, count),
             foot_neighbor_changes: Default::default(),
             dirty_cells: Vec::new(),
+            dirty_cell_index: HashSet::new(),
             #[cfg(test)]
             mutation_epoch: 0,
             wall_plane_epoch: 0,
@@ -195,6 +202,7 @@ impl OverlayGrid {
             retained_neighbor_counts: retained_neighbor_counts.into(),
             foot_neighbor_changes: Default::default(),
             dirty_cells: Vec::new(),
+            dirty_cell_index: HashSet::new(),
             #[cfg(test)]
             mutation_epoch: 0,
             wall_plane_epoch: 0,
@@ -1062,6 +1070,31 @@ impl OverlayGrid {
     /// navigation cannot miss the mutation. Runtime-only; never serialized.
     pub fn take_dirty_cells(&mut self) -> Vec<(u16, u16)> {
         std::mem::take(&mut self.dirty_cells)
+    }
+
+    /// Drain frame dirtiness while keeping only the first occurrence of each
+    /// cell for large batches. Reuses the grid-owned index so recurring ore
+    /// updates do not allocate a temporary hash table every frame.
+    pub(crate) fn take_coalesced_dirty_cells(&mut self) -> Vec<(u16, u16)> {
+        let mut cells = std::mem::take(&mut self.dirty_cells);
+        if cells.len() >= 32 {
+            let index = &mut self.dirty_cell_index;
+            index.clear();
+            let mut write = 0;
+            for read in 0..cells.len() {
+                let cell = cells[read];
+                if index.insert(cell) {
+                    cells[write] = cell;
+                    write += 1;
+                }
+            }
+            cells.truncate(write);
+            index.clear();
+            if index.capacity() > self.cells.len().saturating_mul(2) {
+                *index = HashSet::new();
+            }
+        }
+        cells
     }
 
     /// Return the frame finalizer's drained receipt buffer after it has
@@ -2343,6 +2376,27 @@ mod tests {
         grid.place_overlay(0, 0, 2, 0);
         grid.place_overlay(9, 3, 3, 0);
         assert_eq!(grid.take_dirty_cells(), vec![(5, 5), (0, 0), (9, 3)]);
+    }
+
+    #[test]
+    fn large_frame_dirty_batches_keep_first_seen_order_and_reuse_the_index() {
+        let mut grid = OverlayGrid::new(64, 2);
+        let first_batch: Vec<_> = (0..40).map(|x| (x, 0)).collect();
+        grid.dirty_cells.extend(first_batch.iter().copied());
+        grid.dirty_cells.extend(first_batch.iter().copied());
+
+        assert_eq!(grid.take_coalesced_dirty_cells(), first_batch);
+        let retained_capacity = grid.dirty_cell_index.capacity();
+        assert!(retained_capacity >= 40);
+        assert!(grid.dirty_cell_index.is_empty());
+
+        let second_batch: Vec<_> = (0..40).rev().map(|x| (x, 1)).collect();
+        grid.dirty_cells.extend(second_batch.iter().copied());
+        grid.dirty_cells.extend(second_batch.iter().copied());
+
+        assert_eq!(grid.take_coalesced_dirty_cells(), second_batch);
+        assert_eq!(grid.dirty_cell_index.capacity(), retained_capacity);
+        assert!(grid.dirty_cell_index.is_empty());
     }
 
     #[test]

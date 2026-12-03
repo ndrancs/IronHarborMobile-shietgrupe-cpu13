@@ -4,6 +4,13 @@ Current authoritative plan: [IRON_HARBOR_MASTER_PLAN.md](IRON_HARBOR_MASTER_PLAN
 
 Updated 2026-12-01. B70 is published on `android-new`; device validation and equivalent performance measurements remain pending.
 
+## 2026-12-03 — B77 performance candidate
+
+- Audited B76 diagnostics and comparison sources before editing. The B76 capture reports recurring simulation outliers (overlay max 83.59 ms, pathfinding max 39.73 ms, buildings repeatedly 58–73 ms) and all-recorded-frame P95/P99 of 17.46/20.29 ms, including startup/menu. GLES GPU timings are unavailable in this capture. These are observations from one workload, not an equivalent RA2AndroidPort comparison.
+- Source changes reuse the overlay dirty-cell dedup index between large frame batches and move bounded SHP index predecode for runtime atlas growth onto its raster worker. The atlas change has a 16 MiB cap and leaves initial map loading unchanged. Targeted regression tests cover order/reuse, physical frame sharing and cap fallback.
+- B76 already contains atlas delta preparation from the worker-decoding PR; the old branch is not merged wholesale. No measured device performance improvement is claimed.
+- B77 / versionCode 284 is the candidate metadata. Pending source review and GitHub Actions perf workflow on `feature/android-performance-b76`; no local compile, public release or device validation.
+
 ## 2026-12-01 — B70: client catalog index and music failure diagnostics
 
 - B69 device diagnostics report 39,494 ms in client catalog/DLL metadata and 14,344 ms to menu catalogs/first frame. Source tracing found case-insensitive file resolution repeatedly enumerated the same directories for map, mode, theme and campaign metadata. B70 adds an operation-scoped directory index shared across this catalog read. It preserves lexicographically first case-insensitive matches and symlink canonicalization; it is discarded after each read so external changes are visible on the next selection.
