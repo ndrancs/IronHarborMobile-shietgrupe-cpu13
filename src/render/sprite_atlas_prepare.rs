@@ -1158,7 +1158,7 @@ pub(crate) fn prepare_sprite_atlas_from_object_pairs(
                     theater_name,
                 );
                 let chunk_drawn = crate::sim::parallel::map(&indices, |&index| {
-                    let (frame, source) = new_frames[index];
+                    let (frame, source) = &new_frames[index];
                     let house = if frame.deferred {
                         HouseColor::Deferred
                     } else {
@@ -1185,7 +1185,7 @@ pub(crate) fn prepare_sprite_atlas_from_object_pairs(
             // VERA-only, experimental (docs/zoom-one-pass.md): what streams each
             // new frame's file at its own resolution, for a camera zoomed in.
             let mut hd_files = HashSet::new();
-            for (frame, source) in &new_frames {
+            for (frame, _) in &new_frames {
                 let file = (frame.file.clone(), frame.size);
                 if hd_files.insert(file.clone()) && let Some(hd) = hd_by_file.remove(&file) {
                     prepared_pictures.hd_sources.push((file, hd));

@@ -19,7 +19,7 @@ unsafe extern "C" {
 /// Return allocator pages freed by completed atlas work to the OS when Bionic
 /// supports the request. This is best-effort and never changes game resources.
 #[cfg(target_os = "android")]
-pub(crate) fn release_free_memory() {
+pub fn release_free_memory() {
     // SAFETY: Bionic's documented mallopt requests take integer arguments and
     // retain no pointer. Unsupported API-level options return zero/no-op.
     unsafe {
@@ -47,7 +47,7 @@ fn parse_status(status: &str) -> Option<(u64, u64)> {
 }
 
 /// Emit one bounded memory sample after a major atlas stage.
-pub(crate) fn log_resident(stage: &str) {
+pub fn log_resident(stage: &str) {
     match resident_kib() {
         Some((peak, now)) => log::info!(
             "Memory after {stage}: peak VmHWM={} MiB, resident VmRSS={} MiB",

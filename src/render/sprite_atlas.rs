@@ -3429,6 +3429,7 @@ impl ShpAtlasUpload {
             atlas.append_pictures(device, queue, batch, drawn);
         }
         atlas.append_pictures(device, queue, batch, pictures);
+        #[cfg(target_os = "android")]
         let initial = upload.initial;
         upload.publish(atlas, previous_count, unrenderable);
         #[cfg(target_os = "android")]
