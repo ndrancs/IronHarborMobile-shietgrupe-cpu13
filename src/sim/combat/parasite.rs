@@ -159,6 +159,11 @@ impl ParasiteState {
         self.victim
     }
 
+    #[cfg(any(test, feature = "test-support"))]
+    pub(crate) fn set_victim_for_test(&mut self, victim: Option<u64>) {
+        self.victim = victim;
+    }
+
     pub(crate) fn grapple_anim(&self) -> Option<u64> {
         self.grapple.anim()
     }
@@ -944,6 +949,21 @@ impl Simulation {
     /// ParasiteClass::PointerExpired `0x0062A260`, forwarded by the victim's
     /// `FootClass::PointerExpired @ 0x004D99AA..0x004D99C6` while the owner
     /// is alive. Returns without effect unless `expired` is the victim.
+    /// NPatch NPExt item 26 (#2957): whether the victim died high enough in
+    /// flight that the eject keeps its air coordinate and crashes. Native's
+    /// `CanPlaceAtVictim 0x0062AB52` refuses such a victim and
+    /// `GetReleaseCoords 0x0062AC30` then snaps to the ground cell under it.
+    fn npatch_air_eject(&self, victim: u64, rules: &RuleSet) -> bool {
+        rules.npatch_fixes()
+            && self.substrate.entities.get(victim).is_some_and(|victim| {
+                crate::sim::movement::air_movement::is_high_flying(
+                    victim,
+                    self.resolved_terrain.as_ref(),
+                    Some((rules, &self.interner)),
+                )
+            })
+    }
+
     pub(crate) fn parasite_pointer_expired(
         &mut self,
         owner: u64,
@@ -964,6 +984,9 @@ impl Simulation {
             return;
         }
         let victim = expired;
+        // NPatch NPExt item 26 (#2957): a parasite whose victim dies in
+        // flight releases at the victim's air coordinate and crashes.
+        let air_eject = self.npatch_air_eject(victim, rules);
         let suppressed = state.suppression.remaining(frame as i32) != 0;
         // Owner vtable +0x160 (0x0041BF40): Iron Curtain protects it here.
         let owner_protected = self.substrate.entities.get(owner).is_some_and(|o| {
@@ -996,12 +1019,13 @@ impl Simulation {
             owner,
             victim,
             rules,
+            air_eject,
         );
         // Ares 3.0 ParasiteClass_PointerGotInvalid (1005CF20, hook
         // 0x62A2F8): a non-naval Unit or an Infantry owner whose victim is
         // at least two levels up (GetHeight 208) drops from the victim's
         // Location as a bomb (+0x8D, +0x8F).
-        let coords = if rules.ares() {
+        let coords = if rules.ares() && !air_eject {
             let terrain = self.resolved_terrain.as_ref();
             let falls =
                 self.substrate
@@ -1046,9 +1070,15 @@ impl Simulation {
             })
         });
         if placed {
-            self.parasite_reselect(owner, rules, effects);
-            self.parasite_rejoin_team(owner, rules, effects);
-            self.parasite_released_owner_orders(owner, true, rules, effects);
+            if air_eject {
+                // The eject appears at the air position and crashes there,
+                // not standing on the ground under the kill.
+                self.foot_crash(owner, None, rules, effects);
+            } else {
+                self.parasite_reselect(owner, rules, effects);
+                self.parasite_rejoin_team(owner, rules, effects);
+                self.parasite_released_owner_orders(owner, true, rules, effects);
+            }
         } else {
             self.substrate
                 .entities
@@ -1074,6 +1104,7 @@ fn parasite_release_coords(
     owner: u64,
     victim: u64,
     rules: &RuleSet,
+    air_eject: bool,
 ) -> Option<DriveCoord> {
     let victim_entity = substrate.entities.get(victim)?;
     let owner_is_unit = substrate
@@ -1083,6 +1114,13 @@ fn parasite_release_coords(
     let victim_on_bridge = victim_entity.on_bridge();
     let terrain = resolved_terrain.as_ref();
     let cells = terrain.map(NativeCellQuery::canonical);
+    if air_eject {
+        // NPatch NPExt item 26 (#2957): keep the victim's world coordinate,
+        // Z included, instead of the ground cell under it.
+        let coords = ground_pose::position_world_coord(&victim_entity.position);
+        substrate.entities.get_mut(owner)?.on_bridge.store(false);
+        return Some(coords);
+    }
     let fixed_deck_at = |(x, y)| {
         let terrain = terrain?;
         let index = terrain.native_fixed_cell_index(x, y)?;

@@ -389,6 +389,7 @@ impl Simulation {
             rules,
             event,
             wave_type,
+            weapon_index,
         ) {
             // Ares CreateWave (Ares.dll 10055160) stores the BYTE weapon index
             // in the owner's TechnoExt before the constructor runs.
@@ -413,6 +414,7 @@ pub(super) fn prepare_fired_wave(
     rules: &RuleSet,
     event: &SimFireEvent,
     wave_type: u8,
+    weapon_index: i32,
 ) -> Option<crate::sim::wave::Wave> {
     // Only Ares (TechnoClass_Fire_OtherWaves 10056E60) creates the TS
     // laser types 1 and 2.
@@ -460,6 +462,13 @@ pub(super) fn prepare_fired_wave(
             target,
             event.fire_coord,
         )
+    };
+    // NPatch item 14 (#2944): keep FireAt's slot for wave geometry and sonic
+    // damage. Stock leaves the field unset and continues using weapon slot 0.
+    let wave = if rules.npatch_fixes() {
+        wave.with_emitting_weapon_index(weapon_index)
+    } else {
+        wave
     };
     Some(wave)
 }

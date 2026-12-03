@@ -26,7 +26,7 @@ pub(crate) fn apply_volume(
     volume: f32,
     preview: bool,
 ) {
-    if preview && !audio.launcher_audio_available {
+    if preview && !audio.launcher_audio_available() {
         return;
     }
     set_volume(audio, profile, channel, volume);

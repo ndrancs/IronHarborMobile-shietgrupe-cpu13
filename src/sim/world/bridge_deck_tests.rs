@@ -427,3 +427,109 @@ fn a_bombed_bridge_hut_drops_its_bridge() {
         }
     }
 }
+
+/// A synchronized DETONATE event's accepted-command result does not carry the
+/// bridge-change bool back to the frame owner. The hut-collapse owner must
+/// publish its own notification so the finalizer rebuilds navigation.
+#[test]
+fn a_detonated_bridge_huts_collapse_reaches_the_frames_end() {
+    use crate::sim::command::{Command, CommandEnvelope};
+    use crate::sim::house_state::HouseState;
+    let ini = r#"
+[InfantryTypes]
+0=IVAN
+[VehicleTypes]
+[AircraftTypes]
+[BuildingTypes]
+0=CABHUT
+[IVAN]
+Strength=125
+Speed=4
+[CABHUT]
+Strength=1000
+BridgeRepairHut=yes
+[CombatDamage]
+IvanWarhead=IvanWH
+IvanDamage=450
+IvanTimedDelay=450
+[Warheads]
+0=IvanWH
+1=Super
+[IvanWH]
+Verses=100%,100%,100%,100%,100%,100%,100%,100%,100%,100%,100%
+CellSpread=1.5
+[Super]
+Verses=100%,100%,100%,100%,100%,100%,100%,100%,100%,100%,100%
+"#;
+    let (mut sim, rules, registry) =
+        crate::sim::world::entry_test_fixture::fixture_with_rules(ini);
+    for y in [14, 15, 16] {
+        overlay_cell_mut_for_test(
+            sim.resolved_terrain.as_ref(),
+            &mut sim.overlay_grid,
+            17,
+            y,
+        )
+        .overlay_id = Some(0xD4);
+        sim.overlay_grid
+            .as_mut()
+            .unwrap()
+            .place_overlay(17, y, 0xD4, 0);
+    }
+    *sim.bridge_state = Some(BridgeRuntimeState::from_resolved_terrain_with_map_size(
+        sim.resolved_terrain.as_ref().unwrap(),
+        true,
+        300,
+        (16, 16),
+    ));
+    for (side, (name, human)) in [("Americans", false), ("Russians", true)]
+        .into_iter()
+        .enumerate()
+    {
+        let house = sim.interner.intern(name);
+        sim.houses
+            .register(HouseState::new(house, side as u8, None, human, 1000, 10));
+    }
+    let hut = sim
+        .spawn_object_at_height("CABHUT", "Americans", 15, 15, 0, 0, &rules)
+        .unwrap();
+    let ivan = sim
+        .spawn_object_at_height("IVAN", "Russians", 12, 15, 0, 0, &rules)
+        .unwrap();
+    sim.session.set_binary_frame_for_test(100);
+    bomb_attach(
+        &mut sim.substrate,
+        &sim.interner,
+        &sim.house_alliances,
+        &mut sim.sound_events,
+        sim.resolved_terrain.as_ref(),
+        &mut sim.bombs,
+        sim.session.binary_frame(),
+        ivan,
+        Some(hut),
+        None,
+        &rules,
+    );
+    let russians = sim.interner.get("Russians").unwrap();
+    let record = crate::sim::world::encode_detonate_record(
+        &sim.substrate.entities,
+        &sim.session,
+        &sim.houses,
+        hut,
+    )
+    .unwrap();
+    sim.queue_command(CommandEnvelope::new(
+        russians,
+        sim.session.tick() + 1,
+        Command::SynchronizedRecord { record },
+    ));
+    let due = sim.take_due_commands();
+    let tick = sim.advance_tick(&due, Some(&rules), None, Some(&registry), 33);
+    assert!(bomb_carriers(&sim.bombs).is_empty(), "the bomb went off");
+    assert_eq!(
+        sim.overlay_grid.as_ref().unwrap().cell(17, 15).overlay_id,
+        Some(0xE7),
+        "the hut's bridge dropped"
+    );
+    assert!(tick.bridge_state_changed, "the frame finalizer was notified");
+}

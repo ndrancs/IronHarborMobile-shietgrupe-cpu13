@@ -127,9 +127,6 @@ its passengers out instead of killing them
 Each implemented fix records its issue, the NPExt changelog item it adopts,
 and the native site the defect lives at, next to the Rust that changes it.
 The sections follow the behavior chains of #3024.
-NPExt item 15 is not adopted: NPSE 2.0 keeps `Spawned=yes` aircraft selectable;
-the ext173 hook (`0x5F6C5C -> 0xC2D1DB`, `WhatAmI==2`, `[type+0xD54]`) is
-NPExt-only.
 
 ### Rules and repeated INI reads
 
@@ -139,6 +136,16 @@ NPExt-only.
   `0x0067116E`). An Ares build keeps Ares's own rescale
   (`RulesClass_Addition_General_PrismSupportModifier`, `0x1005D040`), which
   chops most values by one per keyless pass.
+- #2929 (NPExt changelog item 88): a Rules pass that holds neither `Pip=`
+  nor `OccupyPip=` keeps the retained frame. `ReadPip` (`0x004748A0`) derives
+  its `ReadString32` default from the retained frame's slot in the adjacent
+  name array (`0x0081B9B0`), so frame 3 re-read "red" and 11/12 re-read
+  Ammo/Tiberium on every pass, drifting the pip. The Process owner decides
+  the switch from the layer stack before the first pass
+  (`NPatchInputs::fixes_from_layers`, the same owner `RuleSet::npatch_fixes`
+  reads after projection) and hands it to the type processor; a held name
+  still scans and an unknown name still returns 1. The first pass is
+  unchanged.
 
 ### Superweapon and AI strategy
 
@@ -169,6 +176,14 @@ NPExt-only.
   count.
 
 ### Combat target, order, fire and damage eligibility
+
+- #2982 (NPExt changelog item 66): a garrison kill pays the shooter, not the
+  next occupant in line. FireAt advances the building's fire index before its
+  bullet kills (`0x006FF031..0x006FF085`), and Record_The_Kill's branch 4
+  (`0x00702F98..0x00702FEA`) reads that post-advance slot, so a lone occupant
+  could miss the award entirely. The shooter is the rotation slot one step
+  back. Occupants leaving between shot and kill keep the recorded stale-slot
+  residual.
 
 - #2937 (NPExt changelog item 41): the passive acquisition scan
   (`TechnoClass::Greatest_Threat @ 0x006F8DF0`'s candidate gates) refuses an
@@ -203,14 +218,57 @@ NPExt-only.
   Damaged and the `BuildingClass::ReceiveDamage @ 0x00442230` result table
   (`0x00442476`) never reached the global `BuildingDamageSound` request
   (`0x00442706`).
+- #2963 (NPExt changelog item 4): a crash-latched aircraft (`Crashable` latch
+  still held before impact) neither fires nor takes a new shot. Native T19
+  (`0x006FC2D2`) tests only the falling byte `+0x8D`, and the Techno target
+  gates T12..T18 (`0x006FC1B6`) have no crash arm, so a Rocketeer could fire
+  while going down and be aimed at until impact. The passive acquisition scan
+  already refuses `Health == 0` wrecks; this covers explicit and forced
+  attack. `GameEntity::is_ai_alive` keeps its crash arm, so a Crashable wreck
+  still updates until it lands.
 - #2981 (NPExt changelog item 55): a kill's veterancy award divides by the
   recipient's OWN house cost factors. Native `Record_The_Kill`
   (`0x00702ED1..0x00702FD4`) prices every recipient arm through the victim's
   house, so industrial plants or country discounts on the victim's house
   skewed the killer's promotion speed.
+- #2950 (NPExt changelog item 38): radiation does not re-kill an infantryman
+  already at Health 0. Foot radiation (`0x004DA554..0x004DA635`) has no
+  Health gate, and `TechnoClass::ReceiveDamage` reports Dead again at Health
+  0 (`0x0070202E`), so a soldier dying to an `InfDeath=1/2` warhead inside a
+  radiation field ran the death ladder a second time. Under NPatch the
+  radiation step returns before its cell read.
+- #2949 (NPExt item 43): a Unit's `Burst=1` shot uses two parity slots, so its
+  lateral firing offset alternates. Native wraps the one-slot count to index
+  0, leaving Aegis missiles on one side; NPatch keeps the stored index at 0/1.
+  Infantry, structures, multi-slot bursts and stock retain their native slot
+  behavior (`GetFLH` `0x006F3B37..0x006F3B58`).
+
+- #2947 (NPExt changelog item 44): a `Suicide=` weapon in a non-primary
+  slot still runs the type's `DeathWeapon`. Native reads `CurrentWeaponNumber`
+  (`+0x138`, the gunner's IFVMode or 0), so a modded `Explodes=no` type
+  firing a secondary suicide weapon only self-destructed. Under NPatch the
+  death arm treats the fired slot as numbered; the suicide shot itself is not
+  launched, preserving the Terrorist and IFV passenger single blast.
+- #2952 (NPExt changelog item 92): an unforced attack click on a target the
+  selected warhead cannot affect gets no Attack action. GetFireError tests
+  Verses and mind control, not ReceiveDamage's `Radiation=`/
+  `ImmuneToRadiation=` (`0x701BFE`), `PsychicDamage=`/
+  `ImmuneToPsionicWeapons=` (`0x701C31`) or `Poison=`/`ImmuneToPoison=`
+  (`0x701C64`) gates, so `shot_is_illegal` asks the receiver's type immunity
+  through the shared `warhead_type_immunity` owner. The Psychedelic/
+  ImmuneToPsionics pair stays out (the T26 check already refuses it), a
+  forced order stays the override, and the Infiltrate/C4 arm keeps its
+  building order. Stock is unchanged.
 
 ### Weapon, wave and projectile source, path and range
 
+- #2944 (NPExt item 14): a Sonic wave and copied radiation beam retain
+  FireAt's selected weapon slot for their FLH anchor, and the wave uses that
+  slot's sonic damage data. The stock path still reads the primary weapon;
+  the optional slot is stored and included in the wave hash only while
+  `RuleSet::npatch_fixes` is active. Native sites: `WaveClass::Update`
+  (`0x00762AF0`), `WaveClass::DamageArea` (`0x0075F395`) and copied beam
+  anchor (`0x006FD620`). Added save-default and NPatch/stock regression cases.
 - #2946 (NPExt changelog item 59): the GetROF early return for sonic
   weapons and live spark/fire/railgun systems (`0x006FCFE0..0x006FD036`)
   also takes the ROF-ability reduction (`0x006FD0E2..0x006FD14C`), so
@@ -235,6 +293,13 @@ NPExt-only.
 
 ### Building placement, construction, economy and sensors
 
+- #2954 (NPExt item 49): a `WeaponsFactory=` keeps its finished vehicle in
+  limbo while its construction body is still state 0. Native `Factory_AI`
+  gates production start only; `BuildingClass::Exit_Object`
+  (`0x00443C60`) and the Strip PLACE tail had no construction admission.
+  The NPatch path returns the existing placement-wait result, and manual
+  PLACE refuses before acceptance/refund, without changing cloning vats,
+  hospitals, armories, transports or reinforcement exits.
 - #2930 (NPExt changelog item 53): the selected-building ring radius
   (`GetSensorRange @ 0x004566B0`) no longer consults `SensorArray=` — a
   `SensorArray=yes` building falls through to its normal weapon-range radius
@@ -271,9 +336,21 @@ NPExt-only.
   (`0x0044B357..0x0044B4BD`) refuses a tower in body state 0
   (Building+534), so unfinished towers no longer contribute beams during
   base build-up. A tower being sold is in the same state and is refused too.
+- #2960 (NPExt changelog item 71): an industrial plant does not discount an
+  organic VehicleType (dolphin, squid). Native
+  `TechnoTypeClass::Cost_Of` (0x00711F00) picks the UnitsCostBonus slot by
+  RTTI and has no organic arm, so `FactoryPlant` multiplied them too; NPatch
+  keeps the country's `Cost*Mult` and drops the plant factor.
 
 ### Movement, crash, ejection, garrison and lifecycle
 
+- #2957 (NPExt changelog item 26): when a parasite's aircraft host dies in
+  flight, the ejected drone retains the victim's world coordinate and Z, then
+  runs `FootClass::Crash`; stock `CanPlaceAtVictim` (`0x0062AB52`) refuses the
+  airborne victim and `GetReleaseCoords` (`0x0062AC30`) snaps the drone to the
+  ground below. The live `RuleSet::npatch_fixes` gate leaves stock and Ares
+  ground/bomb release behavior unchanged. Adapted to Iron Harbor's current
+  `Simulation` owners rather than importing the newer world-owner refactor.
 - #2934 (NPExt changelog item 4): the `MakeInfantry=` anim end
   (`AnimClass::AI @ 0x00423AC0`, refused-Unlimbo branch `0x00424B23`) frees
   the failed creation instead of leaving it in limbo. Natively a Genetic
@@ -338,6 +415,14 @@ NPExt-only.
 - #2976 (NPExt changelog item 64): a control ring whose owner is cloaked
   is not drawn until the owner decloaks; the anim and its state stay
   untouched.
+- #2969 (NPExt changelog item 68): an engineer capture of a mind-controlled
+  building dissolves the old controller's link. Native
+  `TechnoClass::ChangeOwner` clears only the +2E0 original owner, so the
+  `CaptureManager` node, +2C0 controller, ring and +2CC house controller
+  survived and the building kept counting against the controller's limit.
+  Under NPatch the ordinary structure transfer calls `FreeUnit` on the old
+  controller first, then clears +2CC with the +2E0 write; a mind-control
+  release keeps its own order.
 
 ### UI, presentation, audio and scenario lifetime
 
@@ -374,6 +459,12 @@ NPExt-only.
   only for the two involved parties — the (former) controller and the
   owner the unit returns to. Native emitted a plain positional VocAt with
   no house filter, so every player heard it.
+- #2964 (NPExt changelog item 15): a `Spawned=yes` Aircraft is not
+  selectable. Stock `ObjectClass::CanBeSelected` (0x005F6C30) reads only
+  `Selectable=`, and its `TechnoClass::IsControllable` (0x00700C40) refusal
+  left the type selectable by a drag box; NPExt's ext173 hook
+  (`0x5F6C5C -> 0xC2D1DB`, `WhatAmI==2`, `[type+0xD54]`) closes that. Only
+  NPExt builds change; NPSE 2.0 keeps the original behavior.
 
 ## Original project and authors
 
@@ -425,3 +516,8 @@ that matrix when it became a per-game switch: every build carries it, and a game
 keys differs from a stock game through its rules digest, not through the build stamp. A save
 written by a build that still had the `npatch` feature names that capability and is refused by
 the current build, which names the mismatch.
+
+- #2985 (NPExt changelog item 77): a submerged `LandTargeting=1` unit refuses
+  a terrain object on land. Native T41 (`0x006FC7EB..0x006FC868`) reads
+  land type for Cell targets only; shore trees are Object targets and the
+  naval weapon projectile is `AG=yes`, so submarines could force-attack them.

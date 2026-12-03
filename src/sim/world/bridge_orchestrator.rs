@@ -209,8 +209,11 @@ fn apply_one_bridge_damage_event(
 /// occupant callbacks synchronously.
 ///
 /// Returns `true` if a bridge cell collapsed or the fallback found an anchor,
-/// after which native always rebuilds zones (caller ORs into
-/// `bridge_state_changed` so the app rebuilds the PathGrid).
+/// after which native always rebuilds zones. The dispatcher also publishes a
+/// frame `BridgeStateChanged` effect because `BombClass::Detonate`
+/// 0x0043896A/0x00438982 and `BuildingClass::Update`
+/// 0x00440301/0x0044031B do not consume this dispatch's result. Existing B75
+/// callers that do consume the bool keep their current propagation path.
 ///
 /// Caller ensures the hut itself is not damaged — the hut survives the
 /// collapse, mirroring the original game's `BridgeRepairHut` death branch.
@@ -274,7 +277,16 @@ pub(crate) fn dispatch_bridge_collapse_from_hut_with_overlay_registry(
         run_hut_fallback(&mut host, family, hut_center)
     };
     let collapsed = host.collapsed;
-    finish_hut_fallback(sim, rules, fallback, frame_effects) || collapsed
+    let changed = finish_hut_fallback(sim, rules, fallback, frame_effects) || collapsed;
+    if changed {
+        // The native hut-collapse callers do not consume a return value.
+        // Publish through the existing frame-owned notification so command
+        // detonations and Ares sale detonations reach the frame finalizer too.
+        sim.publish_trigger_effects([
+            crate::sim::trigger_runtime::TriggerEffect::BridgeStateChanged,
+        ]);
+    }
+    changed
 }
 
 /// Engineer WhatAction's complete Map587410 admission. Each ordinary input

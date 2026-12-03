@@ -697,16 +697,13 @@ fn receipt_for(
 }
 
 pub(super) fn test_audio() -> crate::app::audio_runtime::AppAudioRuntime {
-    crate::app::audio_runtime::AppAudioRuntime {
-        theme: crate::audio::theme::ThemeRuntime::default(),
-        service_clock: crate::audio::arbiter::AudioServiceClock::default(),
-        music_player: None,
-        sfx_player: None,
-        launcher_audio_available: true,
-        theme_startup_suppressed: false,
-        master_groups: Default::default(),
-        restore_muted: false,
-    }
+    crate::app::audio_runtime::AppAudioRuntime::without_outputs_for_test(
+        crate::audio::theme::ThemeRuntime::default(),
+        crate::audio::theme::ThemeGates {
+            launcher_audio_available: true,
+            startup_suppressed: false,
+        },
+    )
 }
 
 /// `begin_loading`'s shell -> scenario boundary: the LOADING request

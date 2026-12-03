@@ -520,3 +520,23 @@ fn a_powered_section_cell_takes_the_impassable_zone_class() {
         (zone_class::GROUND, zone_class::GROUND)
     );
 }
+
+/// GetImageFrameIndex (`10011DB0`, under GetCurrentFrame's hook `0x43EFB3`):
+/// an `IsTrench` building off Construction draws frame 0 at any health, not
+/// the damaged frame the ordinary frames would give it.
+#[test]
+fn a_damaged_trench_draws_its_first_frame() {
+    let _ares = crate::rules::ares_switch::read_ares_way(true);
+    let (mut sim, rules) = arena();
+    let trench = sim
+        .spawn_object("TRENCHA", "Americans", 10, 10, 0, &rules)
+        .unwrap();
+    let object = rules.object("TRENCHA").unwrap();
+    let tech_level = sim.object_tech_level(object);
+    let entity = sim.substrate.entities.get_mut(trench).unwrap();
+    entity.health.set_for_test(1);
+    assert_eq!(
+        crate::sim::building_art::current_body_frame(entity, object, &rules, tech_level),
+        0
+    );
+}

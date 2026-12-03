@@ -930,7 +930,7 @@ impl App {
                 &mut state.frontend,
                 &state.match_state,
                 &state.process_assets,
-                state.audio.launcher_audio_available,
+                state.audio.launcher_audio_available(),
                 &state.persistence.options_profile,
                 event,
                 screen,
