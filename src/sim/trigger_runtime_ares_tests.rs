@@ -10,7 +10,7 @@ use super::*;
 use crate::map::entities::EntityCategory;
 use crate::rules::ruleset::RuleSet;
 use crate::sim::combat::{KillCallback, KillSource};
-use crate::sim::world::{UninitContext, trigger_play_sound_at_random_waypoint};
+use crate::sim::world::UninitContext;
 #[cfg(any(test, feature = "test-support"))]
 use crate::sim::world::assess_power_for_test;
 

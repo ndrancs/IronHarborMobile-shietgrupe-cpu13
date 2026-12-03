@@ -6,7 +6,7 @@ Updated 2026-12-04. B80 is not yet built or installed. The newest IHLOGS upload 
 
 | Device / API | ABI | Status | Required observations |
 |---|---|---|---|
-| Xiaomi 2412DPC0AG / Android 16 (API 36) | ARM64 | Awaiting successful Android Actions run; no B80 APK yet | Update-install B80 perf over B79; repeat the same mod/map/save/camera/player count/game speed/session duration and thermal start as the B77 capture where possible. Export fresh CSVs. Compare FPS and 1% lows, frame-time P95/P99, distinct simulation tick phases, GPU time, RSS/peak RSS, mod switching, and sustained gameplay. Record PSS/GPU allocation, temperature and battery only if available. No claim of improvement until equivalent measurements exist. |
+| Xiaomi 2412DPC0AG / Android 16 (API 36) | ARM64 | No B80 APK: run 47177063470 passed launcher JVM tests and ARM64 compilation but Rust regression compilation failed; minimal import fix is awaiting rerun | After a successful perf prerelease, update-install over B79 and repeat the same mod/map/save/camera/player count/game speed/session duration and thermal start as the B77 capture where possible. Export fresh CSVs. Compare FPS and 1% lows, frame-time P95/P99, distinct simulation tick phases, GPU time, RSS/peak RSS, mod switching, and sustained gameplay. Record PSS/GPU allocation, temperature and battery only if available. No claim of improvement until equivalent measurements exist. |
 
 ## Latest IHLOGS baseline — B77 (uploaded 2026-12-03 23:35 PHT)
 
