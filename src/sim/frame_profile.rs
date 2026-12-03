@@ -292,7 +292,7 @@ impl FramePhases {
 }
 
 /// Accumulated phase times for one match (or since the last reset).
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct FrameProfile {
     frames: u64,
     /// Per-phase totals, indexed by the `phase::*` slots.
@@ -305,6 +305,19 @@ pub struct FrameProfile {
     last_phases: Option<FramePhases>,
     /// The most recently completed frame's whole span.
     last_total: Duration,
+}
+
+impl Default for FrameProfile {
+    fn default() -> Self {
+        Self {
+            frames: 0,
+            spans_ns: [0; PHASE_COUNT],
+            total_ns: 0,
+            peak_frame_ns: 0,
+            last_phases: None,
+            last_total: Duration::ZERO,
+        }
+    }
 }
 
 impl FrameProfile {
@@ -403,7 +416,38 @@ pub struct FrameProfileReport {
     /// Measured time the four buckets did not claim (aborted frames).
     pub unmarked_ms: f64,
     /// Per-phase means, indexed by [`PHASE_KEYS`].
+    #[serde(with = "phase_array_serde")]
     pub phases_ms: [f64; PHASE_COUNT],
+}
+
+/// Derived fixed-array support is limited to 32 elements in the toolchain and
+/// Serde versions used by the Android workspace. Keep the indexed Rust API
+/// while using the same JSON sequence shape for the expanded profiling ledger.
+mod phase_array_serde {
+    use serde::{Deserialize, Deserializer, Serialize, Serializer};
+
+    pub fn serialize<S>(
+        values: &[f64; super::PHASE_COUNT],
+        serializer: S,
+    ) -> Result<S::Ok, S::Error>
+    where
+        S: Serializer,
+    {
+        values.as_slice().serialize(serializer)
+    }
+
+    pub fn deserialize<'de, D>(
+        deserializer: D,
+    ) -> Result<[f64; super::PHASE_COUNT], D::Error>
+    where
+        D: Deserializer<'de>,
+    {
+        let values = Vec::<f64>::deserialize(deserializer)?;
+        let length = values.len();
+        values.try_into().map_err(|_| {
+            serde::de::Error::invalid_length(length, &"the configured phase timing count")
+        })
+    }
 }
 
 impl Default for FrameProfileReport {
@@ -541,6 +585,28 @@ mod tests {
                 .count();
             assert_eq!(buckets, 1, "slot {index} must sit in exactly one bucket");
         }
+    }
+
+    #[test]
+    fn expanded_phase_report_keeps_its_json_sequence_shape() {
+        let mut report = FrameProfileReport::default();
+        report.phases_ms[phase::BUILDING_PRODUCTION] = 1.25;
+        report.phases_ms[phase::HASH] = 2.5;
+
+        let encoded = serde_json::to_value(report).unwrap();
+        assert_eq!(encoded["phases_ms"].as_array().unwrap().len(), PHASE_COUNT);
+        assert_eq!(
+            serde_json::from_value::<FrameProfileReport>(encoded).unwrap(),
+            report
+        );
+    }
+
+    #[test]
+    fn expanded_phase_report_rejects_a_truncated_wire_array() {
+        let encoded = serde_json::to_value(FrameProfileReport::default()).unwrap();
+        let mut encoded = encoded;
+        encoded["phases_ms"].as_array_mut().unwrap().pop();
+        assert!(serde_json::from_value::<FrameProfileReport>(encoded).is_err());
     }
 
     /// An area inside another pauses it, the outer one resumes afterwards,

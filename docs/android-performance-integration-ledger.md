@@ -44,12 +44,13 @@ before/after benchmark.
 
 | Area | Change | Evidence/status |
 | --- | --- | --- |
-| Overlay work | B78 skips terrain recalculation for overlay data writes. | Implemented in `a89f8a8a`; CI retry after the missing mirrored dirty-field fix is run `47143420541` and must finish before the next push. |
+| Overlay work | B78 skips terrain recalculation for overlay data writes. | Implemented in `a89f8a8a`; B78 validation succeeded in run `47143420541`. |
 | Mip memory | Adapted upstream `f77171e` mip-chain generation to append each level directly into the final chain, removing the per-level temporary vector and copy. | Source change only; existing picture mip pixel tests cover output. Device memory and frame measurements pending. |
 | Initial atlas memory | Added the Android resident-memory checkpoint at the actual `RasterMessage::Finished` initial-publication path, which bypassed the existing `finish_drawn` checkpoint. | Source change only; verify B79 startup log contains `Memory after initial sprite atlas publication`. |
 | Building attribution | Added six exclusive nested simulation buckets: operational state, damage, animation, mission logic, production and update tail. The existing `buildings` column remains the unclassified remainder. | Source change only; verify B79 CSV columns are present and inspect the same high-spike workload. No gameplay decisions changed. |
 | Atlas preparation attribution | Added stage timing for object-source setup, resource/palette discovery, picture preparation and raster binding, with new/needed-key counts in the existing growth log stream. | Source change only; correlate B79 batches of 101–500 new keys against the reported 7.2→17.9 ms preparation change. |
 | Diagnostic overhead | Reuses one CSV row buffer instead of allocating a vector and per-field strings on every perf frame. Column order, decimal precision, process sampler and sample cadence remain unchanged. | Source change only; JVM/native regression CI pending. Compare perf-capture overhead separately from normal shipping. |
+| Expanded timing report compatibility | Replaced unsupported derived defaults/Serde handling for 36-element phase arrays with explicit defaults and sequence serialization. Added round-trip and truncated-array regression tests. | Root cause of B79 run `47150343429` failure; corrected candidate awaits CI. |
 
 ## Upstream items reviewed
 
@@ -74,10 +75,14 @@ before/after benchmark.
 
 - Local compilation and test execution are prohibited; all compilation,
   regression tests, release/perf APKs and benchmarks must run in GitHub Actions.
-- Focused checks to run after the current B78 retry completes: picture-atlas
-  mip tests, simulation frame-profile tests, diagnostics recorder tests, then
-  the Android branch workflow (launcher tests, Rust regression gate and ARM64
-  package). Do not push new commits while they would cancel run `47143420541`.
+- B79 run `47150343429` validated launcher tests, but both Rust jobs failed to
+  compile because `[u128; 36]: Default` and Serde's derived fixed-array support
+  for `[f64; 36]` were unavailable. The focused source fix now preserves the
+  array API and JSON sequence shape, with length-validation regression tests;
+  rerun all workflow gates before treating B79 as validated.
+- B78 retry completed successfully in run `47143420541`; the run produced the
+  B78 performance APK. B79 validation is pending; no APK performance claims are
+  established until the device workload is repeated.
 - On device, repeat the same B77 map/mod and workload with equivalent renderer,
   camera, speed, AI count, temperature state and build type. Capture startup
   time, FPS/1% lows, frame times, simulation phases, GPU time, RSS/PSS and
