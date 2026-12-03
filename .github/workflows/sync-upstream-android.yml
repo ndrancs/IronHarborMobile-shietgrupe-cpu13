@@ -283,6 +283,11 @@ jobs:
             cargo test --locked -p vera20k --lib -- app::input::android_stylus::
             cargo test --locked -p vera20k --lib -- app::frontend::startup_splash::
             cargo test --locked -p vera20k --lib -- app::diagnostics::thread_load::
+            cargo test --locked -p vera20k-core --lib --features dev-overlays,test-support,tests-sim-trigger -- sim::trigger_runtime::ares_tests::category_scan_counts_only_the_requested_type_and_house
+            cargo test --locked -p vera20k-core --lib --features tests-assets -- assets::mix_hash::tests::mix_hash_matches_padded_crc_without_allocating_folded_names
+            cargo test --locked -p vera20k-core --lib --features dev-overlays,test-support,tests-sim-c-g -- sim::game_entity::voxel_recoil::tests::inline_recoil_keeps_the_record_ceiling_and_old_wire_encoding
+            cargo test --locked -p vera20k --lib --features tests-app -- app::diagnostics::perf_recorder::tests::a_new_recorder_creates_no_file_until_a_frame_is_recorded
+            cargo test --locked -p vera20k --lib --features tests-app-presentation-render -- app::presentation::render::terrain_picture::tests::a_whole_zoom_moves_the_ground_by_the_camera_move_times_the_zoom
           } 2>&1 | tee build-logs/engine-tests.log
 
       - name: Report host compiler cache statistics

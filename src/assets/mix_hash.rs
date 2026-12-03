@@ -61,8 +61,23 @@ static CRC32_TABLE: [u32; 256] = {
 /// Without it, only filenames whose length is a multiple of 4 will match
 /// (e.g., "SNOW.MIX" = 8 chars works, but "LOCAL.MIX" = 9 chars does not).
 pub fn mix_hash(name: &str) -> i32 {
-    let upper: Vec<u8> = name.bytes().map(|b| b.to_ascii_uppercase()).collect();
-    crc_engine(&upper) as i32
+    let bytes = name.as_bytes();
+    let mut crc = 0xFFFF_FFFF;
+    for &byte in bytes {
+        crc = crc32_update_byte(crc, byte.to_ascii_uppercase());
+    }
+
+    // Apply Westwood's padding to the folded bytes without materializing an
+    // uppercase copy. MIX lookups run throughout archive/resource loading.
+    let residue = bytes.len() % 4;
+    if residue != 0 {
+        crc = crc32_update_byte(crc, residue as u8);
+        let fill_char = bytes[bytes.len() - residue].to_ascii_uppercase();
+        for _ in 1..(4 - residue) {
+            crc = crc32_update_byte(crc, fill_char);
+        }
+    }
+    (!crc) as i32
 }
 
 /// `CRCEngine::operator()` @ `0x004A1DE0` over raw bytes: CRC-32 of the
@@ -138,11 +153,16 @@ fn crc32_update(mut crc: u32, data: &[u8]) -> u32 {
     // each byte.
     let mut at = 0;
     while at < data.len() {
-        let index: usize = ((crc ^ data[at] as u32) & 0xFF) as usize;
-        crc = (crc >> 8) ^ CRC32_TABLE[index];
+        crc = crc32_update_byte(crc, data[at]);
         at += 1;
     }
     crc
+}
+
+#[inline]
+fn crc32_update_byte(crc: u32, byte: u8) -> u32 {
+    let index = ((crc ^ byte as u32) & 0xFF) as usize;
+    (crc >> 8) ^ CRC32_TABLE[index]
 }
 
 #[cfg(all(test, tests_assets))]
@@ -167,6 +187,14 @@ mod tests {
     fn test_mix_hash_case_insensitive() {
         assert_eq!(mix_hash("rules.ini"), mix_hash("RULES.INI"));
         assert_eq!(mix_hash("Local.Mix"), mix_hash("LOCAL.MIX"));
+    }
+
+    #[test]
+    fn mix_hash_matches_padded_crc_without_allocating_folded_names() {
+        for name in ["a", "Ab", "cON", "rules.ini", "CONQUER.MIX"] {
+            let folded: Vec<u8> = name.bytes().map(|byte| byte.to_ascii_uppercase()).collect();
+            assert_eq!(mix_hash(name), crc_engine(&folded) as i32, "{name}");
+        }
     }
 
     #[test]
