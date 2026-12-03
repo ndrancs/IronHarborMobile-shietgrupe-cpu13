@@ -2203,6 +2203,7 @@ impl OverlayGrid {
             retained_neighbor_counts,
             foot_neighbor_changes,
             dirty_cells,
+            dirty_cell_index: _,
             #[cfg(test)]
             mutation_epoch,
             wall_plane_epoch,
