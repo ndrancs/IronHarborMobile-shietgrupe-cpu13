@@ -345,6 +345,15 @@ impl SpriteAtlasLoadingJob {
                     .expect("one completion owner")
                     .publish(&mut atlas, 0, std::mem::take(&mut upload.unrenderable));
                 self.upload = None;
+                // Initial Android SHP loading publishes from this worker
+                // message path, not ShpAtlasUpload::finish_drawn. Record the
+                // same post-publication memory checkpoint here so startup
+                // diagnostics include the atlas baseline.
+                #[cfg(target_os = "android")]
+                {
+                    crate::util::android_memory::release_free_memory();
+                    crate::util::android_memory::log_resident("initial sprite atlas publication");
+                }
                 Ok(Poll::Ready(Some(atlas)))
             }
             Err(mpsc::TryRecvError::Empty) => Ok(Poll::Pending),

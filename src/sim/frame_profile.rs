@@ -153,24 +153,31 @@ pub mod phase {
     pub const MOVEMENT: usize = 13;
     pub const FIRING: usize = 14;
     pub const BUILDINGS: usize = 15;
-    pub const BULLETS: usize = 16;
-    pub const EFFECTS: usize = 17;
-    pub const WAKES: usize = 18;
-    pub const VISION: usize = 19;
-    pub const COMBAT: usize = 20;
-    pub const ION_BLASTS: usize = 21;
-    pub const CRATES: usize = 22;
-    pub const PRODUCTION: usize = 23;
-    pub const LATE_AI: usize = 24;
-    pub const OVERLAYS: usize = 25;
-    pub const DEBUG_ASSERTS: usize = 26;
-    pub const ANIMS: usize = 27;
-    pub const SCORE: usize = 28;
-    pub const HASH: usize = 29;
+    /// Structure-only subphases; the building slot holds unclassified work.
+    pub const BUILDING_OPERATIONAL: usize = 16;
+    pub const BUILDING_DAMAGE: usize = 17;
+    pub const BUILDING_ANIMATION: usize = 18;
+    pub const BUILDING_MISSION: usize = 19;
+    pub const BUILDING_PRODUCTION: usize = 20;
+    pub const BUILDING_TAIL: usize = 21;
+    pub const BULLETS: usize = 22;
+    pub const EFFECTS: usize = 23;
+    pub const WAKES: usize = 24;
+    pub const VISION: usize = 25;
+    pub const COMBAT: usize = 26;
+    pub const ION_BLASTS: usize = 27;
+    pub const CRATES: usize = 28;
+    pub const PRODUCTION: usize = 29;
+    pub const LATE_AI: usize = 30;
+    pub const OVERLAYS: usize = 31;
+    pub const DEBUG_ASSERTS: usize = 32;
+    pub const ANIMS: usize = 33;
+    pub const SCORE: usize = 34;
+    pub const HASH: usize = 35;
 }
 
 /// Number of stamped phases per frame.
-pub const PHASE_COUNT: usize = 30;
+pub const PHASE_COUNT: usize = 36;
 
 /// Wire keys for the ledger, indexed by the `phase::*` slots.
 ///
@@ -193,6 +200,12 @@ pub const PHASE_KEYS: [&str; PHASE_COUNT] = [
     "movement",
     "firing",
     "buildings",
+    "building_operational",
+    "building_damage",
+    "building_animation",
+    "building_mission",
+    "building_production",
+    "building_tail",
     "bullets",
     "effects",
     "wakes",
@@ -279,7 +292,7 @@ impl FramePhases {
 }
 
 /// Accumulated phase times for one match (or since the last reset).
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct FrameProfile {
     frames: u64,
     /// Per-phase totals, indexed by the `phase::*` slots.
@@ -292,6 +305,19 @@ pub struct FrameProfile {
     last_phases: Option<FramePhases>,
     /// The most recently completed frame's whole span.
     last_total: Duration,
+}
+
+impl Default for FrameProfile {
+    fn default() -> Self {
+        Self {
+            frames: 0,
+            spans_ns: [0; PHASE_COUNT],
+            total_ns: 0,
+            peak_frame_ns: 0,
+            last_phases: None,
+            last_total: Duration::ZERO,
+        }
+    }
 }
 
 impl FrameProfile {
@@ -390,7 +416,38 @@ pub struct FrameProfileReport {
     /// Measured time the four buckets did not claim (aborted frames).
     pub unmarked_ms: f64,
     /// Per-phase means, indexed by [`PHASE_KEYS`].
+    #[serde(with = "phase_array_serde")]
     pub phases_ms: [f64; PHASE_COUNT],
+}
+
+/// Derived fixed-array support is limited to 32 elements in the toolchain and
+/// Serde versions used by the Android workspace. Keep the indexed Rust API
+/// while using the same JSON sequence shape for the expanded profiling ledger.
+mod phase_array_serde {
+    use serde::{Deserialize, Deserializer, Serialize, Serializer};
+
+    pub fn serialize<S>(
+        values: &[f64; super::PHASE_COUNT],
+        serializer: S,
+    ) -> Result<S::Ok, S::Error>
+    where
+        S: Serializer,
+    {
+        values.as_slice().serialize(serializer)
+    }
+
+    pub fn deserialize<'de, D>(
+        deserializer: D,
+    ) -> Result<[f64; super::PHASE_COUNT], D::Error>
+    where
+        D: Deserializer<'de>,
+    {
+        let values = Vec::<f64>::deserialize(deserializer)?;
+        let length = values.len();
+        values.try_into().map_err(|_| {
+            serde::de::Error::invalid_length(length, &"the configured phase timing count")
+        })
+    }
 }
 
 impl Default for FrameProfileReport {
@@ -530,6 +587,28 @@ mod tests {
         }
     }
 
+    #[test]
+    fn expanded_phase_report_keeps_its_json_sequence_shape() {
+        let mut report = FrameProfileReport::default();
+        report.phases_ms[phase::BUILDING_PRODUCTION] = 1.25;
+        report.phases_ms[phase::HASH] = 2.5;
+
+        let encoded = serde_json::to_value(report).unwrap();
+        assert_eq!(encoded["phases_ms"].as_array().unwrap().len(), PHASE_COUNT);
+        assert_eq!(
+            serde_json::from_value::<FrameProfileReport>(encoded).unwrap(),
+            report
+        );
+    }
+
+    #[test]
+    fn expanded_phase_report_rejects_a_truncated_wire_array() {
+        let encoded = serde_json::to_value(FrameProfileReport::default()).unwrap();
+        let mut encoded = encoded;
+        encoded["phases_ms"].as_array_mut().unwrap().pop();
+        assert!(serde_json::from_value::<FrameProfileReport>(encoded).is_err());
+    }
+
     /// An area inside another pauses it, the outer one resumes afterwards,
     /// and no time is counted twice or lost.
     #[test]
@@ -544,6 +623,10 @@ mod tests {
         clock.split_object_pass(|| {
             let building = area(phase::BUILDINGS);
             {
+                let _building_production = area(phase::BUILDING_PRODUCTION);
+                std::thread::sleep(nap);
+            }
+            {
                 let _scan = area(phase::TARGETING);
                 std::thread::sleep(nap);
             }
@@ -554,6 +637,7 @@ mod tests {
         });
         clock.stamp(phase::UNIT_AI);
         let (phases, total) = clock.finish();
+        assert!(phases.get(phase::BUILDING_PRODUCTION) >= at_least);
         assert!(phases.get(phase::TARGETING) >= at_least);
         assert!(phases.get(phase::BUILDINGS) >= at_least);
         assert!(phases.get(phase::UNIT_AI) >= at_least);

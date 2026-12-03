@@ -400,12 +400,11 @@ pub(super) fn changed_structure_navigation_cells(
 /// Finalize mutable overlay identity, passability, and canonical navigation
 /// before the frame hash is latched.
 ///
-/// `dirty_cells` carries mutations that also re-derive CellClass attributes,
-/// mirroring `OverlayClass::Mark`'s `RecalcAttributes` tail; only its
-/// occupied cells produce an upsert. Identity erasures that native performs
-/// *without* a recalc arrive separately through `take_removed_render_cells`
-/// and cross the boundary as removals, since an upsert list cannot express
-/// one.
+/// Visual dirty cells produce overlay upserts; a separate identity-dirty
+/// receipt carries only mutations whose RecalcAttributes tail was deferred.
+/// Identity erasures that native performs *without* a recalc arrive through
+/// `take_removed_render_cells` and cross the boundary as removals, since an
+/// upsert list cannot express one.
 pub(super) fn finalize_frame_overlays_and_navigation(
     playfield_bounds: Option<PlayfieldBounds>,
     entities: &EntityStore,
@@ -428,40 +427,29 @@ pub(super) fn finalize_frame_overlays_and_navigation(
     let overlay_ready = resolved_terrain.as_ref().is_some() && overlay_registry.is_some();
     if overlay_ready && let Some(grid) = overlay_grid.as_mut() {
         *frame_overlay_removals = grid.take_removed_render_cells();
-        let mut dirty_cells = grid.take_dirty_cells();
-        // Ore growth and other overlay writers can touch one cell repeatedly
-        // before this final projection. At this boundary every writer has
-        // finished, and each recalculation reads the final cell state, so a
-        // duplicate coordinate would repeat identical projection/upsert work.
-        // Keep first-seen order because navigation repairs publish in that
-        // order. Small batches stay allocation-free; large batches use a set
-        // rather than quadratic Vec membership checks.
-        if dirty_cells.len() >= 32 {
-            let mut seen = HashSet::with_capacity(dirty_cells.len());
-            let mut write = 0;
-            for read in 0..dirty_cells.len() {
-                let cell = dirty_cells[read];
-                if seen.insert(cell) {
-                    dirty_cells[write] = cell;
-                    write += 1;
-                }
-            }
-            dirty_cells.truncate(write);
-        }
+        // Keep presentation changes separate from identity changes that still
+        // need terrain Recalc. Density/data-only writes update the overlay
+        // image without reprojecting terrain or navigation.
+        let dirty_cells = grid.take_coalesced_dirty_cells();
+        let attribute_dirty_cells = grid.take_coalesced_attribute_dirty_cells();
         navigation_cells = grid.take_synchronous_navigation_cells();
         // Most frames touch only a handful of cells, where Vec membership is
         // cheaper and allocation-free. Large overlay batches can make the
         // old repeated linear membership check quadratic, so index only those
         // batches while retaining the Vec's deterministic publication order.
-        let mut navigation_cell_index = (dirty_cells
+        let mut navigation_cell_index = (attribute_dirty_cells
             .len()
-            .saturating_mul(navigation_cells.len().saturating_add(dirty_cells.len()))
+            .saturating_mul(
+                navigation_cells
+                    .len()
+                    .saturating_add(attribute_dirty_cells.len()),
+            )
             >= 256)
             .then(|| navigation_cells.iter().copied().collect::<HashSet<_>>());
 
         let terrain = resolved_terrain.as_mut().expect("overlay-ready terrain");
         let registry = overlay_registry.expect("overlay-ready registry");
-        for &(rx, ry) in &dirty_cells {
+        for &(rx, ry) in &attribute_dirty_cells {
             if recalc_overlay_passability(grid, terrain, registry, rx, ry) {
                 append_navigation_cell(&mut navigation_cells, &mut navigation_cell_index, (rx, ry));
             }
@@ -478,6 +466,7 @@ pub(super) fn finalize_frame_overlays_and_navigation(
             }
         }
         grid.recycle_dirty_cells(dirty_cells);
+        grid.recycle_attribute_dirty_cells(attribute_dirty_cells);
     }
 
     if bridge_state_changed {

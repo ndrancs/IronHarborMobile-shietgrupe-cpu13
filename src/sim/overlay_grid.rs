@@ -7,6 +7,8 @@
 //! Dependency rules: depends on map/overlay (OverlayEntry for seeding).
 //! Never depends on render/, ui/, audio/, net/.
 
+use std::collections::HashSet;
+
 use crate::map::authored_overlay::{FinalizedOverlayCell, FinalizedOverlayPayload};
 use crate::map::overlay::{OverlayDataPack, OverlayEntry};
 use crate::map::resolved_terrain::ResolvedTerrainGrid;
@@ -102,10 +104,19 @@ pub struct OverlayGrid {
     retained_neighbor_counts: crate::util::synced::ChunkedVec<u8>,
     #[serde(skip, default)]
     foot_neighbor_changes: crate::sim::cell_neighbors::NeighborCountChanges,
-    /// Cells mutated this tick — drained by Simulation's end-of-frame finalizer
-    /// before the authoritative hash. Not part of game state; never serialized.
+    /// Cells mutated for presentation — drained by Simulation's end-of-frame
+    /// finalizer before the authoritative hash. Not game state or serialized.
     #[serde(skip, default)]
     dirty_cells: Vec<(u16, u16)>,
+    /// Overlay identity writes whose derived terrain attributes still need the
+    /// frame-tail Recalc. Data-only and presentation metadata writes stay out
+    /// of this queue.
+    #[serde(skip, default)]
+    attribute_dirty_cells: Vec<(u16, u16)>,
+    /// Reused membership scratch for coalescing large frame-finalization
+    /// batches. It is not game state and never affects publication order.
+    #[serde(skip, default)]
+    dirty_cell_index: HashSet<(u16, u16)>,
     /// Test-only epoch bumped by mutators that can change overlay identity or
     /// retained neighbor bytes; movement reads `wall_plane_epoch` instead.
     /// Not every internal write bumps it; the public and wall-transaction entry
@@ -154,6 +165,8 @@ impl OverlayGrid {
             retained_neighbor_counts: crate::util::synced::ChunkedVec::filled(0u8, count),
             foot_neighbor_changes: Default::default(),
             dirty_cells: Vec::new(),
+            attribute_dirty_cells: Vec::new(),
+            dirty_cell_index: HashSet::new(),
             #[cfg(test)]
             mutation_epoch: 0,
             wall_plane_epoch: 0,
@@ -195,6 +208,8 @@ impl OverlayGrid {
             retained_neighbor_counts: retained_neighbor_counts.into(),
             foot_neighbor_changes: Default::default(),
             dirty_cells: Vec::new(),
+            attribute_dirty_cells: Vec::new(),
+            dirty_cell_index: HashSet::new(),
             #[cfg(test)]
             mutation_epoch: 0,
             wall_plane_epoch: 0,
@@ -583,7 +598,7 @@ impl OverlayGrid {
         let idx = index_of(self.width, self.height, rx, ry)?;
         let prev = self.cells[idx].overlay_id;
         self.cells[idx] = OverlayCell::default();
-        self.dirty_cells.push((rx, ry));
+        self.mark_cell_dirty((rx, ry), true);
         prev
     }
 
@@ -597,7 +612,7 @@ impl OverlayGrid {
                 wall_owner: None,
                 rubble_building_type: None,
             };
-            self.dirty_cells.push((rx, ry));
+            self.mark_cell_dirty((rx, ry), true);
         }
     }
 
@@ -684,7 +699,7 @@ impl OverlayGrid {
         if let Some(overlay_data) = overlay_data {
             cell.overlay_data = overlay_data;
         }
-        self.dirty_cells.push((rx, ry));
+        self.mark_cell_dirty((rx, ry), true);
         if let Some(terrain) = resolved_terrain {
             terrain.set_runtime_overlay_bridge_identity(rx, ry, overlay_id);
         }
@@ -703,7 +718,7 @@ impl OverlayGrid {
             return false;
         };
         self.cells[idx].rubble_building_type = Some(building_type);
-        self.dirty_cells.push((rx, ry));
+        self.mark_cell_dirty((rx, ry), false);
         true
     }
 
@@ -764,7 +779,7 @@ impl OverlayGrid {
         if !self.write_literal_bridge_state(rx, ry, overlay_data) {
             return false;
         }
-        self.dirty_cells.push((rx, ry));
+        self.mark_cell_dirty((rx, ry), false);
         true
     }
 
@@ -915,7 +930,7 @@ impl OverlayGrid {
                 wall_owner: None,
                 rubble_building_type: None,
             };
-            self.dirty_cells.push((rx, ry));
+            self.mark_cell_dirty((rx, ry), true);
         }
     }
 
@@ -933,7 +948,7 @@ impl OverlayGrid {
         let prev = self.cells[idx].overlay_id;
         self.cells[idx].overlay_id = None;
         self.cells[idx].overlay_data = 0;
-        self.dirty_cells.push((rx, ry));
+        self.mark_cell_dirty((rx, ry), true);
         prev
     }
 
@@ -945,7 +960,10 @@ impl OverlayGrid {
             && self.cells[idx].overlay_id.is_some()
         {
             self.cells[idx].overlay_data = data;
-            self.dirty_cells.push((rx, ry));
+            // ReduceTiberium @ 0x00480A80 updates CellClass+0x11E without a
+            // RecalcAttributes call. The frame still needs a fresh overlay
+            // image, but its identity-derived terrain projection is unchanged.
+            self.mark_cell_dirty((rx, ry), false);
         }
     }
 
@@ -1054,19 +1072,47 @@ impl OverlayGrid {
         std::mem::take(&mut self.synchronous_navigation_cells)
     }
 
-    /// Drain the cells mutated since the last call. Simulation's frame
-    /// finalizer recalculates their attributes and publishes navigation.
+    /// Drain visual mutations since the last call. The frame finalizer uses
+    /// the separate attribute receipt for terrain projection and navigation.
     ///
     /// Drained at the first frame boundary with rules, resolved terrain, and an
     /// overlay registry. Partial-input frames retain it so derived terrain and
     /// navigation cannot miss the mutation. Runtime-only; never serialized.
     pub fn take_dirty_cells(&mut self) -> Vec<(u16, u16)> {
+        self.attribute_dirty_cells.clear();
         std::mem::take(&mut self.dirty_cells)
     }
 
-    /// Return the frame finalizer's drained receipt buffer after it has
-    /// projected the batch. Keeping its allocation avoids growing a new
-    /// coordinate vector on every committed frame with overlay changes.
+    /// Drain cells whose overlay identity still needs terrain projection.
+    /// The frame finalizer consumes these separately from visual updates so
+    /// density and metadata changes do not recalculate navigation inputs.
+    pub(crate) fn take_coalesced_attribute_dirty_cells(&mut self) -> Vec<(u16, u16)> {
+        let mut cells = std::mem::take(&mut self.attribute_dirty_cells);
+        coalesce_cells(&mut cells, &mut self.dirty_cell_index, self.cells.len());
+        cells
+    }
+
+    /// Drain frame dirtiness while keeping only the first occurrence of each
+    /// cell for large batches. Reuses the grid-owned index so recurring ore
+    /// updates do not allocate a temporary hash table every frame.
+    pub(crate) fn take_coalesced_dirty_cells(&mut self) -> Vec<(u16, u16)> {
+        let mut cells = std::mem::take(&mut self.dirty_cells);
+        coalesce_cells(&mut cells, &mut self.dirty_cell_index, self.cells.len());
+        cells
+    }
+
+    /// Keep the identity-recalc buffer for the next finalized frame.
+    pub(crate) fn recycle_attribute_dirty_cells(&mut self, mut cells: Vec<(u16, u16)>) {
+        debug_assert!(self.attribute_dirty_cells.is_empty());
+        cells.clear();
+        if cells.capacity() > self.cells.len().saturating_mul(2) {
+            cells = Vec::new();
+        }
+        self.attribute_dirty_cells = cells;
+    }
+
+    /// Return the frame finalizer's visual receipt buffer. Keeping its
+    /// allocation avoids growing a new coordinate vector on each dirty frame.
     pub(crate) fn recycle_dirty_cells(&mut self, mut cells: Vec<(u16, u16)>) {
         debug_assert!(self.dirty_cells.is_empty());
         cells.clear();
@@ -1074,6 +1120,38 @@ impl OverlayGrid {
             cells = Vec::new();
         }
         self.dirty_cells = cells;
+    }
+
+    /// Record a visual mutation, and optionally its deferred attribute Recalc.
+    fn mark_cell_dirty(&mut self, coord: (u16, u16), recalculate_attributes: bool) {
+        self.dirty_cells.push(coord);
+        if recalculate_attributes {
+            self.attribute_dirty_cells.push(coord);
+        }
+    }
+}
+
+fn coalesce_cells(
+    cells: &mut Vec<(u16, u16)>,
+    index: &mut HashSet<(u16, u16)>,
+    grid_cell_count: usize,
+) {
+    if cells.len() < 32 {
+        return;
+    }
+    index.clear();
+    let mut write = 0;
+    for read in 0..cells.len() {
+        let cell = cells[read];
+        if index.insert(cell) {
+            cells[write] = cell;
+            write += 1;
+        }
+    }
+    cells.truncate(write);
+    index.clear();
+    if index.capacity() > grid_cell_count.saturating_mul(2) {
+        *index = HashSet::new();
     }
 }
 
@@ -1533,7 +1611,7 @@ fn damage_wall_recursive(
         // The native state write preceded the chain. Export a real-cell render
         // mutation only; the shared dummy's pair stays live through its handle.
         if let NativeRuntimeOverlayCell::Real(rx, ry) = target {
-            grid.dirty_cells.push((rx, ry));
+            grid.mark_cell_dirty((rx, ry), true);
             result.changed_cells.push((rx, ry));
             #[cfg(any(test, feature = "test-support"))]
             result.mutations.push(WallMutation {
@@ -2170,6 +2248,8 @@ impl OverlayGrid {
             retained_neighbor_counts,
             foot_neighbor_changes,
             dirty_cells,
+            attribute_dirty_cells,
+            dirty_cell_index: _,
             #[cfg(test)]
             mutation_epoch,
             wall_plane_epoch,
@@ -2184,6 +2264,9 @@ impl OverlayGrid {
             .foot_neighbor_changes
             .clone_from(foot_neighbor_changes);
         mirror.dirty_cells.clone_from(dirty_cells);
+        mirror
+            .attribute_dirty_cells
+            .clone_from(attribute_dirty_cells);
         #[cfg(test)]
         {
             mirror.mutation_epoch = *mutation_epoch;
@@ -2199,6 +2282,17 @@ impl OverlayGrid {
 #[cfg(test)] // shared by test groups
 mod tests {
     use super::*;
+
+    #[test]
+    fn sync_into_copies_pending_attribute_recalculation_cells() {
+        let mut source = OverlayGrid::new(4, 4);
+        let mut mirror = OverlayGrid::new(4, 4);
+        source.mark_cell_dirty((1, 2), true);
+
+        source.sync_into(&mut mirror);
+
+        assert_eq!(mirror.attribute_dirty_cells, [(1, 2)]);
+    }
 
     pub(super) fn retained_wall_plane_for_sources(
         terrain: &ResolvedTerrainGrid,
@@ -2336,6 +2430,26 @@ mod tests {
     }
 
     #[test]
+    fn density_and_bridge_data_updates_do_not_queue_attribute_recalculation() {
+        let mut grid = OverlayGrid::new(4, 4);
+        grid.place_overlay(1, 1, 9, 2);
+        assert_eq!(grid.take_dirty_cells(), [(1, 1)]);
+
+        grid.set_overlay_data(1, 1, 7);
+        assert!(grid.write_crate_mark_data_field(2, 2, 11));
+
+        assert_eq!(
+            grid.take_coalesced_dirty_cells(),
+            [(1, 1), (2, 2)],
+            "both data-only writes still publish their visual changes"
+        );
+        assert!(
+            grid.take_coalesced_attribute_dirty_cells().is_empty(),
+            "CellClass+0x11E writes do not change identity-derived terrain attributes"
+        );
+    }
+
+    #[test]
     fn dirty_cells_preserve_push_order() {
         // Determinism: drain must iterate in push order.
         let mut grid = OverlayGrid::new(10, 10);
@@ -2343,6 +2457,27 @@ mod tests {
         grid.place_overlay(0, 0, 2, 0);
         grid.place_overlay(9, 3, 3, 0);
         assert_eq!(grid.take_dirty_cells(), vec![(5, 5), (0, 0), (9, 3)]);
+    }
+
+    #[test]
+    fn large_frame_dirty_batches_keep_first_seen_order_and_reuse_the_index() {
+        let mut grid = OverlayGrid::new(64, 2);
+        let first_batch: Vec<_> = (0..40).map(|x| (x, 0)).collect();
+        grid.dirty_cells.extend(first_batch.iter().copied());
+        grid.dirty_cells.extend(first_batch.iter().copied());
+
+        assert_eq!(grid.take_coalesced_dirty_cells(), first_batch);
+        let retained_capacity = grid.dirty_cell_index.capacity();
+        assert!(retained_capacity >= 40);
+        assert!(grid.dirty_cell_index.is_empty());
+
+        let second_batch: Vec<_> = (0..40).rev().map(|x| (x, 1)).collect();
+        grid.dirty_cells.extend(second_batch.iter().copied());
+        grid.dirty_cells.extend(second_batch.iter().copied());
+
+        assert_eq!(grid.take_coalesced_dirty_cells(), second_batch);
+        assert_eq!(grid.dirty_cell_index.capacity(), retained_capacity);
+        assert!(grid.dirty_cell_index.is_empty());
     }
 
     #[test]

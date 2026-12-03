@@ -3,6 +3,43 @@
 use super::*;
 use crate::render::picture_atlas::PictureSources;
 
+/// Bound cached decoded picture frames while building a mobile atlas. The
+/// estimate is five bytes per game-pixel canvas texel; a single large file is
+/// kept intact and may exceed the budget.
+#[cfg(target_os = "android")]
+const PICTURE_DECODE_CHUNK_BYTES: u64 = 192 << 20;
+#[cfg(not(target_os = "android"))]
+const PICTURE_DECODE_CHUNK_BYTES: u64 = u64::MAX;
+
+fn picture_decode_chunks(bytes: &[u64], budget: u64) -> Vec<std::ops::Range<usize>> {
+    let mut chunks = Vec::new();
+    let (mut start, mut total) = (0, 0u64);
+    for (index, &size) in bytes.iter().enumerate() {
+        if index > start && total.saturating_add(size) > budget {
+            chunks.push(start..index);
+            (start, total) = (index, 0);
+        }
+        total = total.saturating_add(size);
+    }
+    if start < bytes.len() {
+        chunks.push(start..bytes.len());
+    }
+    chunks
+}
+
+#[cfg(test)]
+mod chunk_tests {
+    use super::picture_decode_chunks;
+
+    #[test]
+    fn decoded_picture_batches_respect_budget_without_splitting_a_file() {
+        assert_eq!(picture_decode_chunks(&[], 10), Vec::<std::ops::Range<usize>>::new());
+        assert_eq!(picture_decode_chunks(&[4, 4, 4], u64::MAX), [0..3]);
+        assert_eq!(picture_decode_chunks(&[4, 4, 4, 4, 4], 10), [0..2, 2..4, 4..5]);
+        assert_eq!(picture_decode_chunks(&[30, 4, 40], 10), [0..1, 1..2, 2..3]);
+    }
+}
+
 pub(crate) fn prepare_sprite_atlas(
     max_texture_dimension_2d: u32,
     entities: &crate::sim::entity_store::EntityStore,
@@ -64,6 +101,7 @@ pub(crate) fn prepare_sprite_atlas_from_object_pairs(
     delta_entities: Option<&[&crate::sim::game_entity::GameEntity]>,
 ) -> PreparedSpriteAtlas {
     let started = Instant::now();
+    let mut stage = started;
     let previous_atlas = existing;
 
     // Step 1: object keys, for the (type, house colour) pairs the atlas has
@@ -137,6 +175,8 @@ pub(crate) fn prepare_sprite_atlas_from_object_pairs(
             }
         }
     }
+    let object_source_setup_ms = stage.elapsed().as_secs_f64() * 1000.0;
+    stage = Instant::now();
     // Frozen DrawAll4D1890 uses a saved body frame and the physical image's
     // second half as its shadow, even when the live Building no longer exists.
     // Reuse the decoded-source owner for both registration and rendering.
@@ -859,6 +899,7 @@ pub(crate) fn prepare_sprite_atlas_from_object_pairs(
         picture_routes.as_ref().map_or_else(Vec::new, |routes| {
             new_keys.iter().map(|key| routes.key(key)).collect()
         });
+    let new_key_count = new_keys.len();
     let picture_of = |index: usize| key_pictures.get(index).and_then(Option::as_ref);
     log::info!(
         "Sprite atlas: {} already resolved, {} new to render, {} total needed",
@@ -982,6 +1023,8 @@ pub(crate) fn prepare_sprite_atlas_from_object_pairs(
             "literal animation palettes require ANIM.PAL".to_string(),
         );
     }
+    let resource_palette_setup_ms = stage.elapsed().as_secs_f64() * 1000.0;
+    stage = Instant::now();
 
     // What the raster needs for each key, decided here, so its frames can be
     // drawn without the simulation, Rules or the asset manager.
@@ -996,6 +1039,7 @@ pub(crate) fn prepare_sprite_atlas_from_object_pairs(
             .unwrap_or_default(),
         harvest_overlay: None,
         max_rows: max_texture_dimension_2d,
+        predecode_indices: previous_atlas.is_some(),
     };
     let mut render_palette_rows: HashMap<
         (SpritePaletteChoice, &str, Option<HouseColorIndex>),
@@ -1076,30 +1120,80 @@ pub(crate) fn prepare_sprite_atlas_from_object_pairs(
             picture_batches =
                 PictureBatch::plan(new_frames, asset_manager, PictureBatch::DECODE_BUDGET);
         } else {
-            // The new frames' pictures, decoded side by side, then the frames
-            // drawn side by side.
-            pictures.prefetch(
-                new_frames.iter().map(|(_, source)| *source),
-                art,
-                asset_manager,
-                theater_name,
-            );
-            let drawn = crate::sim::parallel::map(&new_frames, |(frame, source)| {
-                let house = if frame.deferred {
-                    HouseColor::Deferred
-                } else {
-                    HouseColor::Own
-                };
-                pictures.frame(source, frame.frame, house)
-            });
+            // Decode one bounded group at a time on Android. The rendered
+            // frames needed for atlas packing remain owned by `drawn`, while
+            // the duplicate decoded-file cache is released after each group.
+            let mut file_order = Vec::<crate::render::picture_atlas::PictureFile>::new();
+            let mut file_frames = HashMap::<_, Vec<usize>>::new();
+            let mut file_bytes = Vec::<u64>::new();
+            for (index, (frame, source)) in new_frames.iter().enumerate() {
+                let file = (frame.file.clone(), frame.size);
+                if let Some(indices) = file_frames.get_mut(&file) {
+                    indices.push(index);
+                    continue;
+                }
+                let canvas = source
+                    .decl
+                    .size
+                    .map_or([192, 192], |size| size.map(i32::unsigned_abs));
+                let count = routes.frame_count(source).map_or(1, u64::from);
+                file_bytes.push(
+                    count
+                        .saturating_mul(u64::from(canvas[0]))
+                        .saturating_mul(u64::from(canvas[1]))
+                        .saturating_mul(5),
+                );
+                file_frames.insert(file.clone(), vec![index]);
+                file_order.push(file);
+            }
+            let chunks = picture_decode_chunks(&file_bytes, PICTURE_DECODE_CHUNK_BYTES);
+            let mut drawn: Vec<Option<crate::render::picture_atlas::PictureFrame>> =
+                (0..new_frames.len()).map(|_| None).collect();
+            let mut hd_by_file = HashMap::new();
+            for range in &chunks {
+                let files = &file_order[range.clone()];
+                let mut indices: Vec<usize> = files
+                    .iter()
+                    .flat_map(|file| file_frames[file].iter().copied())
+                    .collect();
+                indices.sort_unstable();
+                pictures.prefetch(
+                    indices.iter().map(|&index| new_frames[index].1),
+                    art,
+                    asset_manager,
+                    theater_name,
+                );
+                let chunk_drawn = crate::sim::parallel::map(&indices, |&index| {
+                    let (frame, source) = &new_frames[index];
+                    let house = if frame.deferred {
+                        HouseColor::Deferred
+                    } else {
+                        HouseColor::Own
+                    };
+                    pictures.frame(source, frame.frame, house)
+                });
+                for (&index, frame) in indices.iter().zip(chunk_drawn) {
+                    drawn[index] = frame;
+                }
+                for file in files {
+                    let first = file_frames[file][0];
+                    if let Some(hd) = pictures.hd_source(new_frames[first].1) {
+                        hd_by_file.insert(file.clone(), hd);
+                    }
+                }
+                if chunks.len() > 1 {
+                    pictures.release(
+                        indices.iter().map(|&index| new_frames[index].1),
+                        files.iter().collect(),
+                    );
+                }
+            }
             // VERA-only, experimental (docs/zoom-one-pass.md): what streams each
             // new frame's file at its own resolution, for a camera zoomed in.
             let mut hd_files = HashSet::new();
-            for (frame, source) in &new_frames {
+            for (frame, _) in &new_frames {
                 let file = (frame.file.clone(), frame.size);
-                if hd_files.insert(file.clone())
-                    && let Some(hd) = pictures.hd_source(source)
-                {
+                if hd_files.insert(file.clone()) && let Some(hd) = hd_by_file.remove(&file) {
                     prepared_pictures.hd_sources.push((file, hd));
                 }
             }
@@ -1129,8 +1223,16 @@ pub(crate) fn prepare_sprite_atlas_from_object_pairs(
             );
         }
     }
-    // The decoded pictures are done with; freeing a map's worth of them takes
-    // a while, so a worker does it.
+    let picture_prepare_ms = stage.elapsed().as_secs_f64() * 1000.0;
+    stage = Instant::now();
+    // The decoded pictures are done with. On Android, release them before
+    // upload allocations begin; elsewhere destruction stays on the worker.
+    #[cfg(target_os = "android")]
+    {
+        drop(pictures);
+        crate::util::android_memory::release_free_memory();
+    }
+    #[cfg(not(target_os = "android"))]
     if prepared_pictures.frames.is_empty() {
         drop(pictures);
     } else {
@@ -1244,6 +1346,17 @@ pub(crate) fn prepare_sprite_atlas_from_object_pairs(
     if load_harvest_overlay {
         raster.harvest_overlay = harvest_overlay_source(asset_manager);
     }
+    let raster_binding_ms = stage.elapsed().as_secs_f64() * 1000.0;
+    log::info!(
+        "Sprite atlas preparation stages: {} object pairs, {} new keys of {} needed; object sources {:.1} ms, resource/palette discovery {:.1} ms, picture preparation {:.1} ms, raster bindings {:.1} ms",
+        new_objects.len(),
+        new_key_count,
+        needed.len(),
+        object_source_setup_ms,
+        resource_palette_setup_ms,
+        picture_prepare_ms,
+        raster_binding_ms,
+    );
 
     PreparedSpriteAtlas::Raster(
         raster,

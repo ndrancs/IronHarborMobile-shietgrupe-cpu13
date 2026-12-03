@@ -256,14 +256,28 @@ impl Simulation {
         registry: Option<&crate::rules::overlay_types::OverlayTypeRegistry>,
         frame_effects: &mut FrameEffects<'_>,
     ) {
-        if self
+        let Some((category, alive, in_limbo)) = self
             .substrate
             .entities
             .get(id)
-            .is_none_or(|entity| !entity.lifecycle.object_alive() || entity.lifecycle.in_limbo())
-        {
+            .map(|entity| {
+                (
+                    entity.category(),
+                    entity.lifecycle.object_alive(),
+                    entity.lifecycle.in_limbo(),
+                )
+            })
+        else {
+            return;
+        };
+        if !alive || in_limbo {
             return;
         }
+        let _building_area = (category == EntityCategory::Structure).then(|| {
+            crate::sim::frame_profile::area(
+                crate::sim::frame_profile::phase::BUILDING_OPERATIONAL,
+            )
+        });
         let Some(operational) = building_operational_state(
             &self.substrate.entities,
             &self.interner,

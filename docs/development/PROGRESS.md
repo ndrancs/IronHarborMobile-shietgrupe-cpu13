@@ -2,7 +2,18 @@
 
 Current authoritative plan: [IRON_HARBOR_MASTER_PLAN.md](IRON_HARBOR_MASTER_PLAN.md).
 
-Updated 2026-12-01. B70 is published on `android-new`; device validation and equivalent performance measurements remain pending.
+Updated 2026-12-03. Performance work uses B76 (`android-new`, `5ed51660e`) as its baseline. No matched device A/B performance result is available, and no FPS, memory, thermal, or battery improvement is claimed.
+
+## 2026-12-03 — B77 verified candidate; B78 in progress
+
+- B76 diagnostics: 3,927 distinct simulation ticks; `sim_total_ms` P95/P99/max 15.47/31.31/97.40 ms; overlay max 83.59 ms; pathfinding max 39.73 ms; building phase spikes 58–73 ms. All-frame `wall_ms` P95/P99 was 17.46/20.29 ms and includes startup/menu. GPU timing was unavailable in the GLES capture.
+- B77 source at `7a8967a08b5865a0ea91af81bf95cfc86fb1a3f8` passed Actions run [47130446302](https://github.com/shietgrupe-cpu13/IronHarborMobile/actions/runs/47130446302): focused Rust regressions, launcher JVM tests, optimized ARM64 native library, APK assembly/signing, package identity, ABI, ZIP and ELF alignment. Artifact [15740071041](https://github.com/shietgrupe-cpu13/IronHarborMobile/actions/runs/47130446302/artifacts/15740071041) is the `B77.perf` APK (93,397,351 bytes; SHA-256 `a27520343f2ce13a43ca677327964474d5e8b7bd627f95fc941d636b71f4f6e4`). sccache reported 335 hits/1 miss for focused tests and 3 hits/2 misses for ARM64 compilation.
+- B77 remains a CI artifact, not a prerelease, because its feature-branch workflow correctly skipped promotion. It has not been installed or tested on device. The widescreen menu is already present in B76 and remains unchanged.
+- B78 candidate separates visual overlay updates from deferred terrain-attribute recalculation. Data-only tiberium density, bridge-state and rubble metadata writes retain visual refreshes but skip the redundant attribute projection; identity-changing operations stay on their prior recalculation path. A focused regression checks queue classification and the finalizer still publishes visual data. Read-only critic found no missing-recalc path; Actions validation remains pending.
+- B78 is set to versionCode 285. Planned APK type is `perf`, published as a prerelease after the candidate is validated and promoted to `android-new`; no stable release is being created. No local compilation or tests were run.
+- Device A/B remains required: repeat B76 conditions with the same device, renderer, mod, map, save, camera, game speed, duration and thermal starting state. Compare FPS/1% lows, frame-time P95/P99, distinct-tick simulation phases, RSS/PSS and temperature. This GLES capture cannot answer GPU utilization.
+- Selectively adapted memory work from merged VERA20K PR #5607 (`f77171ec93bd37cd3cbe7b43de5e0cc0e645334b`): mip levels no longer keep two full CPU copies; picture pages are composed lazily and their upload submissions are nonblocking; Android picture decoding releases duplicate cache data in estimated 192 MiB batches; Bionic memory sampling and best-effort purge run around initial atlas construction. Corrected upstream's `M_PURGE_ALL` value from `-102` (Bionic `M_MEMTAG_TUNING`) to `-104`. Excluded its 4096 page cap because it can drop larger mod art and its per-page GPU wait because it can stall loading. These are source-level adaptations, not measured gains.
+- Added focused Actions filters for the decode batching boundary cases, existing picture-atlas output/mip regressions, and memory-status parsing. Run `47127539419` passed launcher tests but found allocator helpers needed cross-crate public visibility and a frame ID move in the new decode grouping; both fixes are applied for the next run. The previous run `47120512173` also exposed the separate test `Cow` borrow, fixed by owning expected bytes. No local Cargo/Rust/Gradle builds or tests were run.
 
 ## 2026-12-01 — B70: client catalog index and music failure diagnostics
 
