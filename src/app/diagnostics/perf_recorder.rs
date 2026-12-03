@@ -10,6 +10,7 @@
 //! run with no runtime toggle. The two timing ledgers it reads are forced on
 //! by the `perf` cfg (`sim_tick.rs`, `render/mod.rs`).
 
+use std::fmt::Write as _;
 use std::fs::File;
 use std::io::{BufWriter, Write as _};
 use std::path::PathBuf;
@@ -62,6 +63,9 @@ pub(crate) struct PerfRecorder {
     frames: u64,
     /// Own sampler so recording never competes with the dashboard's sampler.
     process: ProcessStatsSampler,
+    /// Reused for every frame so CSV capture does not allocate a vector and
+    /// one String per field at the frame rate.
+    row_buffer: String,
 }
 
 impl Default for PerfRecorder {
@@ -77,6 +81,7 @@ impl PerfRecorder {
             writer,
             frames: 0,
             process: ProcessStatsSampler::default(),
+            row_buffer: String::with_capacity(1024),
         }
     }
 
@@ -113,7 +118,7 @@ impl PerfRecorder {
         }
     }
 
-    /// The CSV header: base columns, then 30 SIM phases + total, 14 render
+    /// The CSV header: base columns, then SIM phases + total, 14 render
     /// phases, 11 path-batch counters, 5 process counters, and the GPU mean.
     fn header() -> String {
         let mut columns = vec![
@@ -150,75 +155,80 @@ impl PerfRecorder {
         format!("{}\n", columns.join(","))
     }
 
-    /// Format one row. `process` is sampled here so the recorder owns it.
-    fn row(&mut self, sample: PerfRow) -> String {
-        let ms = |duration: Duration| format!("{:.3}", duration.as_secs_f64() * 1000.0);
-        let mut values = vec![
-            sample.tick.to_string(),
-            sample.binary_frame.to_string(),
-            format!("{:.3}", sample.wall_ms),
-            sample.objects.to_string(),
-            sample.houses.to_string(),
-        ];
+    /// Format one row into the recorder's reusable buffer. Process statistics
+    /// retain their existing sampling cadence and columns.
+    fn row(&mut self, sample: PerfRow) {
+        let process = self.process.sample();
+        let row = &mut self.row_buffer;
+        row.clear();
+        let _ = write!(
+            row,
+            "{},{},{:.3},{},{}",
+            sample.tick, sample.binary_frame, sample.wall_ms, sample.objects, sample.houses
+        );
         match sample.sim {
             Some((phases, total)) => {
                 for slot in 0..PHASE_KEYS.len() {
-                    values.push(ms(phases.get(slot)));
+                    let _ = write!(row, ",{:.3}", phases.get(slot).as_secs_f64() * 1000.0);
                 }
-                values.push(ms(total));
+                let _ = write!(row, ",{:.3}", total.as_secs_f64() * 1000.0);
             }
-            None => values.extend(std::iter::repeat_n(String::new(), PHASE_KEYS.len() + 1)),
+            None => row.extend(std::iter::repeat_n(',', PHASE_KEYS.len() + 1)),
         }
         match sample.render {
-            Some(phases) => values.extend(
-                phases
-                    .spans()
-                    .into_iter()
-                    .map(|span| format!("{:.3}", span.as_secs_f64() * 1000.0)),
-            ),
-            None => values.extend(std::iter::repeat_n(String::new(), RENDER_PHASE_KEYS.len())),
+            Some(phases) => {
+                for span in phases.spans() {
+                    let _ = write!(row, ",{:.3}", span.as_secs_f64() * 1000.0);
+                }
+            }
+            None => row.extend(std::iter::repeat_n(',', RENDER_PHASE_KEYS.len())),
         }
         match sample.path {
-            Some(path) => values.extend([
-                path.waiting.to_string(),
-                path.searched.to_string(),
-                path.answered.to_string(),
-                path.left_out.to_string(),
-                path.steps.to_string(),
-                path.urgency2_steps.to_string(),
-                path.urgency1_steps.to_string(),
-                format!("{:.3}", path.last_ms),
-                format!("{:.3}", path.mean_ms),
-                format!("{:.3}", path.peak_ms),
-                path.samples.to_string(),
-            ]),
-            None => values.extend(std::iter::repeat_n(String::new(), 11)),
+            Some(path) => {
+                let _ = write!(
+                    row,
+                    ",{},{},{},{},{},{},{},{:.3},{:.3},{:.3},{}",
+                    path.waiting,
+                    path.searched,
+                    path.answered,
+                    path.left_out,
+                    path.steps,
+                    path.urgency2_steps,
+                    path.urgency1_steps,
+                    path.last_ms,
+                    path.mean_ms,
+                    path.peak_ms,
+                    path.samples
+                );
+            }
+            None => row.extend(std::iter::repeat_n(',', 11)),
         }
-        let process = self.process.sample();
-        values.extend([
-            format!("{:.2}", process.cpu_percent),
-            process.cpu_cores.to_string(),
-            process.threads.to_string(),
-            format!("{:.1}", process.working_set_mb),
-            format!("{:.1}", process.peak_working_set_mb),
-        ]);
-        values.push(
-            sample
-                .gpu_ms
-                .map_or_else(String::new, |ms| format!("{ms:.3}")),
+        let _ = write!(
+            row,
+            ",{:.2},{},{},{:.1},{:.1}",
+            process.cpu_percent,
+            process.cpu_cores,
+            process.threads,
+            process.working_set_mb,
+            process.peak_working_set_mb
         );
-        format!("{}\n", values.join(","))
+        if let Some(gpu_ms) = sample.gpu_ms {
+            let _ = write!(row, ",{gpu_ms:.3}");
+        } else {
+            row.push(',');
+        }
+        row.push('\n');
     }
 
     pub(crate) fn record(&mut self, sample: PerfRow) {
         if self.writer.is_none() {
             return;
         }
-        // Build the row first: it mutably borrows self (process sampler). Only
-        // then take the writer, so the two mutable borrows do not overlap.
-        let row = self.row(sample);
+        // Build the row first, then write the reusable buffer. The recorder
+        // never retains a borrow of its process sampler while using the file.
+        self.row(sample);
         let failed = match self.writer.as_mut() {
-            Some(writer) => writer.write_all(row.as_bytes()).is_err(),
+            Some(writer) => writer.write_all(self.row_buffer.as_bytes()).is_err(),
             None => return,
         };
         if failed {
@@ -307,14 +317,23 @@ mod tests {
             writer: None,
             frames: 0,
             process: ProcessStatsSampler::default(),
+            row_buffer: String::with_capacity(1024),
         };
-        let with = recorder.row(perf_row(true));
-        let cells: Vec<&str> = with.trim_end().split(',').collect();
-        // Base 5, then 30 sim phases + total all present when snapshot exists.
+        recorder.row(perf_row(true));
+        let cells: Vec<&str> = recorder.row_buffer.trim_end().split(',').collect();
+        // Base 5, then every sim phase + total all present when snapshot exists.
+        assert_eq!(
+            cells.len(),
+            PerfRecorder::header().trim_end().split(',').count()
+        );
         assert_eq!(cells[5], "2.000", "first SIM phase from the snapshot");
         assert_eq!(cells[5 + PHASE_KEYS.len()], "40.000", "SIM total from the snapshot");
-        let without = recorder.row(perf_row(false));
-        let cells: Vec<&str> = without.trim_end().split(',').collect();
+        recorder.row(perf_row(false));
+        let cells: Vec<&str> = recorder.row_buffer.trim_end().split(',').collect();
+        assert_eq!(
+            cells.len(),
+            PerfRecorder::header().trim_end().split(',').count()
+        );
         assert_eq!(cells[5], "", "no snapshot leaves SIM cells blank");
         assert_eq!(cells[5 + PHASE_KEYS.len()], "", "and no SIM total");
         // Both rows keep the base columns and the GPU value.

@@ -153,24 +153,31 @@ pub mod phase {
     pub const MOVEMENT: usize = 13;
     pub const FIRING: usize = 14;
     pub const BUILDINGS: usize = 15;
-    pub const BULLETS: usize = 16;
-    pub const EFFECTS: usize = 17;
-    pub const WAKES: usize = 18;
-    pub const VISION: usize = 19;
-    pub const COMBAT: usize = 20;
-    pub const ION_BLASTS: usize = 21;
-    pub const CRATES: usize = 22;
-    pub const PRODUCTION: usize = 23;
-    pub const LATE_AI: usize = 24;
-    pub const OVERLAYS: usize = 25;
-    pub const DEBUG_ASSERTS: usize = 26;
-    pub const ANIMS: usize = 27;
-    pub const SCORE: usize = 28;
-    pub const HASH: usize = 29;
+    /// Structure-only subphases; the building slot holds unclassified work.
+    pub const BUILDING_OPERATIONAL: usize = 16;
+    pub const BUILDING_DAMAGE: usize = 17;
+    pub const BUILDING_ANIMATION: usize = 18;
+    pub const BUILDING_MISSION: usize = 19;
+    pub const BUILDING_PRODUCTION: usize = 20;
+    pub const BUILDING_TAIL: usize = 21;
+    pub const BULLETS: usize = 22;
+    pub const EFFECTS: usize = 23;
+    pub const WAKES: usize = 24;
+    pub const VISION: usize = 25;
+    pub const COMBAT: usize = 26;
+    pub const ION_BLASTS: usize = 27;
+    pub const CRATES: usize = 28;
+    pub const PRODUCTION: usize = 29;
+    pub const LATE_AI: usize = 30;
+    pub const OVERLAYS: usize = 31;
+    pub const DEBUG_ASSERTS: usize = 32;
+    pub const ANIMS: usize = 33;
+    pub const SCORE: usize = 34;
+    pub const HASH: usize = 35;
 }
 
 /// Number of stamped phases per frame.
-pub const PHASE_COUNT: usize = 30;
+pub const PHASE_COUNT: usize = 36;
 
 /// Wire keys for the ledger, indexed by the `phase::*` slots.
 ///
@@ -193,6 +200,12 @@ pub const PHASE_KEYS: [&str; PHASE_COUNT] = [
     "movement",
     "firing",
     "buildings",
+    "building_operational",
+    "building_damage",
+    "building_animation",
+    "building_mission",
+    "building_production",
+    "building_tail",
     "bullets",
     "effects",
     "wakes",
@@ -544,6 +557,10 @@ mod tests {
         clock.split_object_pass(|| {
             let building = area(phase::BUILDINGS);
             {
+                let _building_production = area(phase::BUILDING_PRODUCTION);
+                std::thread::sleep(nap);
+            }
+            {
                 let _scan = area(phase::TARGETING);
                 std::thread::sleep(nap);
             }
@@ -554,6 +571,7 @@ mod tests {
         });
         clock.stamp(phase::UNIT_AI);
         let (phases, total) = clock.finish();
+        assert!(phases.get(phase::BUILDING_PRODUCTION) >= at_least);
         assert!(phases.get(phase::TARGETING) >= at_least);
         assert!(phases.get(phase::BUILDINGS) >= at_least);
         assert!(phases.get(phase::UNIT_AI) >= at_least);

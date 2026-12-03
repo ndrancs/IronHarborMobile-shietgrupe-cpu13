@@ -1322,6 +1322,9 @@ fn techno_ai_shell(
     // `0x0043FE56`, whose early block consumes it. Only a structure writes it.
     let mut turret_rotate_sample = false;
     if category == EntityCategory::Structure {
+        let _building_damage_area = crate::sim::frame_profile::area(
+            crate::sim::frame_profile::phase::BUILDING_DAMAGE,
+        );
         update_building_damage_fire(
             sim.object_placement_scope_depth(),
             &mut sim.substrate,
@@ -1484,6 +1487,9 @@ fn techno_ai_shell(
             techno_common_post(sim, id, rules, &mut ctx.effects);
         }
         EntityCategory::Structure => {
+            let _building_production_area = crate::sim::frame_profile::area(
+                crate::sim::frame_profile::phase::BUILDING_PRODUCTION,
+            );
             // Building43FC39 damage-fire (run above, before the warp
             // update) and43FD2C ProduceCash precede the shared Techno call
             // at43FE56. A yellow-crossing selfheal must not retire damage
@@ -1496,6 +1502,10 @@ fn techno_ai_shell(
                 sim.session.binary_frame(),
                 id,
                 rules,
+            );
+            drop(_building_production_area);
+            let _building_animation_area = crate::sim::frame_profile::area(
+                crate::sim::frame_profile::phase::BUILDING_ANIMATION,
             );
             // UpdateAnimation's depot raise (`0x00450A86..0x00450B34`) runs
             // just before its InfantryAbsorb block (`0x00450B34`).
@@ -1587,6 +1597,10 @@ fn techno_ai_shell(
             building_missions::update_animation(sim, id, rules);
             // The ready check after UpdateAnimation (`0x0043FE27`).
             building_missions::ready_commence(&sim.session, &mut sim.substrate, id, true);
+            drop(_building_animation_area);
+            let _building_mission_area = crate::sim::frame_profile::area(
+                crate::sim::frame_profile::phase::BUILDING_MISSION,
+            );
             if !techno_common_steps(
                 sim,
                 id,
@@ -1619,6 +1633,10 @@ fn techno_ai_shell(
             if !techno_after_acquisition(sim, id, rules, ctx, outcome) {
                 return;
             }
+            drop(_building_mission_area);
+            let _building_tail_area = crate::sim::frame_profile::area(
+                crate::sim::frame_profile::phase::BUILDING_TAIL,
+            );
             // The Gattling block after the Techno AI (`0x0043FE5B..0x0043FF8B`).
             techno_common_post(sim, id, rules, &mut ctx.effects);
             // Ares BuildingClass_Update_SensorArray10016E30 (hook43FE69),
@@ -1772,6 +1790,9 @@ fn techno_ai_shell(
                         &mut ctx.effects,
                     );
             }
+            let _building_production_area = crate::sim::frame_profile::area(
+                crate::sim::frame_profile::phase::BUILDING_PRODUCTION,
+            );
             crate::sim::production::update_repair_and_power(
                 sim,
                 rules,
@@ -1795,6 +1816,7 @@ fn techno_ai_shell(
                     &mut ctx.effects,
                 );
             }
+            drop(_building_production_area);
             // BuildingClass::Update consumes the shared C4/PostMortem latch at
             // its late tail. Keep the forced receiver inline in this object's
             // LogicVector visit so nested death effects precede the next slot.

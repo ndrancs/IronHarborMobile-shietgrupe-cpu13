@@ -101,6 +101,7 @@ pub(crate) fn prepare_sprite_atlas_from_object_pairs(
     delta_entities: Option<&[&crate::sim::game_entity::GameEntity]>,
 ) -> PreparedSpriteAtlas {
     let started = Instant::now();
+    let mut stage = started;
     let previous_atlas = existing;
 
     // Step 1: object keys, for the (type, house colour) pairs the atlas has
@@ -174,6 +175,8 @@ pub(crate) fn prepare_sprite_atlas_from_object_pairs(
             }
         }
     }
+    let object_source_setup_ms = stage.elapsed().as_secs_f64() * 1000.0;
+    stage = Instant::now();
     // Frozen DrawAll4D1890 uses a saved body frame and the physical image's
     // second half as its shadow, even when the live Building no longer exists.
     // Reuse the decoded-source owner for both registration and rendering.
@@ -896,6 +899,7 @@ pub(crate) fn prepare_sprite_atlas_from_object_pairs(
         picture_routes.as_ref().map_or_else(Vec::new, |routes| {
             new_keys.iter().map(|key| routes.key(key)).collect()
         });
+    let new_key_count = new_keys.len();
     let picture_of = |index: usize| key_pictures.get(index).and_then(Option::as_ref);
     log::info!(
         "Sprite atlas: {} already resolved, {} new to render, {} total needed",
@@ -1019,6 +1023,8 @@ pub(crate) fn prepare_sprite_atlas_from_object_pairs(
             "literal animation palettes require ANIM.PAL".to_string(),
         );
     }
+    let resource_palette_setup_ms = stage.elapsed().as_secs_f64() * 1000.0;
+    stage = Instant::now();
 
     // What the raster needs for each key, decided here, so its frames can be
     // drawn without the simulation, Rules or the asset manager.
@@ -1217,6 +1223,8 @@ pub(crate) fn prepare_sprite_atlas_from_object_pairs(
             );
         }
     }
+    let picture_prepare_ms = stage.elapsed().as_secs_f64() * 1000.0;
+    stage = Instant::now();
     // The decoded pictures are done with. On Android, release them before
     // upload allocations begin; elsewhere destruction stays on the worker.
     #[cfg(target_os = "android")]
@@ -1338,6 +1346,17 @@ pub(crate) fn prepare_sprite_atlas_from_object_pairs(
     if load_harvest_overlay {
         raster.harvest_overlay = harvest_overlay_source(asset_manager);
     }
+    let raster_binding_ms = stage.elapsed().as_secs_f64() * 1000.0;
+    log::info!(
+        "Sprite atlas preparation stages: {} object pairs, {} new keys of {} needed; object sources {:.1} ms, resource/palette discovery {:.1} ms, picture preparation {:.1} ms, raster bindings {:.1} ms",
+        new_objects.len(),
+        new_key_count,
+        needed.len(),
+        object_source_setup_ms,
+        resource_palette_setup_ms,
+        picture_prepare_ms,
+        raster_binding_ms,
+    );
 
     PreparedSpriteAtlas::Raster(
         raster,

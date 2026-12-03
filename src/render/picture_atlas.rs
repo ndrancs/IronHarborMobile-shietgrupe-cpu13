@@ -1337,7 +1337,6 @@ fn mip_chain(level0: &[u8], size: [u32; 2], channels: usize, levels: u32) -> Vec
     for _ in 1..levels {
         let next = size.map(|side| (side / 2).max(1));
         let level_len = size[0] as usize * size[1] as usize * channels;
-        let mut out = Vec::with_capacity(next[0] as usize * next[1] as usize * channels);
         for y in 0..next[1] {
             for x in 0..next[0] {
                 let mut sum = [0u32; 4];
@@ -1349,11 +1348,10 @@ fn mip_chain(level0: &[u8], size: [u32; 2], channels: usize, levels: u32) -> Vec
                         sum[channel] += u32::from(chain[at + channel]);
                     }
                 }
-                out.extend(sum[..channels].iter().map(|total| ((total + 2) / 4) as u8));
+                chain.extend(sum[..channels].iter().map(|total| ((total + 2) / 4) as u8));
             }
         }
         from += level_len;
-        chain.extend_from_slice(&out);
         size = next;
     }
     chain
