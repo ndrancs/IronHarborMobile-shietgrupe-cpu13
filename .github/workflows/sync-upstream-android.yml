@@ -260,6 +260,9 @@ jobs:
             cargo test --locked -p vera20k --lib -- render::sprite_atlas_tests::object_and_remap_coverage_are_separate_and_follow_the_world
             cargo test --locked -p vera20k --lib -- render::sprite_atlas_tests::the_atlas_check_asks_for_the_full_check_only_for_an_uncovered_look
             cargo test --locked -p vera20k --lib -- render::sprite_atlas_tests::growth_predecode_shares_physical_frames_and_obeys_its_memory_budget
+            cargo test --locked -p vera20k --lib -- render::sprite_atlas::prepare::chunk_tests::decoded_picture_batches_respect_budget_without_splitting_a_file
+            cargo test --locked -p vera20k --lib -- render::picture_atlas::tests::
+            cargo test --locked -p vera20k --lib -- util::android_memory::tests::parses_process_peak_and_current_resident_memory
             cargo test --locked -p vera20k --lib -- render::unit_atlas::tests::changed_unit_demand_excludes_unchanged_world_models
             cargo test --locked -p vera20k-core --lib --features tests-util -- util::config::tests::music_library_is_a_sibling_of_android_config_and_shared_profile_files
             cargo test --locked -p vera20k-core --lib --features tests-util -- util::save_storage::tests::

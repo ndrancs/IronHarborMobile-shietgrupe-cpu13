@@ -898,8 +898,7 @@ impl SpriteAtlas {
             batch.write_picture_ramps(queue, &ramps);
         }
         let new: Vec<_> = frames.iter().map(|(id, _)| id.clone()).collect();
-        let mut pages =
-            crate::render::picture_atlas::pack_picture_pages(frames, max_side).into_iter();
+        let mut pages = crate::render::picture_atlas::pack_picture_pages(frames, max_side);
         while let Some(page) = pages.next() {
             let index = self.pages.len();
             let Ok(page_byte) = u8::try_from(index) else {
@@ -908,14 +907,14 @@ impl SpriteAtlas {
                     page.frames.len()
                 );
                 // Every file left out, this page's and the later ones'.
-                let files: std::collections::BTreeSet<&str> = std::iter::once(&page)
-                    .chain(pages.as_slice())
-                    .flat_map(|page| &page.frames)
-                    .map(|(frame, _)| frame.id.file.as_str())
+                let files: std::collections::BTreeSet<String> = std::iter::once(page)
+                    .chain(pages)
+                    .flat_map(|page| page.frames)
+                    .map(|(frame, _)| frame.id.file)
                     .collect();
                 for file in files {
                     crate::rules::art_problems::report(
-                        file,
+                        &file,
                         "Picture=",
                         "the sprite atlas has no page left for it",
                         "it draws nothing",
@@ -951,6 +950,8 @@ impl SpriteAtlas {
                 page.page.size[1],
                 page.page.scale
             );
+            #[cfg(target_os = "android")]
+            queue.submit(std::iter::empty());
         }
         // A new frame no page took (too large, or no page left) draws nothing.
         for id in new {
@@ -3428,7 +3429,13 @@ impl ShpAtlasUpload {
             atlas.append_pictures(device, queue, batch, drawn);
         }
         atlas.append_pictures(device, queue, batch, pictures);
+        let initial = upload.initial;
         upload.publish(atlas, previous_count, unrenderable);
+        #[cfg(target_os = "android")]
+        if initial {
+            crate::util::android_memory::release_free_memory();
+            crate::util::android_memory::log_resident("initial sprite atlas publication");
+        }
         true
     }
 

@@ -922,6 +922,19 @@ impl PictureSources {
         }
     }
 
+    /// Release decoded picture data for completed atlas batches. Decoded
+    /// frames still held by another owner remain alive through their `Arc`.
+    pub(crate) fn release<'s>(
+        &mut self,
+        sources: impl IntoIterator<Item = &'s PictureSource>,
+        files: std::collections::HashSet<&PictureFile>,
+    ) {
+        for source in sources {
+            self.decoded.remove(source);
+        }
+        self.files.retain(|file, _| !files.contains(file));
+    }
+
     /// Frame `frame` of `source`'s picture as the atlas keeps it, at game
     /// pixels ([`GamePictureFrames::page_sprite`]), house colour as `house`
     /// says; None when it draws nothing, or when [`Self::frames`] or
@@ -1314,12 +1327,16 @@ pub(crate) struct PagedFrame {
 }
 
 /// `levels` mip levels of `level0`, `channels` bytes a texel: each the 2x2
-/// mean of the level above, one after another, level 0 first.
+/// mean of the level above, one after another, level 0 first. Each new level
+/// reads from the output chain, avoiding a second full copy of `level0`.
 fn mip_chain(level0: &[u8], size: [u32; 2], channels: usize, levels: u32) -> Vec<u8> {
-    let mut chain = level0.to_vec();
-    let (mut level, mut size) = (level0.to_vec(), size);
+    let capacity = level0.len() + level0.len() / 3 + channels * levels as usize;
+    let mut chain = Vec::with_capacity(capacity);
+    chain.extend_from_slice(level0);
+    let (mut from, mut size) = (0, size);
     for _ in 1..levels {
         let next = size.map(|side| (side / 2).max(1));
+        let level_len = size[0] as usize * size[1] as usize * channels;
         let mut out = Vec::with_capacity(next[0] as usize * next[1] as usize * channels);
         for y in 0..next[1] {
             for x in 0..next[0] {
@@ -1327,16 +1344,17 @@ fn mip_chain(level0: &[u8], size: [u32; 2], channels: usize, levels: u32) -> Vec
                 for (dx, dy) in [(0, 0), (1, 0), (0, 1), (1, 1)] {
                     let sx = (x * 2 + dx).min(size[0] - 1);
                     let sy = (y * 2 + dy).min(size[1] - 1);
-                    let at = (sy * size[0] + sx) as usize * channels;
+                    let at = from + (sy * size[0] + sx) as usize * channels;
                     for channel in 0..channels {
-                        sum[channel] += u32::from(level[at + channel]);
+                        sum[channel] += u32::from(chain[at + channel]);
                     }
                 }
                 out.extend(sum[..channels].iter().map(|total| ((total + 2) / 4) as u8));
             }
         }
+        from += level_len;
         chain.extend_from_slice(&out);
-        (level, size) = (out, next);
+        size = next;
     }
     chain
 }
@@ -1347,10 +1365,13 @@ fn mip_chain(level0: &[u8], size: [u32; 2], channels: usize, levels: u32) -> Vec
 ///
 /// Art of each page scale packs onto pages of its own, a page side of at
 /// most `max_side / scale` game pixels.
+///
+/// Compose pages lazily so callers can upload and drop each page before the
+/// next page's full-resolution buffers are allocated.
 pub(crate) fn pack_picture_pages(
     frames: Vec<(PictureFrameId, PictureFrame)>,
     max_side: u32,
-) -> Vec<PackedPicturePage> {
+) -> impl Iterator<Item = PackedPicturePage> {
     // A browser adapter can advertise 16384. A page that size needs over a
     // GiB of upload buffers. Normally use at most 2048, but preserve a
     // larger single sprite when the actual adapter supports it.
@@ -1381,8 +1402,7 @@ pub(crate) fn pack_picture_pages(
     }
     by_scale
         .into_iter()
-        .flat_map(|(scale, group)| pack_scale(group, max_side, scale))
-        .collect()
+        .flat_map(move |(scale, group)| pack_scale(group, max_side, scale))
 }
 
 /// [`pack_picture_pages`] for frames of one page `scale`.
@@ -1390,7 +1410,7 @@ fn pack_scale(
     mut frames: Vec<(PictureFrameId, PictureFrame)>,
     max_side: u32,
     scale: u32,
-) -> Vec<PackedPicturePage> {
+) -> impl Iterator<Item = PackedPicturePage> {
     let page_side = max_side / scale;
     frames.sort_by_key(|(_, frame)| std::cmp::Reverse(frame.sprite.size[1]));
     let mut placed: Vec<Vec<((PictureFrameId, PictureFrame), [u32; 2])>> = Vec::new();
@@ -1432,7 +1452,7 @@ fn pack_scale(
     placed
         .into_iter()
         .zip(extents)
-        .map(|(frames, extent)| {
+        .map(move |(frames, extent)| {
             let sprites: Vec<(&PageSprite, [u32; 2])> = frames
                 .iter()
                 .map(|((_, frame), at)| (&frame.sprite, *at))
@@ -1456,7 +1476,6 @@ fn pack_scale(
                     .collect(),
             }
         })
-        .collect()
 }
 
 /// Copy a `size` plane of `channels` bytes a texel to `at` on a page plane
@@ -1698,7 +1717,7 @@ mod tests {
     /// frame no page fits is left out.
     #[test]
     fn pictures_pack_in_shelves_with_a_gap_around_each_and_keep_their_texels() {
-        let pages = pack_picture_pages(
+        let pages: Vec<_> = pack_picture_pages(
             vec![
                 plain_frame(0, [3, 1], 10),
                 plain_frame(1, [2, 2], 20),
@@ -1708,7 +1727,8 @@ mod tests {
                 plain_frame(4, [1, 37], 50),
             ],
             40,
-        );
+        )
+        .collect();
         assert_eq!(
             placements(&pages),
             [vec![(3, [2, 2]), (2, [14, 2]), (1, [36, 2]), (0, [2, 34])]]
@@ -1725,10 +1745,11 @@ mod tests {
         assert!(page.house.is_none());
 
         // Two frames that do not share a 20 page.
-        let pages = pack_picture_pages(
+        let pages: Vec<_> = pack_picture_pages(
             vec![plain_frame(0, [10, 10], 1), plain_frame(1, [10, 10], 2)],
             20,
-        );
+        )
+        .collect();
         assert_eq!(placements(&pages), [vec![(0, [2, 2])], vec![(1, [2, 2])]]);
         assert_eq!(pages[1].page.size, [14, 14]);
     }
@@ -1766,7 +1787,8 @@ mod tests {
                 sprite,
             },
         );
-        let pages = pack_picture_pages(vec![placed, plain_frame(9, [1, 1], 7)], 64);
+        let pages: Vec<_> = pack_picture_pages(vec![placed, plain_frame(9, [1, 1], 7)], 64)
+            .collect();
         assert_eq!(pages.len(), 2, "1x and 2x art pack apart");
         assert_eq!(pages[0].page.scale, 1);
         let page = &pages[1].page;
@@ -1825,7 +1847,7 @@ mod tests {
             canvas: shrunk.canvas,
             sprite: hd(&shrunk, HouseColor::Deferred).unwrap(),
         };
-        let pages = pack_picture_pages(vec![(id, frame)], 64);
+        let pages: Vec<_> = pack_picture_pages(vec![(id, frame)], 64).collect();
         assert_eq!(pages[0].frames[0].1, [2, 2]);
         let page = &pages[0].page;
         let house = page.house.as_ref().unwrap();

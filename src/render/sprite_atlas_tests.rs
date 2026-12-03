@@ -265,7 +265,8 @@ fn browser_picture_batches_bound_decoded_canvases_and_keep_frame_aliases() {
         let last = index + 1 == count;
         buffered.coalesce(&mut result, last);
         if last {
-            let pages = crate::render::picture_atlas::pack_picture_pages(result.frames, 64);
+            let pages: Vec<_> =
+                crate::render::picture_atlas::pack_picture_pages(result.frames, 64).collect();
             assert_eq!(pages.len(), 1);
             assert_eq!(pages[0].frames.len(), 4);
         } else {
@@ -3571,7 +3572,7 @@ fn physical_frames_share_initial_indices_without_merging_logical_palettes_or_off
                 [s.offset_x, s.offset_y],
                 s.canvas_rect,
                 s.extended,
-                s.indices(),
+                s.indices().into_owned(),
             )
         })
         .collect();
