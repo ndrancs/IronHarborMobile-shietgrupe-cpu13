@@ -2248,6 +2248,7 @@ impl OverlayGrid {
             retained_neighbor_counts,
             foot_neighbor_changes,
             dirty_cells,
+            attribute_dirty_cells,
             dirty_cell_index: _,
             #[cfg(test)]
             mutation_epoch,
@@ -2263,6 +2264,9 @@ impl OverlayGrid {
             .foot_neighbor_changes
             .clone_from(foot_neighbor_changes);
         mirror.dirty_cells.clone_from(dirty_cells);
+        mirror
+            .attribute_dirty_cells
+            .clone_from(attribute_dirty_cells);
         #[cfg(test)]
         {
             mirror.mutation_epoch = *mutation_epoch;
@@ -2278,6 +2282,17 @@ impl OverlayGrid {
 #[cfg(test)] // shared by test groups
 mod tests {
     use super::*;
+
+    #[test]
+    fn sync_into_copies_pending_attribute_recalculation_cells() {
+        let mut source = OverlayGrid::new(4, 4);
+        let mut mirror = OverlayGrid::new(4, 4);
+        source.mark_cell_dirty((1, 2), true);
+
+        source.sync_into(&mut mirror);
+
+        assert_eq!(mirror.attribute_dirty_cells, [(1, 2)]);
+    }
 
     pub(super) fn retained_wall_plane_for_sources(
         terrain: &ResolvedTerrainGrid,
