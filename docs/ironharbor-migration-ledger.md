@@ -7,12 +7,12 @@ The protected checkout `E:\VERA20K-ANDROID` remains untouched.
 
 | Input | Full SHA | Finding |
 |---|---|---|
-| Upstream `origin/main` | `738c7c723fc7353350156892d4c249c43c16e938` | Pinned upstream base merged into the isolated integration candidate. |
-| Fork integration branch | `7887b220cfb625a29b875482840c9efbfd84faa9` | Latest fetched `integration/upstream-android-refresh`; added the diagnostics handoff. |
-| Fork `vera20k-fork/android-new` | `490c4e149c2d10ec97962ec14d42ea9a55895b73` | Protected source snapshot; B80, versionCode 287. |
+| Upstream `origin/main` | `dcdbae109ebf216047bd8571da45856a1b125929` | Fetched Dec 4 and merged into the candidate at `3c8258b28b65728b6d9d6720166a5745c3e210b6`. |
+| Fork integration branch | `6140c7957c7620ccd057136e5f24a89d84445a3f` | Remote integration head at fetch; local B83 candidate advances it. |
+| Fork `vera20k-fork/android-new` | `490c4e149c2d10ec97962ec14d42ea9a55895b73` | Protected source snapshot; left unchanged. |
 | Merge base | `750360cfbc2828d3de0756deea613afe56ad29ba` | Shared history. |
 | Fork initial worktree | `052949d91111e1a72aa4c6f9102a9e06c9fb7123` | Dirty and containing untracked local data; left unchanged. |
-| Candidate HEAD | Frozen and recorded by the next Actions run | Isolated on `integration/upstream-android-refresh`; `android-new` remains unchanged. |
+| Candidate HEAD | `3c8258b28b65728b6d9d6720166a5745c3e210b6` | Isolated on `integration/upstream-android-refresh`; `android-new` remains unchanged. |
 
 Fetched divergence is 510 upstream-only and 215 fork-only ancestry commits; cherry-mark identifies 26 patch-equivalent commits. These counts include merges, documentation and bookkeeping and are not feature counts.
 
@@ -57,11 +57,19 @@ This is the current reconciliation state, not a claim that all 215 fork-only com
 - The candidate restores config snapshot parsing, profile-preserving edits and Mental Omega identity suggestions on their owning modules, and resolves the pinned-mod root from the engine's selected data-root owner. Config discovery prefers run-local, then shared `Config/config.toml`, the legacy shared root file and executable directory.
 - The migration run used no native reuse because its Rust source changed; the optimized ARM64 build completed in 28m49s. Local Cargo/Gradle compilation is prohibited by the project workflow; validation is via GitHub Actions.
 - Diagnostics implementation is in progress: essential capture is always on; optional frame sampling defaults off and is handed from launcher to native startup; engine logs rotate at 2 MiB with two retained rotations; CSVs are bound to a session manifest and capped at 8 MiB each/20 MiB history; exports require a manifest for current CSVs and label unassociated history legacy/unknown. The launcher offers current-session export, explicit full history and scoped confirmed clear. See `docs/ironharbor-diagnostics.md`.
-- The owner supplied two fresh B82 archives on December 4. They show a 628-row Vulkan recording while its manifest says advanced diagnostics were off, zero Android CPU/RSS/thread samples, and a no-CSV session left `active` after return. The source-level fixes now bind Android resource sampling to `/proc/self`, mark the manifest when a fresh CSV is created, and finalize no-recording sessions on state drop. Focused regression cases cover the off path and live proc counters; Actions validation is pending.
-- That B82 recording reports a 12.46 ms `wall_ms` p95, 25.30 ms sampled GPU p95, a 308 ms first frame, and 14–15 passes in two submissions on Vulkan. The B81 Vulkan and GLES ZIPs shared one older CSV, so there is not yet a valid matched comparison proving that the fresh build is slower. Treat user-observed slowdown as unresolved until a clean same-device run/profile and the corrected mode manifest are available.
-- Latest upstream main was fetched to `044b181ebf0476f5475d82a8173f10af770c65fd`; the pinned migration base `738c7c723fc7353350156892d4c249c43c16e938` is 20 commits behind and zero commits ahead. The separate `integration/selective-upstream-20261203` worktree belongs to other ongoing work and was left untouched. Do not call the candidate fully current until the 20-commit delta is reconciled and validated.
+- The owner supplied two fresh B82 archives on December 4. They show a 628-row Vulkan recording while its manifest says advanced diagnostics were off, zero Android CPU/RSS/thread samples, and a no-CSV session left `active` after return. The candidate fixes bind Android resource sampling to `/proc/self`, set the manifest mode when a new CSV is created, and finalize no-recording sessions on state drop. The CSV proves optional recording was active for part of the first run despite the false manifest; do not use it as an advanced-off baseline.
+- The instrumented B82 CSV reports 8.61 ms `wall_ms` median / 12.46 ms p95, 11.85 ms sampled GPU median / 25.30 ms p95, 112/580 GPU samples above 16.67 ms, a 29.87 ms maximum GPU sample, and a 308 ms first frame. The B81 Vulkan and GLES ZIPs shared one stale CSV. Tick counts are not FPS and omit game speed and pauses. A clean matched-device comparison is still required; no candidate speed claim is made.
+- Upstream advanced from `738c7c723fc7353350156892d4c249c43c16e938` to `dcdbae109ebf216047bd8571da45856a1b125929` (21 commits, 316 changed paths). The candidate now merges that exact current main. The merge auto-resolved the only three overlapping paths (`src/app/frame.rs`, `src/app/match_runtime/sim_tick.rs`, `src/app/process_assets.rs`); the Android cursor/render updates, diagnostics/session context and interrupted-frame handling remain in their separate owners. Current-upstream Actions run `47343859565` has Linux and Windows test jobs successful; other jobs were still running when recorded.
+- Candidate fix commit `390b6fbba` adds a test-only `ProcessStatsSampler::was_sampled` observation hook so the advanced-off regression test no longer reaches into the owner's private field, bumps the internal candidate to B83 / versionCode 290, and pins the workflow to the fetched upstream SHA. Local `rustfmt` is unavailable; `git diff --check` passed. The previous candidate run `47344810551` failed compilation in two diagnostics-perf filters on the private-field test access; its result is superseded by the current-upstream candidate and validation is pending.
 
 ## Validation, artifacts and gates
+
+### Current-upstream candidate (December 4, 2026)
+
+- Integration merge: upstream `dcdbae109ebf216047bd8571da45856a1b125929`; candidate merge commit `3c8258b28b65728b6d9d6720166a5745c3e210b6`.
+- Internal package identity is prepared as `B83-MIGRATION`, versionCode 290, application ID `org.ironharbor.mobile`. No release publication or `android-new` promotion is authorized or performed.
+- The superseded CI run `47344810551` identified a compile-only test error at `src/app/diagnostics/perf_recorder.rs:481`: a sibling test accessed private `ProcessStatsSampler.last_instant`. The replacement uses a test-only observation method on the owning sampler. Re-run the exact diagnostics filters and all candidate gates on the frozen current-upstream SHA.
+- Physical-device validation remains pending. Install B83 over the signed B82 only when the owner is ready; compare with Advanced Performance Diagnostics OFF and use a separate explicitly labeled ON run. B82's existing recorded run is not an off-mode baseline.
 
 | Gate | State | Evidence needed |
 |---|---|---|

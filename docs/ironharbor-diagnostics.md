@@ -127,14 +127,19 @@ the same Xiaomi 2412DPC0AG / Mali-G720 MC7 device, map and 30-slot skirmish.
 - The completed session's CSV reports `wall_ms` median 8.61 ms and p95 12.46 ms,
   while sampled `gpu_ms` median is 11.85 ms and p95 25.30 ms. The engine log records
   14 passes / 2 submissions on frame 1, 13 on frames 2–3, and a later maximum of 15
-  passes / 2 submissions. The first frame is reported at 308 ms; the early CSV rows
-  attribute substantial CPU time to initial sidebar and other rendering work.
+  passes / 2 submissions. Excluding the first row, 112 of 580 GPU samples exceed
+  16.67 ms and the peak is 29.87 ms. The first frame is reported at 308 ms; the early
+  CSV rows attribute substantial CPU time to initial sidebar and other rendering work.
 - The following export has no CSV, as expected for the recorded off mode, but its
   session manifest still says `active` after the launcher reports return from game.
   Session finalization now runs even without a performance writer.
 
-These observations do not prove that the candidate is slower overall. Both B81
-archives reused the same 6,233-row CSV, dated before those B81 sessions, so it cannot
-serve as a matched Vulkan or OpenGL baseline. The fresh B82 rows are a short workload;
-GPU p95 and the first-frame stall warrant follow-up, but a controlled repeated-device
-comparison is still required to attribute a regression or claim an improvement.
+The fresh CSV proves that optional recording was active for at least part of the first
+B82 session; its `advanced_diagnostics=false` manifest was inaccurate. Treat its frame
+and tick timings as instrumented data, not an ordinary advanced-off shipping baseline.
+The second session, with no CSV, is the expected off-mode path, but it contains no
+independent frame-time sample. Both B81 archives reused the same 6,233-row CSV dated
+before those sessions, so B81 has no matched CSV baseline either. The B81/B82 replay
+tick counts are not FPS measurements and omit game speed and pause time. A controlled
+repeated-device comparison is still required before attributing the slowdown or claiming
+an improvement.

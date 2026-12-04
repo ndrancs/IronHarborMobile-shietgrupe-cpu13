@@ -1241,14 +1241,12 @@ jobs:
 
           $build_description
 
-          ## What's new since B79
+          ## What's new since B82
 
-          - Whole-zoom camera scrolling reuses the retained ground image; fractional zoom and HD tile/overlay invalidation keep their existing redraw behavior.
-          - Ares unit-existence scans use the entity-category index, and voxel recoil state is stored inline without a per-recoil heap allocation.
-          - INI/MIX hashing streams Westwood padding and folds MIX filename bytes without allocating a temporary uppercase copy.
-          - Performance CSV output opens on the first recorded frame and retains its reusable row buffer.
-          - Animation and discovery follow-up drains retain their owned buffers while preserving nested anim-first order.
-          - B79 diagnostics, memory work and all protected Iron Harbor mobile functionality remain included.
+          - Refreshes the engine to upstream ${UPSTREAM_SHA}, including the latest simulation architecture and gameplay fixes.
+          - Corrects Android process sampling and diagnostic session completion/reporting.
+          - Preserves the Iron Harbor launcher, gestures, configurable HUD, filesystem, mods, and existing performance work.
+          - No FPS or memory improvement is claimed without matched device measurements.
 
           ## Build metadata
 
