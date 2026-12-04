@@ -69,6 +69,10 @@ jobs:
           git fetch origin +refs/heads/android-new:refs/remotes/origin/android-new
           base_sha="$(git rev-parse HEAD)"
           upstream_sha="$(git rev-parse upstream/main)"
+          if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch && "$GITHUB_REF_NAME" == integration/upstream-android-refresh ]]; then
+            upstream_sha="3e48710a661dcc982c4633f10a075b0baf9b020c"
+            git cat-file -e "$upstream_sha^{commit}"
+          fi
           changed=false
           promote=false
           if [[ "$GITHUB_EVENT_NAME" == schedule || "$GITHUB_REF_NAME" == android-new ]]; then
