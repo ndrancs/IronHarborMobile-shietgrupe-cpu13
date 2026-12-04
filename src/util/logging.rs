@@ -224,6 +224,9 @@ pub fn set_session_perf_csv(file_name: &str) {
         return;
     }
     update_session_property("perf_csv", file_name);
+    // A session that actually produced a performance recording was running
+    // advanced diagnostics, even if an earlier manifest snapshot was stale.
+    update_session_property("advanced_diagnostics", "true");
     }
     #[cfg(not(target_os = "android"))]
     let _ = file_name;

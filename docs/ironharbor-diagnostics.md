@@ -16,6 +16,11 @@
   performance panel retains its own user-visible sampling behavior. Timestamp-query
   markers and readbacks are disabled before frame encoding while both the panel and
   advanced diagnostics are off.
+- Process CPU, RSS/peak RSS and thread sampling use the current Android process's
+  `/proc/self` counters; unsupported platforms still report zero instead of guessed
+  values. A session that creates a fresh performance CSV marks advanced diagnostics
+  enabled in the manifest. The session is marked completed when the engine state is
+  dropped even when optional recording never opened a writer.
 - Session manifest: `perf/current-session.properties` names the current session and
   its exact CSV. Current-session exports include this manifest beside that CSV. A
   fresh game logger removes the old pointer before startup; CSV modification times
@@ -101,3 +106,35 @@ of about 545 ms on OpenGL ES (28 passes, 4 submissions) and 341 ms on Vulkan (14
 2 submissions). These are single-session observations, not a controlled comparison;
 the B82 source disables optional pass timing and per-frame pass messages by default,
 but does not claim a measured frame-time improvement.
+
+## B82 device-log follow-up (December 4, 2026)
+
+The two newest IHLOGS exports were `1RG_-CjYeYpBVTvQdnM-K_yxiAFIqfsNz` (13:15 UTC,
+completed Vulkan session) and `1daQro_7XNQe0WcUJzQ3GXYXfsNP_-RKd` (13:16 UTC,
+subsequent Vulkan session). Both identify B82 source `88bc15ca3d9c589628e9ab22e67ff75862411d43`,
+the same Xiaomi 2412DPC0AG / Mali-G720 MC7 device, map and 30-slot skirmish.
+
+- The first session exported 628 CSV rows despite `advanced_diagnostics=false` in its
+  manifest, and its engine log says that a performance CSV was opened and a 523-tick
+  deterministic diagnostic replay was flushed. The session flag and artifacts
+  contradict each other; recording is optional and does not replace multiplayer
+  synchronization or checksums. CSV creation now records the actual mode. The next
+  device export must confirm the corrected manifest and whether advanced collection
+  follows the launcher's selected value.
+- Android process counters were all zero in that CSV because Android had fallen
+  through to the unsupported-platform sampler. Android now uses the `/proc/self`
+  implementation shared with Linux.
+- The completed session's CSV reports `wall_ms` median 8.61 ms and p95 12.46 ms,
+  while sampled `gpu_ms` median is 11.85 ms and p95 25.30 ms. The engine log records
+  14 passes / 2 submissions on frame 1, 13 on frames 2–3, and a later maximum of 15
+  passes / 2 submissions. The first frame is reported at 308 ms; the early CSV rows
+  attribute substantial CPU time to initial sidebar and other rendering work.
+- The following export has no CSV, as expected for the recorded off mode, but its
+  session manifest still says `active` after the launcher reports return from game.
+  Session finalization now runs even without a performance writer.
+
+These observations do not prove that the candidate is slower overall. Both B81
+archives reused the same 6,233-row CSV, dated before those B81 sessions, so it cannot
+serve as a matched Vulkan or OpenGL baseline. The fresh B82 rows are a short workload;
+GPU p95 and the first-frame stall warrant follow-up, but a controlled repeated-device
+comparison is still required to attribute a regression or claim an improvement.

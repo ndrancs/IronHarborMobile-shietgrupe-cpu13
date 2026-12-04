@@ -406,16 +406,15 @@ fn retain_perf_history(directory: &std::path::Path) {
 impl Drop for PerfRecorder {
     fn drop(&mut self) {
         self.flush();
-        if let Some(manifest) = &self.session_manifest {
-            let _ = manifest;
-            crate::util::logging::finish_diagnostic_session("completed");
-        }
+        crate::util::logging::finish_diagnostic_session("completed");
     }
 }
 
 #[cfg(all(test, tests_app))]
 mod tests {
     use super::*;
+
+    static ADVANCED_MODE_TEST_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
     #[test]
     fn phase_key_tables_are_consistent() {
@@ -455,12 +454,44 @@ mod tests {
 
     #[test]
     fn advanced_sampling_stays_off_until_explicitly_enabled() {
+        let _guard = ADVANCED_MODE_TEST_LOCK
+            .lock()
+            .unwrap_or_else(|error| error.into_inner());
+        let was_enabled = advanced_diagnostics_enabled();
         set_advanced_diagnostics_enabled(false);
         assert!(!advanced_diagnostics_enabled());
         set_advanced_diagnostics_enabled(true);
         assert!(advanced_diagnostics_enabled());
+        set_advanced_diagnostics_enabled(was_enabled);
+    }
+
+    #[test]
+    fn advanced_off_does_not_poll_or_create_a_recording() {
+        let _guard = ADVANCED_MODE_TEST_LOCK
+            .lock()
+            .unwrap_or_else(|error| error.into_inner());
+        let was_enabled = advanced_diagnostics_enabled();
         set_advanced_diagnostics_enabled(false);
-        assert!(!advanced_diagnostics_enabled());
+
+        let mut recorder = PerfRecorder::new();
+        recorder.record_frame(16.0, RenderPhases::default(), None);
+
+        assert!(!recorder.opened);
+        assert!(recorder.writer.is_none());
+        assert!(recorder.process.last_instant.is_none());
+        assert_eq!(recorder.frames, 0);
+        set_advanced_diagnostics_enabled(was_enabled);
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn process_sampling_reads_linux_proc_metrics() {
+        let mut sampler = ProcessStatsSampler::default();
+        let sample = sampler.sample();
+
+        assert!(sample.working_set_mb > 0.0);
+        assert!(sample.peak_working_set_mb >= sample.working_set_mb);
+        assert!(sample.threads > 0);
     }
 
     #[test]
