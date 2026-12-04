@@ -982,6 +982,7 @@ mod tests {
     #[test]
     fn mid_run_rotation_keeps_only_the_two_newest_closed_slices() {
         let dir = std::env::temp_dir().join(format!("vera20k-log-cap-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         let live = dir.join("ra2.log");
         let mut file = RollingFile::open_with_clock_and_keep(
