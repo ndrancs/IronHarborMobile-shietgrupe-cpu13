@@ -989,8 +989,14 @@ mod tests {
             live, "ra2".to_owned(), 2, pinned_time, 2,
         )
         .unwrap();
-        for _ in 0..5 {
+        for index in 0..5 {
             file.write_line(b"xx").unwrap();
+            let names = std::fs::read_dir(&dir)
+                .unwrap()
+                .flatten()
+                .filter_map(|entry| entry.file_name().into_string().ok())
+                .collect::<Vec<_>>();
+            eprintln!("rotation fixture write {index}: len={} files={names:?}", file.len);
         }
         let archives = std::fs::read_dir(&dir).unwrap()
             .flatten()
