@@ -264,50 +264,48 @@ jobs:
             python -m tools.cargo_run -- test --locked -p vera20k-core --lib --features dev-overlays,test-support -- sim::vision::shroud_knowledge::tests::sparse_viewer_clocks_avoid_default_storage_and_roundtrip
             python -m tools.cargo_run -- test --locked -p vera20k-core --lib --features dev-overlays,test-support -- sim::slave_manager::tests::sparse_slave_link_avoids_default_storage_and_roundtrips
             python -m tools.cargo_run -- test --locked -p vera20k-core --lib --features dev-overlays,test-support -- sim::game_entity::distributed_fire::tests::sparse_distributed_fire_avoids_default_storage_and_roundtrips
-            python -m tools.cargo_run -- test --locked -p vera20k-core --lib --features tests-util -- util::sparse::tests::sparse_equality_compares_values_not_storage_state
-            python -m tools.cargo_run -- test --locked -p vera20k --lib -- app::mods::tests::managed_mod_selection_does_not_treat_descendants_as_profiles
-            python -m tools.cargo_run -- test --locked -p vera20k --lib -- app::persistence::options_profile::tests::launcher_renderer_write_is_narrow_persistent_and_rejects_desktop_only_apis
+            python -m tools.cargo_run -- test --locked -p vera20k-core --lib --features tests-util -- util::sparse::tests::
+            python -m tools.cargo_run -- test --locked -p vera20k --lib -- app::mods::tests::
+            python -m tools.cargo_run -- test --locked -p vera20k --lib -- app::persistence::options_profile::tests::
             python -m tools.cargo_run -- test --locked -p vera20k --lib -- app::persistence::options_profile::tests::launcher_graphics_api_update_preserves_unrelated_profile_values
-            python -m tools.cargo_run -- test --locked -p vera20k --lib -- app::persistence::startup_backend::tests::android_renderer_fallback_tries_one_alternate_backend_without_a_cycle
+            python -m tools.cargo_run -- test --locked -p vera20k --lib -- app::persistence::startup_backend::tests::
             python -m tools.cargo_run -- test --locked -p vera20k --lib -- app::input::touch::
             python -m tools.cargo_run -- test --locked -p vera20k --lib -- app::input::camera::
             python -m tools.cargo_run -- test --locked -p vera20k --lib -- app::input::dispatch::android_hud_group_tests::
             python -m tools.cargo_run -- test --locked -p vera20k --lib -- app::input::android_stylus::
             python -m tools.cargo_run -- test --locked -p vera20k --lib -- render::skirmish_shell_chrome::
-            python -m tools.cargo_run -- test --locked -p vera20k --lib -- render::sprite_atlas_tests::object_and_remap_coverage_are_separate_and_follow_the_world
-            python -m tools.cargo_run -- test --locked -p vera20k --lib -- render::sprite_atlas_tests::the_atlas_check_asks_for_the_full_check_only_for_an_uncovered_look
-            python -m tools.cargo_run -- test --locked -p vera20k --lib -- render::sprite_atlas_tests::growth_predecode_shares_physical_frames_and_obeys_its_memory_budget
-            python -m tools.cargo_run -- test --locked -p vera20k --lib -- render::sprite_atlas::prepare::chunk_tests::decoded_picture_batches_respect_budget_without_splitting_a_file
+            python -m tools.cargo_run -- test --locked -p vera20k --lib -- render::sprite_atlas::tests::
+            python -m tools.cargo_run -- test --locked -p vera20k --lib -- render::sprite_atlas_prepare::chunk_tests::
             python -m tools.cargo_run -- test --locked -p vera20k --lib -- render::picture_atlas::tests::
-            python -m tools.cargo_run -- test --locked -p vera20k --lib -- util::android_memory::tests::parses_process_peak_and_current_resident_memory
-            python -m tools.cargo_run -- test --locked -p vera20k --lib -- render::unit_atlas::tests::changed_unit_demand_excludes_unchanged_world_models
-            python -m tools.cargo_run -- test --locked -p vera20k-core --lib --features tests-util -- util::config::tests::music_library_is_a_sibling_of_android_config_and_shared_profile_files
-            python -m tools.cargo_run -- test --locked -p vera20k-core --lib --features tests-util -- util::save_storage::tests::
+            python -m tools.cargo_run -- test --locked -p vera20k-core --lib --features tests-util -- util::android_memory::tests::
+            python -m tools.cargo_run -- test --locked -p vera20k --lib -- render::unit_atlas::tests::
+            python -m tools.cargo_run -- test --locked -p vera20k-core --lib --features tests-util -- util::config::tests::
+            python -m tools.cargo_run -- test --locked -p vera20k-core --lib --features tests-sim-p-s -- sim::snapshot::storage::tests::
             python -m tools.cargo_run -- test --locked -p vera20k --lib -- app::persistence::tests::zlib_storage_writes_a_smaller_file_and_reads_back_the_same_snapshot
             python -m tools.cargo_run -- test --locked -p vera20k --lib -- app::persistence::tests::save_compression_option_drives_the_repository_storage
             python -m tools.cargo_run -- test --locked -p vera20k --lib -- app::persistence::options_profile::tests::save_compression_defaults_off_and_round_trips_from_the_profile
             python -m tools.cargo_run -- test --locked -p vera20k --lib --features tests-audio -- audio::
-            python -m tools.cargo_run -- test --locked -p vera20k --lib --features tests-ui -- app::map_picture::pictures::tests::android_activity_does_not_spawn_the_map_picture_helper
-            python -m tools.cargo_run -- test --locked -p vera20k --lib --features tests-ui -- ui::shell::sound::tests::previous_and_next_captions_use_packaged_vera_translations
+            python -m tools.cargo_run -- test --locked -p vera20k --lib --features tests-ui -- app::map_picture::pictures::tests::
+            python -m tools.cargo_run -- test --locked -p vera20k --lib --features tests-ui -- ui::shell::sound::tests::
             python -m tools.cargo_run -- test --locked -p vera20k-core --lib --features dev-overlays,test-support -- sim::combat::fire_plan_tests::an_entry_after_a_burnt_first_bullet_takes_its_own_id
             python -m tools.cargo_run -- test --locked -p vera20k-core --lib --features dev-overlays,test-support -- sim::combat::fire_error_world::tests::npatch_a_submerged_unit_refuses_a_shore_tree
             python -m tools.cargo_run -- test --locked -p vera20k-core --lib --features dev-overlays,test-support -- sim::combat::fire_error_world::tests::npatch_a_crashing_firer_or_target_is_illegal
-            python -m tools.cargo_run -- test --locked -p vera20k --lib -- app::spawn_probe::tests::campaign_probe_lists_the_authored_missions_without_a_multiplayer_catalog
+            python -m tools.cargo_run -- test --locked -p vera20k --lib -- app::spawn_probe::tests::
             python -m tools.cargo_run -- test --locked -p vera20k --lib -- render::shell_text::tests::keyboard_description_uses_six_full_natural_lines_at_each_scale
             python -m tools.cargo_run -- test --locked -p vera20k-core --lib --features dev-overlays,test-support -- sim::world::bridge_orchestrator::deck_tests::a_detonated_bridge_huts_collapse_reaches_the_frames_end
             python -m tools.cargo_run -- test --locked -p vera20k-core --lib --features dev-overlays,test-support -- sim::ares_firestorm_tests::a_damaged_trench_draws_its_first_frame
             python -m tools.cargo_run -- test --locked -p vera20k --lib -- render::sprite_atlas_tests::an_ares_firestorm_wall_body_holds_every_connection_frame_its_shp_has
             python -m tools.cargo_run -- test --locked -p vera20k --lib -- app::presentation::instances::shp::building_sale_draw_tests::an_ares_trench_sale_holds_its_buildup_at_frame_zero
-            python -m tools.cargo_run -- test --locked -p vera20k --lib -- render::sidebar_smoothing_tests::
+            python -m tools.cargo_run -- test --locked -p vera20k --lib -- render::sidebar_smoothing::tests::
             python -m tools.cargo_run -- test --locked -p vera20k --lib -- app::input::android_stylus::
             python -m tools.cargo_run -- test --locked -p vera20k --lib -- app::frontend::startup_splash::
             python -m tools.cargo_run -- test --locked -p vera20k --lib -- app::diagnostics::thread_load::
             python -m tools.cargo_run -- test --locked -p vera20k-core --lib --features dev-overlays,test-support,tests-sim-trigger -- sim::trigger_runtime::ares_tests::category_scan_counts_only_the_requested_type_and_house
-            python -m tools.cargo_run -- test --locked -p vera20k-core --lib --features tests-assets -- assets::mix_hash::tests::mix_hash_matches_padded_crc_for_mixed_case_residues
+            python -m tools.cargo_run -- test --locked -p vera20k-core --lib --features tests-assets -- assets::mix_hash::tests::
             python -m tools.cargo_run -- test --locked -p vera20k-core --lib --features dev-overlays,test-support,tests-sim-c-g -- sim::game_entity::voxel_recoil::tests::inline_recoil_keeps_the_record_ceiling_and_old_wire_encoding
             python -m tools.cargo_run -- test --locked -p vera20k --lib --features tests-app -- app::diagnostics::perf_recorder::tests::a_new_recorder_creates_no_file_until_a_frame_is_recorded
             python -m tools.cargo_run -- test --locked -p vera20k --lib --features tests-app-presentation-render -- app::presentation::render::terrain_picture::tests::a_whole_zoom_moves_the_ground_by_the_camera_move_times_the_zoom
-            python -m tools.cargo_run -- test --locked -p vera20k-core --lib --features tests-sim-a-b -- sim::anim_class::store::follow_up_buffer_tests::draining_follow_ups_retains_the_store_buffer
+            python -m tools.cargo_run -- test --locked -p vera20k-core --lib --features tests-sim-a-b -- sim::anim_class::tests::
             python -m tools.cargo_run -- test --locked -p vera20k-core --lib --features tests-sim-world-c-o -- sim::world::follow_ups::tests::
           } 2>&1 | tee build-logs/engine-tests.log
           if grep -Fq 'SKIPPED' build-logs/engine-tests.log; then
