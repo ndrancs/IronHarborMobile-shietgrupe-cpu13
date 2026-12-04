@@ -30,6 +30,7 @@ import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.PointerIcon
 import android.view.RoundedCorner
+import android.view.ViewGroup
 import android.view.WindowInsets
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputMethodManager
@@ -109,6 +110,48 @@ class VeraActivity : GameActivity() {
         getSystemService(InputMethodManager::class.java)?.restartInput(view)
     }
 
+    private var autofillOverlay: AutofillOverlayView? = null
+
+    // ---- Virtual Autofill bridge (WOL account fields) ----
+
+    fun jniBeginAutofillFields() {
+        runOnUiThread { autofillOverlay?.beginFields() }
+    }
+
+    fun jniAddAutofillField(
+        id: Int,
+        hint: String,
+        inputType: Int,
+        left: Int,
+        top: Int,
+        width: Int,
+        height: Int,
+        visible: Boolean,
+        text: String,
+    ) {
+        runOnUiThread {
+            autofillOverlay?.addField(id, hint, inputType, left, top, width, height, visible, text)
+        }
+    }
+
+    fun jniEndAutofillFields(focused: Int) {
+        runOnUiThread { autofillOverlay?.endFields(focused) }
+    }
+
+    fun jniHoldAutofill() {
+        runOnUiThread { autofillOverlay?.holdSession() }
+    }
+
+    fun jniCommitAutofill() {
+        runOnUiThread { autofillOverlay?.commitSession() }
+    }
+
+    fun jniCancelAutofill() {
+        runOnUiThread { autofillOverlay?.cancelSession() }
+    }
+
+    private external fun nativeAutofillBatch(ids: IntArray, texts: Array<String>)
+
     override fun onCreate(savedInstanceState: Bundle?) {
         // GameActivity defaults to TYPE_NULL (0), which puts its InputConnection
         // into raw-key mode (fullEditor = false, mForwardKeyEvents = true). Its
@@ -135,6 +178,17 @@ class VeraActivity : GameActivity() {
                 }
             },
         )
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            val overlay = AutofillOverlayView(this) { ids, texts -> nativeAutofillBatch(ids, texts) }
+            addContentView(
+                overlay,
+                ViewGroup.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                ),
+            )
+            autofillOverlay = overlay
+        }
         window.decorView.setOnApplyWindowInsetsListener { _, insets ->
             updateDisplayInsets(insets)
             if (gestureExcluded) setBackGestureExcluded(true)
@@ -528,6 +582,32 @@ class VeraActivity : GameActivity() {
         false
     }
 
+    private var wolCredentials: WolCredentials? = null
+
+    private fun ensureWolCredentials(): WolCredentials? {
+        if (isFinishing || isDestroyed) return null
+        return wolCredentials ?: WolCredentials(this) { requestId, name, password, error ->
+            nativeWolCredential(requestId, name, password, error)
+        }.also { wolCredentials = it }
+    }
+
+    /** Ask the system credential provider for a saved WOL password. */
+    fun requestWolCredential(requestId: Long) {
+        runOnUiThread { ensureWolCredentials()?.request(requestId) }
+    }
+
+    /** Cancel any in-flight WOL saved-password request. */
+    fun cancelWolCredential() {
+        runOnUiThread { wolCredentials?.cancelRequest() }
+    }
+
+    /** Offer a successful WOL sign-in to the system credential provider. */
+    fun saveWolCredential(name: String, password: String) {
+        runOnUiThread { ensureWolCredentials()?.save(name, password) }
+    }
+
+    private external fun nativeWolCredential(requestId: Long, name: String?, password: String?, error: String?)
+
     private val stylusInput = StylusInput(
         this,
         pointer = { event, pencil -> forwardPointer(event, pencil) },
@@ -628,6 +708,7 @@ class VeraActivity : GameActivity() {
 
     override fun onPause() {
         touchHudForeground = false
+        hudHardwarePointerCapture.reset()
         touchHud?.setForeground(false)
         externalHud?.setForeground(false)
         stylusInput.pause()
@@ -635,10 +716,35 @@ class VeraActivity : GameActivity() {
         super.onPause()
     }
 
+    private val hudHardwarePointerCapture = HudHardwarePointerCapture()
+
     override fun dispatchTouchEvent(event: MotionEvent?): Boolean {
-        if (event != null && stylusInput.isHardwarePointer(event)) {
-            if (touchHud?.ownsHardwarePress(event) == true || externalHud?.ownsHardwarePress(event) == true) return super.dispatchTouchEvent(event)
-            stylusInput.forward(event)
+        if (event == null) return super.dispatchTouchEvent(null)
+
+        val action = event.actionMasked
+        val deviceId = event.deviceId
+        if (action == MotionEvent.ACTION_DOWN && hudHardwarePointerCapture.ownsDevice(deviceId)) {
+            // A fresh down after a lost terminal event starts a new Android stream.
+            hudHardwarePointerCapture.reset()
+        }
+        val capturedPointerId = hudHardwarePointerCapture.activePointerId
+        if (capturedPointerId != null && hudHardwarePointerCapture.ownsDevice(deviceId)) {
+            super.dispatchTouchEvent(event)
+            if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) {
+                hudHardwarePointerCapture.finish(deviceId)
+            }
+            return true
+        }
+
+        if (stylusInput.isHardwarePointer(event)) {
+            val hudOwnsDown = action == MotionEvent.ACTION_DOWN &&
+                (touchHud?.ownsHardwarePress(event) == true || externalHud?.ownsHardwarePress(event) == true)
+            if (hudOwnsDown) {
+                hudHardwarePointerCapture.begin(deviceId, event.getPointerId(event.actionIndex))
+                super.dispatchTouchEvent(event)
+            } else {
+                stylusInput.forward(event)
+            }
             return true
         }
         return super.dispatchTouchEvent(event)
@@ -804,6 +910,7 @@ class VeraActivity : GameActivity() {
      * means the activity is really going away.
      */
     override fun onDestroy() {
+        wolCredentials?.cancelRequest()
         zipDialog?.cancel()
         zipDialog = null
         super.onDestroy()

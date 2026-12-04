@@ -22,7 +22,7 @@ on:
         default: false
         required: false
       regression_resume_run_id:
-        description: "Validate only the final four filters after auditing prior successful run 47294114903"
+        description: "Resume the audited regression tail from a matching successful run"
         type: string
         default: ""
         required: false
@@ -50,7 +50,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: "sync-android-${{ github.ref_name }}-${{ github.event_name == 'workflow_dispatch' && inputs.build_type || (github.event_name == 'push' && 'perf' || 'debug') }}-${{ inputs.package_while_validating == true && 'package' || 'validate' }}"
+  group: "sync-android-${{ github.ref_name }}-${{ github.event_name == 'workflow_dispatch' && inputs.build_type || (github.event_name == 'push' && github.ref_name == 'integration/upstream-android-refresh' && 'release' || (github.event_name == 'push' && 'perf' || 'debug')) }}-${{ inputs.package_while_validating == true && 'package' || 'validate' }}"
   cancel-in-progress: true
 
 jobs:
@@ -67,8 +67,9 @@ jobs:
       build_type: ${{ steps.upstream.outputs.build_type }}
       build_profile: ${{ steps.upstream.outputs.build_profile }}
       promote: ${{ steps.upstream.outputs.promote }}
+      remainder_only: ${{ steps.upstream.outputs.remainder_only }}
     env:
-      BUILD_TYPE: "${{ inputs.build_type || (github.event_name == 'push' && github.ref_name == 'integration/upstream-android-refresh' && 'debug' || (github.event_name == 'push' && 'perf' || 'debug')) }}"
+      BUILD_TYPE: "${{ inputs.build_type || (github.event_name == 'push' && github.ref_name == 'integration/upstream-android-refresh' && 'release' || (github.event_name == 'push' && 'perf' || 'debug')) }}"
       PUBLISH_RELEASE: "${{ inputs.publish_release || false }}"
     steps:
       - name: Check out selected candidate (android-new for scheduled runs)
@@ -90,8 +91,8 @@ jobs:
           git fetch origin +refs/heads/android-new:refs/remotes/origin/android-new
           base_sha="$(git rev-parse HEAD)"
           upstream_sha="$(git rev-parse upstream/main)"
-          if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch && "$GITHUB_REF_NAME" == integration/upstream-android-refresh ]]; then
-            upstream_sha="3e48710a661dcc982c4633f10a075b0baf9b020c"
+          if [[ "$GITHUB_REF_NAME" == integration/upstream-android-refresh ]]; then
+            upstream_sha="738c7c723fc7353350156892d4c249c43c16e938"
             git cat-file -e "$upstream_sha^{commit}"
           fi
           changed=false
@@ -121,6 +122,13 @@ jobs:
             exit 1
           fi
           source_sha="$(git rev-parse HEAD)"
+          remainder_only=false
+          if [[ "$GITHUB_EVENT_NAME" == push && "$GITHUB_REF_NAME" == integration/upstream-android-refresh ]]; then
+            changed_paths="$(git diff --name-only 20658ba7cc768e4b9c708eb462c04d470d158fe6 "$source_sha")"
+            if [[ "$changed_paths" == ".github/workflows/sync-upstream-android.yml" ]]; then
+              remainder_only=true
+            fi
+          fi
           build_profile=fast
           if [[ "$BUILD_TYPE" == release || "$BUILD_TYPE" == perf ]]; then build_profile=shipping; fi
           validate=false
@@ -138,6 +146,7 @@ jobs:
             echo "build_type=$BUILD_TYPE"
             echo "build_profile=$build_profile"
             echo "promote=$promote"
+            echo "remainder_only=$remainder_only"
           } >> "$GITHUB_OUTPUT"
           {
             echo "### Frozen Android source"
@@ -176,7 +185,7 @@ jobs:
       needs.prepare.outputs.validate == 'true' &&
       (inputs.package_while_validating != true || needs.prepare.outputs.build_type == 'release') &&
       (inputs.regression_resume_run_id == '' || needs.prepare.outputs.build_type == 'release') &&
-      (github.event_name != 'push' || github.ref_name != 'integration/upstream-android-refresh')
+      (needs.prepare.outputs.remainder_only != 'true' || needs.prepare.outputs.build_type == 'release')
     runs-on: ubuntu-latest
     timeout-minutes: 90
     env:
@@ -391,14 +400,6 @@ jobs:
           if python -m tools.cargo_run -- test --locked -p vera20k-core --lib --features tests-assets -- assets::mix_hash::tests::; then :; else failures+=("filter-$index"); fi
           index=$((index + 1))
           if python -m tools.cargo_run -- test --locked -p vera20k-core --lib --features dev-overlays,test-support,tests-sim-c-g -- sim::game_entity::voxel_recoil::tests::inline_recoil_keeps_the_record_ceiling_and_old_wire_encoding; then :; else failures+=("filter-$index"); fi
-          index=$((index + 1))
-          if python -m tools.cargo_run -- test --locked -p vera20k --lib --features perf,tests-app -- app::diagnostics::perf_recorder::tests::a_new_recorder_creates_no_file_until_a_frame_is_recorded; then :; else failures+=("filter-$index"); fi
-          index=$((index + 1))
-          if python -m tools.cargo_run -- test --locked -p vera20k --lib --features tests-app-presentation-render -- app::presentation::render::terrain_picture::tests::a_whole_zoom_moves_the_ground_by_the_camera_move_times_the_zoom; then :; else failures+=("filter-$index"); fi
-          index=$((index + 1))
-          if python -m tools.cargo_run -- test --locked -p vera20k-core --lib --features tests-sim-a-b -- sim::anim_class::tests::; then :; else failures+=("filter-$index"); fi
-          index=$((index + 1))
-          if python -m tools.cargo_run -- test --locked -p vera20k-core --lib --features tests-sim-world-c-o -- sim::world::follow_ups::tests::; then :; else failures+=("filter-$index"); fi
           echo "Regression filters attempted: $index"
           if grep -Fq 'SKIPPED' build-logs/engine-tests.log; then failures+=("retail-skip"); fi
           if (( ${#failures[@]} > 0 )); then
@@ -432,7 +433,7 @@ jobs:
     needs: prepare
     if: >-
       needs.prepare.outputs.validate == 'true' &&
-      (inputs.regression_resume_run_id != '' || (github.event_name == 'push' && github.ref_name == 'integration/upstream-android-refresh'))
+      (inputs.regression_resume_run_id != '' || (github.event_name == 'push' && needs.prepare.outputs.remainder_only == 'true'))
     runs-on: ubuntu-latest
     steps:
       - name: Check out current candidate
@@ -449,7 +450,7 @@ jobs:
           github-token: ${{ github.token }}
           path: ${{ runner.temp }}/prior-engine
 
-      - name: Verify prior results and all 63 filters
+      - name: Verify prior results and all 68 filters
         env:
           SOURCE_SHA: ${{ needs.prepare.outputs.source_sha }}
           BASE_SHA: 20658ba7cc768e4b9c708eb462c04d470d158fe6
@@ -470,8 +471,10 @@ jobs:
               command = line.split("if ", 1)[1].split("; then", 1)[0]
               args = shlex.split(command)
               current_filters.append(args[-1])
-          if len(current_filters) != 63:
-              raise SystemExit(f"Expected 63 workflow filters, found {len(current_filters)}")
+          matrix = workflow.split("\n  engine-remainder:\n", 1)[1].split("\n  launcher-tests:\n", 1)[0]
+          current_filters.extend(re.findall(r'^\s+filter:\s*"?([^"\n]+)"?\s*$', matrix, re.MULTILINE))
+          if len(current_filters) != 68:
+              raise SystemExit(f"Expected 68 workflow filters, found {len(current_filters)}")
 
           prior_commands = []
           for line in log.splitlines():
@@ -490,7 +493,7 @@ jobs:
           if "SKIPPED" in log or "test result: FAILED" in log or "error: no test matched" not in log:
               raise SystemExit("Prior log contains a skip/assertion failure or lacks the recorded empty filter")
 
-          remaining = current_filters[59:]
+          remaining = current_filters[59:63]
           expected = [
               "app::diagnostics::perf_recorder::tests::a_new_recorder_creates_no_file_until_a_frame_is_recorded",
               "app::presentation::render::terrain_picture::tests::a_whole_zoom_moves_the_ground_by_the_camera_move_times_the_zoom",
@@ -499,9 +502,18 @@ jobs:
           ]
           if remaining != expected:
               raise SystemExit(f"Unexpected unresolved filters: {remaining}")
-          print("All 63 filters accounted for; prior run covered the first 60 in order.")
+          upstream_additions = [
+              "app::shell_wol::login::tests::",
+              "ui::wol_account::tests::",
+              "util::android_autofill::tests::",
+              "util::android_credentials::tests::",
+              "util::android_ime::tests::",
+          ]
+          if current_filters[63:] != upstream_additions:
+              raise SystemExit(f"Unexpected upstream regression additions: {current_filters[63:]}")
+          print("All 68 filters accounted for; prior run covered the first 60 in order.")
           print("Prior log: 412 passed, 0 assertion failures, 1 empty-discovery filter.")
-          print("The final four filters will run in independent matrix jobs.")
+          print("The four previously unresolved filters and five upstream additions run independently.")
           PY
           changed="$(git diff --name-only "$BASE_SHA" "$SOURCE_SHA" | grep -Ev '^\.github/workflows/sync-upstream-android\.yml$' || true)"
           test -z "$changed"
@@ -511,8 +523,9 @@ jobs:
     name: Regression ${{ matrix.name }}
     needs: [prepare, engine-history]
     if: >-
+      always() &&
       needs.prepare.outputs.validate == 'true' &&
-      (inputs.regression_resume_run_id != '' || (github.event_name == 'push' && github.ref_name == 'integration/upstream-android-refresh'))
+      (inputs.regression_resume_run_id != '' || needs.prepare.outputs.remainder_only != 'true')
     runs-on: ubuntu-latest
     timeout-minutes: 60
     strategy:
@@ -535,6 +548,26 @@ jobs:
             package: vera20k-core
             features: tests-sim-world-c-o
             filter: "sim::world::follow_ups::tests::"
+          - name: wol-login
+            package: vera20k
+            features: tests-app
+            filter: "app::shell_wol::login::tests::"
+          - name: wol-account
+            package: vera20k
+            features: tests-ui
+            filter: "ui::wol_account::tests::"
+          - name: android-autofill
+            package: vera20k-core
+            features: tests-util
+            filter: "util::android_autofill::tests::"
+          - name: android-credentials
+            package: vera20k-core
+            features: tests-util
+            filter: "util::android_credentials::tests::"
+          - name: android-ime
+            package: vera20k-core
+            features: tests-util
+            filter: "util::android_ime::tests::"
     env:
       CARGO_TARGET_DIR: ${{ github.workspace }}/target
     steps:
@@ -573,7 +606,7 @@ jobs:
   launcher-tests:
     name: Android launcher tests
     needs: prepare
-    if: needs.prepare.outputs.validate == 'true' && inputs.validation_only != true && (github.event_name != 'push' || github.ref_name != 'integration/upstream-android-refresh')
+    if: needs.prepare.outputs.validate == 'true' && inputs.validation_only != true && needs.prepare.outputs.remainder_only != 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     env:
@@ -642,7 +675,7 @@ jobs:
   arm64-native:
     name: Optimized ARM64 Rust library
     needs: prepare
-    if: needs.prepare.outputs.validate == 'true' && inputs.validation_only != true && (github.event_name != 'push' || github.ref_name != 'integration/upstream-android-refresh')
+    if: needs.prepare.outputs.validate == 'true' && inputs.validation_only != true && needs.prepare.outputs.remainder_only != 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 150
     env:
@@ -903,9 +936,9 @@ jobs:
     needs: [prepare, engine-tests, engine-history, engine-remainder, launcher-tests, arm64-native]
     if: >-
       always() && needs.prepare.outputs.validate == 'true' && inputs.validation_only != true &&
-      (github.event_name != 'push' || github.ref_name != 'integration/upstream-android-refresh') &&
+      needs.prepare.outputs.remainder_only != 'true' &&
       needs.launcher-tests.result == 'success' && needs.arm64-native.result == 'success' &&
-      (needs.prepare.outputs.build_type != 'release' || (needs.engine-tests.result == 'success' && (needs.engine-remainder.result == 'success' || needs.engine-remainder.result == 'skipped')))
+      (needs.prepare.outputs.build_type != 'release' || (needs.engine-tests.result == 'success' && needs.engine-remainder.result == 'success'))
     runs-on: ubuntu-latest
     timeout-minutes: 45
     permissions:

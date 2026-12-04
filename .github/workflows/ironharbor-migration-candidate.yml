@@ -46,7 +46,7 @@ jobs:
           set -euo pipefail
           base_sha="$(git rev-parse HEAD)"
           source_sha="$base_sha"
-          upstream_sha="3e48710a661dcc982c4633f10a075b0baf9b020c"
+          upstream_sha="738c7c723fc7353350156892d4c249c43c16e938"
           build_type="${BUILD_TYPE}"
           {
             echo "base_sha=$base_sha"

@@ -408,6 +408,50 @@ mod tests {
     }
 
     #[test]
+    fn a_heavy_stylus_contact_drags_a_selection_until_release() {
+        let mut pointer = PointerTracker::default();
+        let mut out = Vec::new();
+        let base = PointerEvent {
+            tool: TOOL_STYLUS,
+            x: 40.0,
+            y: 60.0,
+            pressure: 0.6,
+            ..Default::default()
+        };
+        pointer.translate(
+            PointerEvent {
+                action: DOWN,
+                ..base
+            },
+            true,
+            &mut out,
+        );
+        pointer.translate(
+            PointerEvent {
+                action: MOVE,
+                event_time: 16,
+                x: 120.0,
+                ..base
+            },
+            true,
+            &mut out,
+        );
+        pointer.translate(
+            PointerEvent {
+                action: UP,
+                event_time: 32,
+                ..base
+            },
+            true,
+            &mut out,
+        );
+        assert_eq!(
+            mouse_edges(&out),
+            [ElementState::Pressed, ElementState::Released]
+        );
+    }
+
+    #[test]
     fn a_light_first_sample_still_drags_when_the_pressure_rises() {
         let mut pointer = PointerTracker::default();
         let mut out = Vec::new();
@@ -658,6 +702,72 @@ mod tests {
         assert!(mouse_edges(&out).is_empty(), "the pencil does not select");
     }
 
+    #[test]
+    fn a_pencil_wheel_pulse_cancels_a_pending_stylus_press() {
+        let mut pointer = PointerTracker::default();
+        let mut out = Vec::new();
+        let base = PointerEvent {
+            tool: TOOL_STYLUS,
+            x: 40.0,
+            y: 60.0,
+            pressure: 0.6,
+            ..Default::default()
+        };
+        pointer.translate(
+            PointerEvent {
+                action: DOWN,
+                ..base
+            },
+            true,
+            &mut out,
+        );
+        pointer.translate(
+            PointerEvent {
+                tool: TOOL_MOUSE,
+                action: SCROLL,
+                vscroll: -1.0,
+                pencil: true,
+                ..Default::default()
+            },
+            true,
+            &mut out,
+        );
+        pointer.translate(
+            PointerEvent {
+                action: MOVE,
+                event_time: 16,
+                x: 60.0,
+                ..base
+            },
+            true,
+            &mut out,
+        );
+        pointer.translate(
+            PointerEvent {
+                action: MOVE,
+                event_time: 24,
+                x: 100.0,
+                ..base
+            },
+            true,
+            &mut out,
+        );
+        pointer.translate(
+            PointerEvent {
+                action: UP,
+                event_time: 32,
+                ..base
+            },
+            true,
+            &mut out,
+        );
+        assert!(mouse_edges(&out).is_empty(), "the pan does not click");
+        assert!(
+            out.iter()
+                .any(|event| matches!(event, WindowEvent::PanGesture { .. }))
+        );
+    }
+
     /// A heavy pen contact on an input device of its own, as Android numbers
     /// it, rather than the device 0 a hold carries.
     fn pen(action: i32, event_time: i64, x: f32) -> PointerEvent {
@@ -692,5 +802,79 @@ mod tests {
             }
         )));
         assert!(mouse_edges(&out).is_empty(), "the release does not click");
+    }
+
+    #[test]
+    fn a_held_stylus_right_clicks_without_left_clicking() {
+        let mut pointer = PointerTracker::default();
+        let mut out = Vec::new();
+        let base = PointerEvent {
+            tool: TOOL_STYLUS,
+            x: 40.0,
+            y: 60.0,
+            pressure: 0.6,
+            ..Default::default()
+        };
+        pointer.translate(
+            PointerEvent {
+                action: DOWN,
+                ..base
+            },
+            true,
+            &mut out,
+        );
+        pointer.translate(
+            PointerEvent {
+                action: STYLUS_HOLD,
+                event_time: 2000,
+                ..base
+            },
+            true,
+            &mut out,
+        );
+        pointer.translate(
+            PointerEvent {
+                action: UP,
+                event_time: 2100,
+                ..base
+            },
+            true,
+            &mut out,
+        );
+        let right: Vec<_> = out
+            .iter()
+            .filter_map(|event| match event {
+                WindowEvent::MouseInput {
+                    button: MouseButton::Right,
+                    state,
+                    ..
+                } => Some(*state),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(right, [ElementState::Pressed, ElementState::Released]);
+        assert!(mouse_edges(&out).is_empty(), "the hold is not a left click");
+    }
+
+    #[test]
+    fn a_hold_during_a_drag_lets_the_next_drag_press() {
+        let mut pointer = PointerTracker::default();
+        let mut out = Vec::new();
+        pointer.translate(pen(DOWN, 0, 40.0), true, &mut out);
+        pointer.translate(pen(MOVE, 100, 50.0), true, &mut out);
+        pointer.translate(hold_event(50.0, 60.0, 400), true, &mut out);
+        pointer.translate(pen(UP, 500, 50.0), true, &mut out);
+        pointer.translate(pen(DOWN, 600, 40.0), true, &mut out);
+        pointer.translate(pen(MOVE, 700, 80.0), true, &mut out);
+        pointer.translate(pen(UP, 800, 80.0), true, &mut out);
+        assert_eq!(
+            mouse_edges(&out),
+            [
+                ElementState::Pressed,
+                ElementState::Released,
+                ElementState::Pressed,
+                ElementState::Released
+            ]
+        );
     }
 }
