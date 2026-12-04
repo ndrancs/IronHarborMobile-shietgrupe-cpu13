@@ -845,7 +845,7 @@ mod tests {
     }
 
     #[test]
-    fn a_ui_drag_uses_the_same_select_gesture() {
+    fn a_held_ui_drag_uses_the_same_select_gesture() {
         let mut mapper = TouchMouseMapper::new();
         let now = Instant::now();
         let _ =
@@ -853,7 +853,7 @@ mod tests {
 
         let upgrade = names(mapper.translate(
             &touch(1, TouchPhase::Moved, 300.0 + STEP, 400.0),
-            now,
+            now + BOX_HOLD,
             true,
             1.0,
         ));
@@ -989,7 +989,7 @@ mod tests {
         // The surviving finger still selects and clicks normally.
         let upgrade = names(mapper.translate(
             &touch(7, TouchPhase::Moved, 120.0 + STEP, 90.0),
-            now,
+            now + BOX_HOLD,
             true,
             1.0,
         ));
