@@ -44,8 +44,13 @@ public class DiagnosticLogArchiveTest {
         assertTrue(bundle.crashReportIncluded);
 
         try (ZipFile zip = new ZipFile(bundle.file)) {
-            assertArrayEquals(Arrays.copyOf(current, 2 * 1024 * 1024),
-                    readEntry(zip, "logs/ra2.log"));
+            byte[] marker = ("[Earlier bytes omitted; final 2097152 of "
+                    + current.length + " bytes follow.]\n").getBytes(java.nio.charset.StandardCharsets.UTF_8);
+            byte[] expectedLog = new byte[marker.length + 2 * 1024 * 1024];
+            System.arraycopy(marker, 0, expectedLog, 0, marker.length);
+            System.arraycopy(current, current.length - 2 * 1024 * 1024,
+                    expectedLog, marker.length, 2 * 1024 * 1024);
+            assertArrayEquals(expectedLog, readEntry(zip, "logs/ra2.log"));
             assertEquals("current-rotation", new String(readEntry(zip,
                     "logs/" + currentRotation.getName())));
             assertNull(zip.getEntry("logs/ra2.log.1"));
