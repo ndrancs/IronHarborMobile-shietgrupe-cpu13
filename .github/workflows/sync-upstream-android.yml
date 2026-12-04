@@ -295,7 +295,7 @@ jobs:
             python -m tools.cargo_run -- test --locked -p vera20k --lib -- app::spawn_probe::tests::
             python -m tools.cargo_run -- test --locked -p vera20k --lib -- render::shell_text::tests::keyboard_description_uses_six_full_natural_lines_at_each_scale
             python -m tools.cargo_run -- test --locked -p vera20k-core --lib --features dev-overlays,test-support -- sim::world::bridge_orchestrator::deck_tests::a_detonated_bridge_huts_collapse_reaches_the_frames_end
-            python -m tools.cargo_run -- test --locked -p vera20k-core --lib --features dev-overlays,test-support -- sim::ares_firestorm_tests::a_damaged_trench_draws_its_first_frame
+            python -m tools.cargo_run -- test --locked -p vera20k-core --lib --features dev-overlays,test-support -- sim::ares_firestorm::tests::a_damaged_trench_draws_its_first_frame
             python -m tools.cargo_run -- test --locked -p vera20k --lib -- render::sprite_atlas_tests::an_ares_firestorm_wall_body_holds_every_connection_frame_its_shp_has
             python -m tools.cargo_run -- test --locked -p vera20k --lib -- app::presentation::instances::shp::building_sale_draw_tests::an_ares_trench_sale_holds_its_buildup_at_frame_zero
             python -m tools.cargo_run -- test --locked -p vera20k --lib -- render::sidebar_smoothing::tests::
