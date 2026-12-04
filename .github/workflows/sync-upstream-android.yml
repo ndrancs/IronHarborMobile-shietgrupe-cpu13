@@ -16,6 +16,11 @@ on:
         type: string
         default: ""
         required: false
+      package_while_validating:
+        description: "Build an internal debug candidate independently while a separate run validates regressions"
+        type: boolean
+        default: false
+        required: false
       publish_release:
         description: "Publish the validated APK as a GitHub Release (workflow changes may require ANDROID_RELEASE_GITHUB_TOKEN)"
         type: boolean
@@ -157,7 +162,9 @@ jobs:
   engine-tests:
     name: Rust engine regressions
     needs: prepare
-    if: needs.prepare.outputs.validate == 'true'
+    if: >-
+      needs.prepare.outputs.validate == 'true' &&
+      (inputs.package_while_validating != true || needs.prepare.outputs.build_type == 'release')
     runs-on: ubuntu-latest
     timeout-minutes: 90
     env:
