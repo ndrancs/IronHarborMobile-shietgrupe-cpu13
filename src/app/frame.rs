@@ -602,8 +602,11 @@ impl App {
                 // A stopped frame has no suspended native frame to finish and
                 // its world must not run again: Stop goes straight to the shell.
                 if !frame_stopped {
-                    main_tick_admitted =
-                        crate::app::match_runtime::sim_tick::resume_after_network_failure(state);
+                    main_tick_admitted = sim_tick::resume_interrupted_frame(
+                        state,
+                        sim_tick::InterruptedFrame::ChecksumModal,
+                    )
+                    .unwrap_or(false);
                     // Main_Tick55DE4F..55DE71 and Main_Game55CFD0 retain their
                     // independent restart/EXIT/outcome priority after the modal.
                     Self::consume_scenario_restart_request(state);
@@ -1276,21 +1279,15 @@ impl App {
         run: &dyn crate::app::RunHost,
         battlefield_drawn: bool,
     ) {
-        let status_screen_drawn = startup.take_status_drawn();
-        let arrow = !platform.owns_pointer()
-            || if platform.pointer.confined() {
-                // Confined: the game owns the pointer through its
-                // software cursor, so keep the OS cursor hidden everywhere the game
-                // draws one of its own — that leaves a single (software) cursor and
-                // avoids the OS arrow + game arrow flicker at the clip edge. Where
-                // the game draws *no* software cursor (the status screen, and any
-                // debug pause, since the sim is paused and `use_software_cursor`
-                // is false there), surface the OS cursor so a pointer stays
-                // visible. Do NOT gate on `battlefield_drawn`: the sim stops
-                // redrawing while paused, so the battlefield is not "drawn" yet the
-                // debug pause still needs a visible pointer.
-                status_screen_drawn
-                    || !crate::app::state::use_software_cursor(
+        let arrow = platform.hardware_cursor.wants_system_arrow(
+            platform.owns_pointer(),
+            startup.take_status_drawn(),
+            || {
+                let confined = platform.pointer.confined();
+                if confined || battlefield_drawn {
+                    // A confined debug pause still needs the system arrow even
+                    // when the paused simulation has no battlefield draw.
+                    !crate::app::state::use_software_cursor(
                         platform,
                         renderer,
                         shell_art,
@@ -1298,23 +1295,12 @@ impl App {
                         match_state,
                         rules,
                         settings,
-                    )
-            } else {
-                status_screen_drawn
-                    || if battlefield_drawn {
-                        !crate::app::state::use_software_cursor(
-                            platform,
-                            renderer,
-                            shell_art,
-                            frontend,
-                            match_state,
-                            rules,
-                            settings,
-                        ) && match_state.input.cursor_visibility.is_visible()
-                    } else {
-                        match_state.match_presentation.software_cursor.is_none()
-                    }
-            };
+                    ) && (confined || match_state.input.cursor_visibility.is_visible())
+                } else {
+                    match_state.match_presentation.shell_cursor().is_none()
+                }
+            },
+        );
         crate::app::input::hardware_cursor::show(
             platform,
             renderer,
@@ -2019,7 +2005,10 @@ impl App {
                 );
                 if let Some(step) = step {
                     Self::apply_step(state, step);
-                    let _ = sim_tick::resume_trigger_movie_frame(state);
+                    let _ = sim_tick::resume_interrupted_frame(
+                        state,
+                        sim_tick::InterruptedFrame::TriggerMovie,
+                    );
                 }
                 if state.movie_player.is_playing() {
                     crate::app::frontend::movies_credits_render::render_fullscreen_movie(
