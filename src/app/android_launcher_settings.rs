@@ -19,4 +19,5 @@ pub fn set_renderer_preference(settings_dir: &Path, value: &str) -> Result<Strin
         value,
     )
         .map(|api| api.ini_value().to_owned())
+        .map_err(|error| error.to_string())
 }
