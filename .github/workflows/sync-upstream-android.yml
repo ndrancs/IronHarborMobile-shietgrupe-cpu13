@@ -287,7 +287,7 @@ jobs:
             python -m tools.cargo_run -- test --locked -p vera20k --lib -- app::persistence::tests::save_compression_option_drives_the_repository_storage
             python -m tools.cargo_run -- test --locked -p vera20k --lib -- app::persistence::options_profile::tests::save_compression_defaults_off_and_round_trips_from_the_profile
             python -m tools.cargo_run -- test --locked -p vera20k --lib --features tests-audio -- audio::
-            python -m tools.cargo_run -- test --locked -p vera20k --lib --features tests-ui -- app::map_picture::pictures::tests::
+            python -m tools.cargo_run -- test --locked -p vera20k --lib --features tests-app -- app::map_picture::
             python -m tools.cargo_run -- test --locked -p vera20k --lib --features tests-ui -- ui::shell::sound::tests::
             python -m tools.cargo_run -- test --locked -p vera20k-core --lib --features dev-overlays,test-support -- sim::combat::fire_plan_tests::an_entry_after_a_burnt_first_bullet_takes_its_own_id
             python -m tools.cargo_run -- test --locked -p vera20k-core --lib --features dev-overlays,test-support -- sim::combat::fire_error_world::tests::npatch_a_submerged_unit_refuses_a_shore_tree
