@@ -21,6 +21,16 @@ on:
         type: boolean
         default: false
         required: false
+      regression_resume_run_id:
+        description: "Validate only the final four filters after auditing prior successful run 47294114903"
+        type: string
+        default: ""
+        required: false
+      validation_only:
+        description: "Run regression validation without packaging another APK"
+        type: boolean
+        default: false
+        required: false
       publish_release:
         description: "Publish the validated APK as a GitHub Release (workflow changes may require ANDROID_RELEASE_GITHUB_TOKEN)"
         type: boolean
@@ -164,7 +174,8 @@ jobs:
     needs: prepare
     if: >-
       needs.prepare.outputs.validate == 'true' &&
-      (inputs.package_while_validating != true || needs.prepare.outputs.build_type == 'release')
+      (inputs.package_while_validating != true || needs.prepare.outputs.build_type == 'release') &&
+      (inputs.regression_resume_run_id == '' || needs.prepare.outputs.build_type == 'release')
     runs-on: ubuntu-latest
     timeout-minutes: 90
     env:
@@ -415,10 +426,149 @@ jobs:
           if-no-files-found: ignore
           retention-days: 7
 
+  engine-history:
+    name: Audit prior regression results and all filters
+    needs: prepare
+    if: needs.prepare.outputs.validate == 'true' && inputs.regression_resume_run_id != ''
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out current candidate
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          ref: ${{ needs.prepare.outputs.source_sha }}
+          fetch-depth: 0
+
+      - name: Download prior regression log
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: android-new-engine-tests-${{ inputs.regression_resume_run_id }}-1
+          run-id: ${{ inputs.regression_resume_run_id }}
+          github-token: ${{ github.token }}
+          path: ${{ runner.temp }}/prior-engine
+
+      - name: Verify prior results and all 63 filters
+        env:
+          SOURCE_SHA: ${{ needs.prepare.outputs.source_sha }}
+          BASE_SHA: 20658ba7cc768e4b9c708eb462c04d470d158fe6
+        run: |
+          python3 - <<'PY'
+          import ast
+          import re
+          import shlex
+          from pathlib import Path
+
+          workflow = Path(".github/workflows/sync-upstream-android.yml").read_text()
+          log = Path("${{ runner.temp }}/prior-engine/engine-tests.log").read_text(errors="replace")
+          log = re.sub(r"\x1b\[[0-?]*[ -/]*[@-~]", "", log)
+          current_filters = []
+          for line in workflow.split("  engine-history:", 1)[0].splitlines():
+              if "if python -m tools.cargo_run -- test" not in line:
+                  continue
+              command = line.split("if ", 1)[1].split("; then", 1)[0]
+              args = shlex.split(command)
+              current_filters.append(args[-1])
+          if len(current_filters) != 63:
+              raise SystemExit(f"Expected 63 workflow filters, found {len(current_filters)}")
+
+          prior_commands = []
+          for line in log.splitlines():
+              if line.startswith("Command: "):
+                  args = ast.literal_eval(line.removeprefix("Command: "))
+                  prior_commands.append(args[-1])
+          if len(prior_commands) != 60 or prior_commands != current_filters[:60]:
+              raise SystemExit("Prior run does not cover the first 60 current workflow filters in order")
+
+          results = re.findall(r"test result: ok\.\s*(\d+) passed;\s*(\d+) failed", log)
+          passed = sum(int(ok) for ok, _ in results)
+          failed = sum(int(bad) for _, bad in results)
+          empty = sum(int(ok) == 0 for ok, _ in results)
+          if (len(results), passed, failed, empty) != (60, 412, 0, 1):
+              raise SystemExit(f"Unexpected prior results: records={len(results)}, passed={passed}, failed={failed}, empty={empty}")
+          if "SKIPPED" in log or "test result: FAILED" in log or "error: no test matched" not in log:
+              raise SystemExit("Prior log contains a skip/assertion failure or lacks the recorded empty filter")
+
+          remaining = current_filters[59:]
+          expected = [
+              "app::diagnostics::perf_recorder::tests::a_new_recorder_creates_no_file_until_a_frame_is_recorded",
+              "app::presentation::render::terrain_picture::tests::a_whole_zoom_moves_the_ground_by_the_camera_move_times_the_zoom",
+              "sim::anim_class::tests::",
+              "sim::world::follow_ups::tests::",
+          ]
+          if remaining != expected:
+              raise SystemExit(f"Unexpected unresolved filters: {remaining}")
+          print("All 63 filters accounted for; prior run covered the first 60 in order.")
+          print("Prior log: 412 passed, 0 assertion failures, 1 empty-discovery filter.")
+          print("The final four filters will run in independent matrix jobs.")
+          PY
+          changed="$(git diff --name-only "$BASE_SHA" "$SOURCE_SHA" | grep -Ev '^\.github/workflows/sync-upstream-android\.yml$' || true)"
+          test -z "$changed"
+          echo "Candidate differs from the prior tested source only in the Android workflow." >> "$GITHUB_STEP_SUMMARY"
+
+  engine-remainder:
+    name: Regression ${{ matrix.name }}
+    needs: [prepare, engine-history]
+    if: needs.prepare.outputs.validate == 'true' && inputs.regression_resume_run_id != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: perf-recorder
+            package: vera20k
+            features: perf,tests-app
+            filter: app::diagnostics::perf_recorder::tests::a_new_recorder_creates_no_file_until_a_frame_is_recorded
+          - name: terrain-picture
+            package: vera20k
+            features: tests-app-presentation-render
+            filter: app::presentation::render::terrain_picture::tests::a_whole_zoom_moves_the_ground_by_the_camera_move_times_the_zoom
+          - name: animation-class
+            package: vera20k-core
+            features: tests-sim-a-b
+            filter: sim::anim_class::tests::
+          - name: follow-ups
+            package: vera20k-core
+            features: tests-sim-world-c-o
+            filter: sim::world::follow_ups::tests::
+    env:
+      CARGO_TARGET_DIR: ${{ github.workspace }}/target
+    steps:
+      - name: Check out current candidate
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          ref: ${{ needs.prepare.outputs.source_sha }}
+
+      - name: Set up Rust
+        uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # stable
+        with:
+          toolchain: stable
+
+      - name: Cache Rust test artifacts
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          shared-key: android-migration-remainder-${{ matrix.name }}
+
+      - name: Set up compiler cache
+        uses: mozilla-actions/sccache-action@v0.0.9
+
+      - name: Install Linux audio headers
+        run: sudo apt-get update && sudo apt-get install --yes --no-install-recommends pkg-config libasound2-dev
+
+      - name: Run independently audited regression filter
+        env:
+          RUSTC_WRAPPER: sccache
+          SCCACHE_GHA_ENABLED: "true"
+          CARGO_INCREMENTAL: "0"
+          FILTER: ${{ matrix.filter }}
+          PACKAGE: ${{ matrix.package }}
+          TEST_FEATURES: ${{ matrix.features }}
+        run: |
+          python -m tools.cargo_run -- test --locked -p "$PACKAGE" --lib --features "$TEST_FEATURES" -- "$FILTER"
+
   launcher-tests:
     name: Android launcher tests
     needs: prepare
-    if: needs.prepare.outputs.validate == 'true'
+    if: needs.prepare.outputs.validate == 'true' && inputs.validation_only != true
     runs-on: ubuntu-latest
     timeout-minutes: 30
     env:
@@ -487,7 +637,7 @@ jobs:
   arm64-native:
     name: Optimized ARM64 Rust library
     needs: prepare
-    if: needs.prepare.outputs.validate == 'true'
+    if: needs.prepare.outputs.validate == 'true' && inputs.validation_only != true
     runs-on: ubuntu-latest
     timeout-minutes: 150
     env:
@@ -745,11 +895,11 @@ jobs:
 
   android-package:
     name: Package, verify, and publish Android APK
-    needs: [prepare, engine-tests, launcher-tests, arm64-native]
+    needs: [prepare, engine-tests, engine-history, engine-remainder, launcher-tests, arm64-native]
     if: >-
-      always() && needs.prepare.outputs.validate == 'true' &&
+      always() && needs.prepare.outputs.validate == 'true' && inputs.validation_only != true &&
       needs.launcher-tests.result == 'success' && needs.arm64-native.result == 'success' &&
-      (needs.prepare.outputs.build_type != 'release' || needs.engine-tests.result == 'success')
+      (needs.prepare.outputs.build_type != 'release' || (needs.engine-tests.result == 'success' && (needs.engine-remainder.result == 'success' || needs.engine-remainder.result == 'skipped')))
     runs-on: ubuntu-latest
     timeout-minutes: 45
     permissions:
