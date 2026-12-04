@@ -1,0 +1,148 @@
+package org.vera20k
+
+import android.app.AlertDialog
+import android.app.Application
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.view.View
+import android.view.ViewGroup
+import android.widget.EditText
+import android.widget.TextView
+import androidx.test.core.app.ApplicationProvider
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.Robolectric
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import org.robolectric.shadows.ShadowAlertDialog
+import java.io.File
+import java.nio.file.Files
+import java.nio.file.Path
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35], qualifiers = "w393dp-h873dp-xhdpi")
+class FleetCommandLauncherTest {
+    @Test
+    fun nativeCommandDeckProfilesThemesAndCoreSectionsAreReachable() {
+        val app = ApplicationProvider.getApplicationContext<Application>()
+        listOf("ironharbor_support_prompt", "ironharbor_appearance", "ironharbor_deployments")
+            .forEach { app.getSharedPreferences(it, Application.MODE_PRIVATE).edit().clear().commit() }
+        val activity = Robolectric.buildActivity(LauncherActivity::class.java).setup().get()
+        dismissFirstRunSupportPrompt()
+        val screenshots = screenshotDirectory()
+        capture(activity.window.decorView, screenshots.resolve("fleet-command-home.png"))
+        assertTrue(findDescription(activity.window.decorView, "Build version 0.4.5 B84-MIGRATION") != null)
+
+        findDescription(activity.window.decorView, "Create a deployment profile")?.performClick()
+        val editor = ShadowAlertDialog.getLatestAlertDialog()
+        assertNotNull(editor)
+        editor?.let { dialog ->
+            findView(dialog.window?.decorView, EditText::class.java)?.setText("QA Vanilla RA2")
+            dialog.getButton(AlertDialog.BUTTON_POSITIVE).performClick()
+        }
+        assertTrue(findText(activity.window.decorView, "QA Vanilla RA2") != null)
+
+        openPage(activity, "Mods")
+        assertTrue(findText(activity.window.decorView, "Deployment orders") != null)
+        assertTrue(findText(activity.window.decorView, "QA Vanilla RA2") != null)
+        capture(activity.window.decorView, screenshots.resolve("fleet-command-deployments.png"))
+
+        openPage(activity, "Settings")
+        assertTrue(findText(activity.window.decorView, "Crimson Command") != null)
+        findText(activity.window.decorView, "APPLY  /  AZURE STRIKE")?.performClick()
+        assertTrue(app.getSharedPreferences("ironharbor_appearance", Application.MODE_PRIVATE)
+            .getString("theme", null) == "azure")
+        assertTrue(findText(activity.window.decorView, "TOUCH GESTURES & FLOATING HUD") != null)
+        capture(activity.window.decorView, screenshots.resolve("fleet-command-settings.png"))
+
+        findText(activity.window.decorView, "TOUCH GESTURES & FLOATING HUD")?.performClick()
+        assertTrue(findText(activity.window.decorView, "FLOATING COMMAND HUD") != null)
+
+        listOf("Maps", "Music", "Diagnostics", "Files", "About").forEach { destination ->
+            openPage(activity, destination)
+            assertTrue("$destination page is reachable", findText(activity.window.decorView, destination) != null)
+            if (destination == "Diagnostics") capture(activity.window.decorView, screenshots.resolve("fleet-command-diagnostics.png"))
+        }
+
+        openHub(activity)
+        val hub = ShadowAlertDialog.getLatestAlertDialog()
+        assertNotNull(hub)
+        hub?.window?.decorView?.let { view ->
+            val settingsTarget = findDescription(view, "Open Settings")
+            val minHeightDp = (settingsTarget?.minimumHeight ?: 0) / view.resources.displayMetrics.density
+            assertTrue("command buttons keep a 48 dp touch target", minHeightDp >= 48f)
+            capture(view, screenshots.resolve("fleet-command-hub.png"))
+            findText(view, "CLOSE COMMAND HUB")?.performClick()
+        }
+    }
+
+    private fun openPage(activity: LauncherActivity, label: String) {
+        openHub(activity)
+        val dialog = ShadowAlertDialog.getLatestAlertDialog()
+        assertNotNull(dialog)
+        val action = dialog?.window?.decorView?.let { findDescription(it, "Open $label") }
+        assertNotNull("hub entry for $label", action)
+        action?.performClick()
+    }
+
+    private fun openHub(activity: LauncherActivity) {
+        val button = findDescription(activity.window.decorView, "Open Fleet Command hub")
+        assertNotNull(button)
+        button?.performClick()
+    }
+
+    private fun dismissFirstRunSupportPrompt() {
+        val dialog = ShadowAlertDialog.getLatestAlertDialog() ?: return
+        findText(dialog.window?.decorView, "MAYBE LATER")?.performClick()
+    }
+
+    private fun findDescription(root: View?, description: String): View? {
+        if (root == null) return null
+        if (root.contentDescription?.toString() == description) return root
+        if (root is ViewGroup) for (index in 0 until root.childCount) {
+            findDescription(root.getChildAt(index), description)?.let { return it }
+        }
+        return null
+    }
+
+    private fun findText(root: View?, text: String): TextView? {
+        if (root == null) return null
+        if (root is TextView && root.text.toString().contains(text, ignoreCase = true)) return root
+        if (root is ViewGroup) for (index in 0 until root.childCount) {
+            findText(root.getChildAt(index), text)?.let { return it }
+        }
+        return null
+    }
+
+    private fun <T : View> findView(root: View?, type: Class<T>): T? {
+        if (root == null) return null
+        if (type.isInstance(root)) return type.cast(root)
+        if (root is ViewGroup) for (index in 0 until root.childCount) {
+            findView(root.getChildAt(index), type)?.let { return it }
+        }
+        return null
+    }
+
+    private fun screenshotDirectory(): Path {
+        var root = Path.of(System.getProperty("user.dir")).toAbsolutePath()
+        while (root.parent != null && !Files.exists(root.resolve("Cargo.toml"))) root = root.parent
+        return root.resolve("android/app/build/launcher-screenshots").also { Files.createDirectories(it) }
+    }
+
+    private fun capture(view: View, destination: Path) {
+        val density = view.resources.displayMetrics.density
+        val width = (393 * density).toInt()
+        val height = (873 * density).toInt()
+        view.measure(
+            View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY),
+            View.MeasureSpec.makeMeasureSpec(height, View.MeasureSpec.EXACTLY),
+        )
+        view.layout(0, 0, width, height)
+        val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+        view.draw(Canvas(bitmap))
+        File(destination.toUri()).outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
+        bitmap.recycle()
+    }
+}

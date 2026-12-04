@@ -229,7 +229,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          fingerprint="$(git ls-tree -r "$SOURCE_SHA" | awk -F '\t' '$2 !~ /^android\/app\/src\/main\/(java|res)\//' | sha256sum | cut -d' ' -f1)"
+          fingerprint="$(git ls-tree -r "$SOURCE_SHA" | awk -F '\t' '$2 !~ /^android\/app\// && $2 !~ /^android\/vera-activity\/src\/main\/(java|res)\// && $2 !~ /^android\/vera-activity\/src\/test\//' | sha256sum | cut -d' ' -f1)"
           toolchain="$(rustc -vV | sha256sum | cut -d' ' -f1)"
           echo "key=ih-regressions-v1-${RUNNER_OS}-${ImageVersion:-unknown}-$toolchain-$fingerprint" >> "$GITHUB_OUTPUT"
 
@@ -702,7 +702,9 @@ jobs:
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: android-new-launcher-tests-${{ github.run_id }}-${{ github.run_attempt }}
-          path: android/app/build/reports/tests/testDebugUnitTest/**
+          path: |
+            android/app/build/reports/tests/testDebugUnitTest/**
+            android/app/build/launcher-screenshots/**
           if-no-files-found: ignore
           retention-days: 7
 
@@ -759,13 +761,17 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          # Exclude only launcher Java/Kotlin and Android resource files.
-          # Everything else (including workflow, shaders, terrain and build scripts)
-          # conservatively invalidates the library.
-          exclusions=(':(exclude)android/app/src/main/java/**' ':(exclude)android/app/src/main/res/**')
+          # Rust results depend on Cargo/Rust inputs, not launcher packaging or
+          # UI tests. Keep app edits out of the native cache identity while Rust,
+          # shaders, terrain, Cargo.lock, and NDK build inputs remain included.
+          exclusions=(':(exclude)android/app/**' \
+                      ':(exclude)android/vera-activity/src/main/java/**' \
+                      ':(exclude)android/vera-activity/src/main/res/**' \
+                      ':(exclude)android/vera-activity/src/test/**' \
+                      ':(exclude).github/workflows/**')
           native_commit="$(git log -1 --format=%H "$SOURCE_SHA" -- . "${exclusions[@]}")"
           test -n "$native_commit"
-          fingerprint="$(git ls-tree -r "$SOURCE_SHA" | awk -F '\t' '$2 !~ /^android\/app\/src\/main\/(java|res)\//' | sha256sum | cut -d' ' -f1)"
+          fingerprint="$(git ls-tree -r "$SOURCE_SHA" | awk -F '\t' '$2 !~ /^android\/app\// && $2 !~ /^android\/vera-activity\/src\/main\/(java|res)\// && $2 !~ /^android\/vera-activity\/src\/test\// && $2 !~ /^\.github\/workflows\//' | sha256sum | cut -d' ' -f1)"
           toolchain="$(rustc -vV | sha256sum | cut -d' ' -f1)"
           flags="$(printf '%s\n%s\n%s\n' "${RUSTFLAGS:-}" "${CARGO_ENCODED_RUSTFLAGS:-}" "${CARGO_PROFILE_SHIPPING_STRIP:-}" | sha256sum | cut -d' ' -f1)"
           game_fingerprint="$(printf '%s\n%s\n%s\n' "$fingerprint" 'vera20k-android|no-default-features|arm64-v8a|api26' "$BUILD_PROFILE|$BUILD_TYPE|$flags" | sha256sum | cut -d' ' -f1)"
@@ -1264,7 +1270,7 @@ jobs:
             --prerelease --latest=false
           echo "APK release: https://github.com/$GITHUB_REPOSITORY/releases/tag/$tag" >> "$GITHUB_STEP_SUMMARY"
 
-      - name: Publish verified B83 release
+      - name: Publish verified B84 release
         if: >-
           success() && needs.prepare.outputs.promote == 'true' && needs.prepare.outputs.build_type == 'release' &&
           inputs.publish_release
@@ -1278,8 +1284,8 @@ jobs:
           version_name="$(sed -n 's/^version = "\(.*\)"$/\1/p' Cargo.toml | head -n 1)"
           version_code="$(sed -n 's/^val veraVersionCode = \([0-9][0-9]*\)$/\1/p' android/app/build.gradle.kts)"
           build_label="$(sed -n 's/^val veraBuildLabel = "\([^"]*\)"$/\1/p' android/app/build.gradle.kts)"
-          if [[ "$build_label" != B83 || "$version_code" != 290 ]]; then
-            echo "::error::Refusing release: expected B83 and versionCode 290."
+          if [[ "$build_label" != B84-MIGRATION || "$version_code" != 291 ]]; then
+            echo "::error::Refusing release: expected B84-MIGRATION and versionCode 291."
             exit 1
           fi
           tag="android-${build_label,,}"
@@ -1292,19 +1298,15 @@ jobs:
           sha="$(sha256sum "$apk" | cut -d ' ' -f1)"
           notes="$RUNNER_TEMP/release-notes.md"
           cat > "$notes" <<EOF
-          ## What's new since B82
+          ## What's new since B83
 
-          - Refreshes the Android client on the modular upstream activity, launcher, and map-preview libraries.
-          - Preserves Iron Harbor installation, mod and map catalogs, imports, diagnostics, branding, and configurable HUD controls.
-          - Keeps the Iron Harbor game process separate from the launcher and packages both ARM64 native libraries.
-          - Includes the upstream engine and selected Iron Harbor Android performance changes.
-          - Keeps essential diagnostics always on, adds default-off advanced profiling, and exports session-bound diagnostics.
-          - Bounds Android log and performance recording retention and summarizes repetitive missing-terrain warnings.
-          - No FPS or memory improvement is claimed without matched device measurements.
+          - Adds the native Fleet Command V5 launcher, persistent deployment profiles, five themes, and the approved adaptive icon.
+          - Preserves Iron Harbor installation, gestures, HUD, filesystem, mod compatibility, diagnostics, and native game-launch behavior.
+          - Adds the Fleet Command V5 launcher redesign; no FPS improvement is claimed without matched device measurements.
 
           ## Compatibility
 
-          - Package: org.ironharbor.mobile; version code: $version_code (B82 was 289).
+          - Package: org.ironharbor.mobile; version code: $version_code (B83 was 290).
           - ARM64 APK signed with the existing Iron Harbor release certificate for in-place updates.
           - You provide your own legally obtained game files; none are included.
           - Migration candidate; device gameplay, gesture, loading, and memory validation must be recorded before promotion.
