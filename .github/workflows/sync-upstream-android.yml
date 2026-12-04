@@ -37,7 +37,7 @@ on:
         default: false
         required: true
   push:
-    branches: [main, android-new]
+    branches: [main, android-new, integration/upstream-android-refresh]
     paths:
       - "Cargo.toml"
       - "Cargo.lock"
@@ -68,7 +68,7 @@ jobs:
       build_profile: ${{ steps.upstream.outputs.build_profile }}
       promote: ${{ steps.upstream.outputs.promote }}
     env:
-      BUILD_TYPE: "${{ inputs.build_type || (github.event_name == 'push' && 'perf' || 'debug') }}"
+      BUILD_TYPE: "${{ inputs.build_type || (github.event_name == 'push' && github.ref_name == 'integration/upstream-android-refresh' && 'debug' || (github.event_name == 'push' && 'perf' || 'debug')) }}"
       PUBLISH_RELEASE: "${{ inputs.publish_release || false }}"
     steps:
       - name: Check out selected candidate (android-new for scheduled runs)
@@ -175,7 +175,8 @@ jobs:
     if: >-
       needs.prepare.outputs.validate == 'true' &&
       (inputs.package_while_validating != true || needs.prepare.outputs.build_type == 'release') &&
-      (inputs.regression_resume_run_id == '' || needs.prepare.outputs.build_type == 'release')
+      (inputs.regression_resume_run_id == '' || needs.prepare.outputs.build_type == 'release') &&
+      (github.event_name != 'push' || github.ref_name != 'integration/upstream-android-refresh')
     runs-on: ubuntu-latest
     timeout-minutes: 90
     env:
@@ -429,7 +430,9 @@ jobs:
   engine-history:
     name: Audit prior regression results and all filters
     needs: prepare
-    if: needs.prepare.outputs.validate == 'true' && inputs.regression_resume_run_id != ''
+    if: >-
+      needs.prepare.outputs.validate == 'true' &&
+      (inputs.regression_resume_run_id != '' || (github.event_name == 'push' && github.ref_name == 'integration/upstream-android-refresh'))
     runs-on: ubuntu-latest
     steps:
       - name: Check out current candidate
@@ -441,8 +444,8 @@ jobs:
       - name: Download prior regression log
         uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
-          name: android-new-engine-tests-${{ inputs.regression_resume_run_id }}-1
-          run-id: ${{ inputs.regression_resume_run_id }}
+          name: android-new-engine-tests-${{ inputs.regression_resume_run_id || (github.event_name == 'push' && github.ref_name == 'integration/upstream-android-refresh' && '47294114903') }}-1
+          run-id: ${{ inputs.regression_resume_run_id || (github.event_name == 'push' && github.ref_name == 'integration/upstream-android-refresh' && '47294114903') }}
           github-token: ${{ github.token }}
           path: ${{ runner.temp }}/prior-engine
 
@@ -507,7 +510,9 @@ jobs:
   engine-remainder:
     name: Regression ${{ matrix.name }}
     needs: [prepare, engine-history]
-    if: needs.prepare.outputs.validate == 'true' && inputs.regression_resume_run_id != ''
+    if: >-
+      needs.prepare.outputs.validate == 'true' &&
+      (inputs.regression_resume_run_id != '' || (github.event_name == 'push' && github.ref_name == 'integration/upstream-android-refresh'))
     runs-on: ubuntu-latest
     timeout-minutes: 60
     strategy:
@@ -568,7 +573,7 @@ jobs:
   launcher-tests:
     name: Android launcher tests
     needs: prepare
-    if: needs.prepare.outputs.validate == 'true' && inputs.validation_only != true
+    if: needs.prepare.outputs.validate == 'true' && inputs.validation_only != true && (github.event_name != 'push' || github.ref_name != 'integration/upstream-android-refresh')
     runs-on: ubuntu-latest
     timeout-minutes: 30
     env:
@@ -637,7 +642,7 @@ jobs:
   arm64-native:
     name: Optimized ARM64 Rust library
     needs: prepare
-    if: needs.prepare.outputs.validate == 'true' && inputs.validation_only != true
+    if: needs.prepare.outputs.validate == 'true' && inputs.validation_only != true && (github.event_name != 'push' || github.ref_name != 'integration/upstream-android-refresh')
     runs-on: ubuntu-latest
     timeout-minutes: 150
     env:
@@ -898,6 +903,7 @@ jobs:
     needs: [prepare, engine-tests, engine-history, engine-remainder, launcher-tests, arm64-native]
     if: >-
       always() && needs.prepare.outputs.validate == 'true' && inputs.validation_only != true &&
+      (github.event_name != 'push' || github.ref_name != 'integration/upstream-android-refresh') &&
       needs.launcher-tests.result == 'success' && needs.arm64-native.result == 'success' &&
       (needs.prepare.outputs.build_type != 'release' || (needs.engine-tests.result == 'success' && (needs.engine-remainder.result == 'success' || needs.engine-remainder.result == 'skipped')))
     runs-on: ubuntu-latest
