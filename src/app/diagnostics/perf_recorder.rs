@@ -478,7 +478,7 @@ mod tests {
 
         assert!(!recorder.opened);
         assert!(recorder.writer.is_none());
-        assert!(recorder.process.last_instant.is_none());
+        assert!(!recorder.process.was_sampled());
         assert_eq!(recorder.frames, 0);
         set_advanced_diagnostics_enabled(was_enabled);
     }

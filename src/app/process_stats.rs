@@ -79,6 +79,15 @@ impl ProcessStatsSampler {
             gpu_texture_mb: 0.0,
         }
     }
+
+    /// Whether a sampling pass has populated the CPU baseline.
+    ///
+    /// Kept test-only so diagnostics tests can verify the disabled path never
+    /// polls process statistics without exposing sampler state in production.
+    #[cfg(test)]
+    pub(crate) fn was_sampled(&self) -> bool {
+        self.last_instant.is_some()
+    }
 }
 
 fn logical_cores() -> u32 {
