@@ -1,6 +1,20 @@
 # IronHarborMobile — upstream-first Android migration
 Research and implementation handoff | 2026-12-04
 
+## Codex execution directive (read before doing anything)
+
+You are the implementation agent responsible for completing this migration, not merely advising on it. Fully read this entire Markdown file from beginning to end before proceeding. Do not skip sections, tables, requirements or validation gates. Then read all applicable AGENTS.md files, upstream documentation, existing workflows and production code. Treat the complete document below as the owner's execution prompt.
+
+- Repository: shietgrupe-cpu13/IronHarborMobile; protected working baseline: android-new; upstream: YuriPlanet/vera20k main.
+- Fetch current refs before choosing an immutable upstream revision. Preserve uncommitted local work. Create an isolated integration candidate, not a destructive reset or replacement of android-new.
+- Use E: exclusively for local project storage, clones, worktrees, temporary files and project caches. Do not migrate or modify unrelated installations or user files. Use GitHub Actions for all heavy builds, compilation, regression suites and APK generation rather than local compilation. Reuse safe caches and cancel superseded candidate builds where appropriate.
+- Strict priority: keep our exact existing launcher, touch gestures, floating HUD controls and customization. The upstream HUD is not an acceptable substitute, even temporarily in the IronHarbor candidate. An unmodified upstream reference APK is only a separate benchmark baseline.
+- Use the newest reviewed upstream engine and its modular Android build approach; reconcile all unique fork changes by behavior and evidence rather than blindly transplanting old files. Retain our proven optimizations, signing, app identity, mod compatibility and diagnostics. Do not copy upstream's debug signing or versionCode over ours.
+- Implement the migration end to end, push incremental candidate commits, run the appropriate remote CI, inspect failures, resolve root causes and generate a verified installable candidate APK. Do not stop after a plan, commit inventory, documentation update or successful compilation alone. No publishing or promotion to the primary branch without the owner's approval and required validation.
+- Maintain a progress ledger with completed work, exact SHAs, CI links, remaining tasks and blockers. If a physical-device test cannot be executed, prepare an explicit reproducible device-test checklist and report it as pending rather than inventing results. Continue independent safe work when a particular check is blocked.
+
+The following sections are mandatory implementation requirements, in addition to these instructions.
+
 ## 0. Mandatory reading gate
 Read this entire document, AGENTS.md (including nested instructions), current repository documentation, upstream AGENTS.md, relevant Android/renderer docs, both workflows and all relevant source before editing. Record the exact SHAs, files read, discoveries and exceptions in a migration ledger. Do not treat this plan as a substitute for reading production code. Continue through implementation, CI and verification, not just planning. Keep focused tests proportional to changes. Never claim a build or test passed unless it actually ran and matched the intended tests.
 
