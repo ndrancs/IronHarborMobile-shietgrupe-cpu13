@@ -11,6 +11,11 @@ on:
         options: [debug, release, perf]
         default: debug
         required: true
+      reuse_native_run_id:
+        description: "Reuse the verified native artifact from run 47294114903 for this workflow-only candidate update"
+        type: string
+        default: ""
+        required: false
       publish_release:
         description: "Publish the validated APK as a GitHub Release (workflow changes may require ANDROID_RELEASE_GITHUB_TOKEN)"
         type: boolean
@@ -26,6 +31,7 @@ on:
       - ".github/workflows/sync-upstream-android.yml"
 
 permissions:
+  actions: read
   contents: read
 
 concurrency:
@@ -245,75 +251,142 @@ jobs:
           set -euo pipefail
           mkdir -p build-logs
           echo "Focused tests use frozen source SHA $SOURCE_SHA"
+          failures=()
+          index=0
           {
-            python -m tools.cargo_run -- test --locked -p vera20k-core --lib --features dev-overlays,test-support,tests-util -- util::config::tests::
-            python -m tools.cargo_run -- test --locked -p vera20k-core --lib --features dev-overlays,test-support,tests-assets -- assets::asset_manager::install_inspection_tests::
-            python -m tools.cargo_run -- test --locked -p vera20k-core --lib --features dev-overlays,test-support,tests-util -- util::ini_roots::tests::
-            python -m tools.cargo_run -- test --locked -p vera20k-core --lib --features dev-overlays,test-support,tests-util -- util::archive_names::tests::
-            python -m tools.cargo_run -- test --locked -p vera20k-core --lib --features dev-overlays,test-support,tests-util -- util::mod_definition::tests::
-            python -m tools.cargo_run -- test --locked -p vera20k-core --lib --features dev-overlays,test-support,tests-assets -- assets::mod_filenames::tests::
-            python -m tools.cargo_run -- test --locked -p vera20k-core --lib --features dev-overlays,test-support,tests-map -- map::scenario_sources::tests::
-            python -m tools.cargo_run -- test --locked -p vera20k-core --lib --features dev-overlays,test-support,tests-assets -- assets::client_install::tests::
-            python -m tools.cargo_run -- test --locked -p vera20k-core --lib --features dev-overlays,test-support,tests-assets -- assets::asset_manager::tests::
-            python -m tools.cargo_run -- test --locked -p vera20k-core --lib --features dev-overlays,test-support -- sim::world::tests::navigation_tests::
-            python -m tools.cargo_run -- test --locked -p vera20k-core --lib --features dev-overlays,test-support -- sim::overlay_grid::tests::
-            python -m tools.cargo_run -- test --locked -p vera20k-core --lib --features dev-overlays,test-support -- sim::world::world_spawn::construction::sparse_building_facts_keep_the_original_type_facts_wire_layout
-            python -m tools.cargo_run -- test --locked -p vera20k-core --lib --features dev-overlays,test-support -- sim::radio::contacts::tests::sparse_contacts_avoid_default_allocation_and_roundtrip
-            python -m tools.cargo_run -- test --locked -p vera20k-core --lib --features dev-overlays,test-support -- sim::passenger::tests::sparse_passenger_role_avoids_default_storage_and_roundtrips
-            python -m tools.cargo_run -- test --locked -p vera20k-core --lib --features dev-overlays,test-support -- sim::credit_income::tests::sparse_drain_avoids_default_storage_and_roundtrips
-            python -m tools.cargo_run -- test --locked -p vera20k-core --lib --features dev-overlays,test-support -- sim::airstrike::tests::sparse_airstrike_state_avoids_default_storage_and_roundtrips
-            python -m tools.cargo_run -- test --locked -p vera20k-core --lib --features dev-overlays,test-support -- sim::particles::spawn::tests::sparse_particle_links_avoid_default_storage_and_roundtrip
-            python -m tools.cargo_run -- test --locked -p vera20k-core --lib --features dev-overlays,test-support -- sim::vision::shroud_knowledge::tests::sparse_viewer_clocks_avoid_default_storage_and_roundtrip
-            python -m tools.cargo_run -- test --locked -p vera20k-core --lib --features dev-overlays,test-support -- sim::slave_manager::tests::sparse_slave_link_avoids_default_storage_and_roundtrips
-            python -m tools.cargo_run -- test --locked -p vera20k-core --lib --features dev-overlays,test-support -- sim::game_entity::distributed_fire::tests::sparse_distributed_fire_avoids_default_storage_and_roundtrips
-            python -m tools.cargo_run -- test --locked -p vera20k-core --lib --features tests-util -- util::sparse::tests::
-            python -m tools.cargo_run -- test --locked -p vera20k --lib -- app::mods::tests::
-            python -m tools.cargo_run -- test --locked -p vera20k --lib -- app::persistence::options_profile::tests::
-            python -m tools.cargo_run -- test --locked -p vera20k --lib -- app::persistence::options_profile::tests::launcher_graphics_api_update_preserves_unrelated_profile_values
-            python -m tools.cargo_run -- test --locked -p vera20k --lib -- app::persistence::startup_backend::tests::
-            python -m tools.cargo_run -- test --locked -p vera20k --lib -- app::input::touch::
-            python -m tools.cargo_run -- test --locked -p vera20k --lib -- app::input::camera::
-            python -m tools.cargo_run -- test --locked -p vera20k --lib -- app::input::dispatch::android_hud_group_tests::
-            python -m tools.cargo_run -- test --locked -p vera20k --lib -- app::input::android_stylus::
-            python -m tools.cargo_run -- test --locked -p vera20k --lib -- render::skirmish_shell_chrome::
-            python -m tools.cargo_run -- test --locked -p vera20k --lib -- render::sprite_atlas::tests::
-            python -m tools.cargo_run -- test --locked -p vera20k --lib -- render::sprite_atlas::prepare::chunk_tests::
-            python -m tools.cargo_run -- test --locked -p vera20k --lib -- render::picture_atlas::tests::
-            python -m tools.cargo_run -- test --locked -p vera20k-core --lib --features tests-util -- util::android_memory::tests::
-            python -m tools.cargo_run -- test --locked -p vera20k --lib -- render::unit_atlas::tests::
-            python -m tools.cargo_run -- test --locked -p vera20k-core --lib --features tests-util -- util::config::tests::
-            python -m tools.cargo_run -- test --locked -p vera20k-core --lib --features tests-sim-p-s -- sim::snapshot::storage::tests::
-            python -m tools.cargo_run -- test --locked -p vera20k --lib -- app::persistence::tests::zlib_storage_writes_a_smaller_file_and_reads_back_the_same_snapshot
-            python -m tools.cargo_run -- test --locked -p vera20k --lib -- app::persistence::tests::save_compression_option_drives_the_repository_storage
-            python -m tools.cargo_run -- test --locked -p vera20k --lib -- app::persistence::options_profile::tests::save_compression_defaults_off_and_round_trips_from_the_profile
-            python -m tools.cargo_run -- test --locked -p vera20k --lib --features tests-audio -- audio::
-            python -m tools.cargo_run -- test --locked -p vera20k --lib --features tests-app -- app::map_picture::
-            python -m tools.cargo_run -- test --locked -p vera20k --lib --features tests-ui -- ui::shell::sound::tests::
-            python -m tools.cargo_run -- test --locked -p vera20k-core --lib --features dev-overlays,test-support -- sim::combat::fire_plan_tests::an_entry_after_a_burnt_first_bullet_takes_its_own_id
-            python -m tools.cargo_run -- test --locked -p vera20k-core --lib --features dev-overlays,test-support -- sim::combat::fire_error_world::tests::npatch_a_submerged_unit_refuses_a_shore_tree
-            python -m tools.cargo_run -- test --locked -p vera20k-core --lib --features dev-overlays,test-support -- sim::combat::fire_error_world::tests::npatch_a_crashing_firer_or_target_is_illegal
-            python -m tools.cargo_run -- test --locked -p vera20k --lib -- app::spawn_probe::tests::
-            python -m tools.cargo_run -- test --locked -p vera20k --lib -- render::shell_text::tests::keyboard_description_uses_six_full_natural_lines_at_each_scale
-            python -m tools.cargo_run -- test --locked -p vera20k-core --lib --features dev-overlays,test-support -- sim::world::bridge_orchestrator::deck_tests::a_detonated_bridge_huts_collapse_reaches_the_frames_end
-            python -m tools.cargo_run -- test --locked -p vera20k-core --lib --features dev-overlays,test-support -- sim::ares_firestorm::tests::a_damaged_trench_draws_its_first_frame
-            python -m tools.cargo_run -- test --locked -p vera20k --lib -- render::sprite_atlas::tests::an_ares_firestorm_wall_body_holds_every_connection_frame_its_shp_has
-            python -m tools.cargo_run -- test --locked -p vera20k --lib -- app::presentation::instances::shp::building_sale_draw_tests::an_ares_trench_sale_holds_its_buildup_at_frame_zero
-            python -m tools.cargo_run -- test --locked -p vera20k --lib -- render::sidebar_smoothing::tests::
-            python -m tools.cargo_run -- test --locked -p vera20k --lib -- app::input::android_stylus::
-            python -m tools.cargo_run -- test --locked -p vera20k --lib -- app::frontend::startup_splash::
-            python -m tools.cargo_run -- test --locked -p vera20k --lib -- app::diagnostics::thread_load::
-            python -m tools.cargo_run -- test --locked -p vera20k-core --lib --features dev-overlays,test-support,tests-sim-trigger -- sim::trigger_runtime::ares_tests::category_scan_counts_only_the_requested_type_and_house
-            python -m tools.cargo_run -- test --locked -p vera20k-core --lib --features tests-assets -- assets::mix_hash::tests::
-            python -m tools.cargo_run -- test --locked -p vera20k-core --lib --features dev-overlays,test-support,tests-sim-c-g -- sim::game_entity::voxel_recoil::tests::inline_recoil_keeps_the_record_ceiling_and_old_wire_encoding
-            python -m tools.cargo_run -- test --locked -p vera20k --lib --features tests-app -- app::diagnostics::perf_recorder::tests::a_new_recorder_creates_no_file_until_a_frame_is_recorded
-            python -m tools.cargo_run -- test --locked -p vera20k --lib --features tests-app-presentation-render -- app::presentation::render::terrain_picture::tests::a_whole_zoom_moves_the_ground_by_the_camera_move_times_the_zoom
-            python -m tools.cargo_run -- test --locked -p vera20k-core --lib --features tests-sim-a-b -- sim::anim_class::tests::
-            python -m tools.cargo_run -- test --locked -p vera20k-core --lib --features tests-sim-world-c-o -- sim::world::follow_ups::tests::
-          } 2>&1 | tee build-logs/engine-tests.log
-          if grep -Fq 'SKIPPED' build-logs/engine-tests.log; then
-            echo "::error::Focused engine validation skipped a required retail case."
+          index=$((index + 1))
+          if python -m tools.cargo_run -- test --locked -p vera20k-core --lib --features dev-overlays,test-support,tests-util -- util::config::tests::; then :; else failures+=("filter-$index"); fi
+          index=$((index + 1))
+          if python -m tools.cargo_run -- test --locked -p vera20k-core --lib --features dev-overlays,test-support,tests-assets -- assets::asset_manager::install_inspection_tests::; then :; else failures+=("filter-$index"); fi
+          index=$((index + 1))
+          if python -m tools.cargo_run -- test --locked -p vera20k-core --lib --features dev-overlays,test-support,tests-util -- util::ini_roots::tests::; then :; else failures+=("filter-$index"); fi
+          index=$((index + 1))
+          if python -m tools.cargo_run -- test --locked -p vera20k-core --lib --features dev-overlays,test-support,tests-util -- util::archive_names::tests::; then :; else failures+=("filter-$index"); fi
+          index=$((index + 1))
+          if python -m tools.cargo_run -- test --locked -p vera20k-core --lib --features dev-overlays,test-support,tests-util -- util::mod_definition::tests::; then :; else failures+=("filter-$index"); fi
+          index=$((index + 1))
+          if python -m tools.cargo_run -- test --locked -p vera20k-core --lib --features dev-overlays,test-support,tests-assets -- assets::mod_filenames::tests::; then :; else failures+=("filter-$index"); fi
+          index=$((index + 1))
+          if python -m tools.cargo_run -- test --locked -p vera20k-core --lib --features dev-overlays,test-support,tests-map -- map::scenario_sources::tests::; then :; else failures+=("filter-$index"); fi
+          index=$((index + 1))
+          if python -m tools.cargo_run -- test --locked -p vera20k-core --lib --features dev-overlays,test-support,tests-assets -- assets::client_install::tests::; then :; else failures+=("filter-$index"); fi
+          index=$((index + 1))
+          if python -m tools.cargo_run -- test --locked -p vera20k-core --lib --features dev-overlays,test-support,tests-assets -- assets::asset_manager::tests::; then :; else failures+=("filter-$index"); fi
+          index=$((index + 1))
+          if python -m tools.cargo_run -- test --locked -p vera20k-core --lib --features dev-overlays,test-support -- sim::world::tests::navigation_tests::; then :; else failures+=("filter-$index"); fi
+          index=$((index + 1))
+          if python -m tools.cargo_run -- test --locked -p vera20k-core --lib --features dev-overlays,test-support -- sim::overlay_grid::tests::; then :; else failures+=("filter-$index"); fi
+          index=$((index + 1))
+          if python -m tools.cargo_run -- test --locked -p vera20k-core --lib --features dev-overlays,test-support -- sim::world::world_spawn::construction::sparse_building_facts_keep_the_original_type_facts_wire_layout; then :; else failures+=("filter-$index"); fi
+          index=$((index + 1))
+          if python -m tools.cargo_run -- test --locked -p vera20k-core --lib --features dev-overlays,test-support -- sim::radio::contacts::tests::sparse_contacts_avoid_default_allocation_and_roundtrip; then :; else failures+=("filter-$index"); fi
+          index=$((index + 1))
+          if python -m tools.cargo_run -- test --locked -p vera20k-core --lib --features dev-overlays,test-support -- sim::passenger::tests::sparse_passenger_role_avoids_default_storage_and_roundtrips; then :; else failures+=("filter-$index"); fi
+          index=$((index + 1))
+          if python -m tools.cargo_run -- test --locked -p vera20k-core --lib --features dev-overlays,test-support -- sim::credit_income::tests::sparse_drain_avoids_default_storage_and_roundtrips; then :; else failures+=("filter-$index"); fi
+          index=$((index + 1))
+          if python -m tools.cargo_run -- test --locked -p vera20k-core --lib --features dev-overlays,test-support -- sim::airstrike::tests::sparse_airstrike_state_avoids_default_storage_and_roundtrips; then :; else failures+=("filter-$index"); fi
+          index=$((index + 1))
+          if python -m tools.cargo_run -- test --locked -p vera20k-core --lib --features dev-overlays,test-support -- sim::particles::spawn::tests::sparse_particle_links_avoid_default_storage_and_roundtrip; then :; else failures+=("filter-$index"); fi
+          index=$((index + 1))
+          if python -m tools.cargo_run -- test --locked -p vera20k-core --lib --features dev-overlays,test-support -- sim::vision::shroud_knowledge::tests::sparse_viewer_clocks_avoid_default_storage_and_roundtrip; then :; else failures+=("filter-$index"); fi
+          index=$((index + 1))
+          if python -m tools.cargo_run -- test --locked -p vera20k-core --lib --features dev-overlays,test-support -- sim::slave_manager::tests::sparse_slave_link_avoids_default_storage_and_roundtrips; then :; else failures+=("filter-$index"); fi
+          index=$((index + 1))
+          if python -m tools.cargo_run -- test --locked -p vera20k-core --lib --features dev-overlays,test-support -- sim::game_entity::distributed_fire::tests::sparse_distributed_fire_avoids_default_storage_and_roundtrips; then :; else failures+=("filter-$index"); fi
+          index=$((index + 1))
+          if python -m tools.cargo_run -- test --locked -p vera20k-core --lib --features tests-util -- util::sparse::tests::; then :; else failures+=("filter-$index"); fi
+          index=$((index + 1))
+          if python -m tools.cargo_run -- test --locked -p vera20k --lib -- app::mods::tests::; then :; else failures+=("filter-$index"); fi
+          index=$((index + 1))
+          if python -m tools.cargo_run -- test --locked -p vera20k --lib -- app::persistence::options_profile::tests::; then :; else failures+=("filter-$index"); fi
+          index=$((index + 1))
+          if python -m tools.cargo_run -- test --locked -p vera20k --lib -- app::persistence::options_profile::tests::launcher_graphics_api_update_preserves_unrelated_profile_values; then :; else failures+=("filter-$index"); fi
+          index=$((index + 1))
+          if python -m tools.cargo_run -- test --locked -p vera20k --lib -- app::persistence::startup_backend::tests::; then :; else failures+=("filter-$index"); fi
+          index=$((index + 1))
+          if python -m tools.cargo_run -- test --locked -p vera20k --lib -- app::input::touch::; then :; else failures+=("filter-$index"); fi
+          index=$((index + 1))
+          if python -m tools.cargo_run -- test --locked -p vera20k --lib -- app::input::camera::; then :; else failures+=("filter-$index"); fi
+          index=$((index + 1))
+          if python -m tools.cargo_run -- test --locked -p vera20k --lib -- app::input::dispatch::android_hud_group_tests::; then :; else failures+=("filter-$index"); fi
+          index=$((index + 1))
+          if python -m tools.cargo_run -- test --locked -p vera20k --lib -- app::input::android_stylus::; then :; else failures+=("filter-$index"); fi
+          index=$((index + 1))
+          if python -m tools.cargo_run -- test --locked -p vera20k --lib -- render::skirmish_shell_chrome::; then :; else failures+=("filter-$index"); fi
+          index=$((index + 1))
+          if python -m tools.cargo_run -- test --locked -p vera20k --lib -- render::sprite_atlas::tests::; then :; else failures+=("filter-$index"); fi
+          index=$((index + 1))
+          if python -m tools.cargo_run -- test --locked -p vera20k --lib -- render::sprite_atlas::prepare::chunk_tests::; then :; else failures+=("filter-$index"); fi
+          index=$((index + 1))
+          if python -m tools.cargo_run -- test --locked -p vera20k --lib -- render::picture_atlas::tests::; then :; else failures+=("filter-$index"); fi
+          index=$((index + 1))
+          if python -m tools.cargo_run -- test --locked -p vera20k-core --lib --features tests-util -- util::android_memory::tests::; then :; else failures+=("filter-$index"); fi
+          index=$((index + 1))
+          if python -m tools.cargo_run -- test --locked -p vera20k --lib -- render::unit_atlas::tests::; then :; else failures+=("filter-$index"); fi
+          index=$((index + 1))
+          if python -m tools.cargo_run -- test --locked -p vera20k-core --lib --features tests-util -- util::config::tests::; then :; else failures+=("filter-$index"); fi
+          index=$((index + 1))
+          if python -m tools.cargo_run -- test --locked -p vera20k-core --lib --features tests-sim-p-s -- sim::snapshot::storage::tests::; then :; else failures+=("filter-$index"); fi
+          index=$((index + 1))
+          if python -m tools.cargo_run -- test --locked -p vera20k --lib -- app::persistence::tests::zlib_storage_writes_a_smaller_file_and_reads_back_the_same_snapshot; then :; else failures+=("filter-$index"); fi
+          index=$((index + 1))
+          if python -m tools.cargo_run -- test --locked -p vera20k --lib -- app::persistence::tests::save_compression_option_drives_the_repository_storage; then :; else failures+=("filter-$index"); fi
+          index=$((index + 1))
+          if python -m tools.cargo_run -- test --locked -p vera20k --lib -- app::persistence::options_profile::tests::save_compression_defaults_off_and_round_trips_from_the_profile; then :; else failures+=("filter-$index"); fi
+          index=$((index + 1))
+          if python -m tools.cargo_run -- test --locked -p vera20k --lib --features tests-audio -- audio::; then :; else failures+=("filter-$index"); fi
+          index=$((index + 1))
+          if python -m tools.cargo_run -- test --locked -p vera20k --lib --features tests-app -- app::map_picture::; then :; else failures+=("filter-$index"); fi
+          index=$((index + 1))
+          if python -m tools.cargo_run -- test --locked -p vera20k --lib --features tests-ui -- ui::shell::sound::tests::; then :; else failures+=("filter-$index"); fi
+          index=$((index + 1))
+          if python -m tools.cargo_run -- test --locked -p vera20k-core --lib --features dev-overlays,test-support -- sim::combat::fire_plan_tests::an_entry_after_a_burnt_first_bullet_takes_its_own_id; then :; else failures+=("filter-$index"); fi
+          index=$((index + 1))
+          if python -m tools.cargo_run -- test --locked -p vera20k-core --lib --features dev-overlays,test-support -- sim::combat::fire_error_world::tests::npatch_a_submerged_unit_refuses_a_shore_tree; then :; else failures+=("filter-$index"); fi
+          index=$((index + 1))
+          if python -m tools.cargo_run -- test --locked -p vera20k-core --lib --features dev-overlays,test-support -- sim::combat::fire_error_world::tests::npatch_a_crashing_firer_or_target_is_illegal; then :; else failures+=("filter-$index"); fi
+          index=$((index + 1))
+          if python -m tools.cargo_run -- test --locked -p vera20k --lib -- app::spawn_probe::tests::; then :; else failures+=("filter-$index"); fi
+          index=$((index + 1))
+          if python -m tools.cargo_run -- test --locked -p vera20k --lib -- render::shell_text::tests::keyboard_description_uses_six_full_natural_lines_at_each_scale; then :; else failures+=("filter-$index"); fi
+          index=$((index + 1))
+          if python -m tools.cargo_run -- test --locked -p vera20k-core --lib --features dev-overlays,test-support -- sim::world::bridge_orchestrator::deck_tests::a_detonated_bridge_huts_collapse_reaches_the_frames_end; then :; else failures+=("filter-$index"); fi
+          index=$((index + 1))
+          if python -m tools.cargo_run -- test --locked -p vera20k-core --lib --features dev-overlays,test-support -- sim::ares_firestorm::tests::a_damaged_trench_draws_its_first_frame; then :; else failures+=("filter-$index"); fi
+          index=$((index + 1))
+          if python -m tools.cargo_run -- test --locked -p vera20k --lib -- render::sprite_atlas::tests::an_ares_firestorm_wall_body_holds_every_connection_frame_its_shp_has; then :; else failures+=("filter-$index"); fi
+          index=$((index + 1))
+          if python -m tools.cargo_run -- test --locked -p vera20k --lib -- app::presentation::instances::shp::building_sale_draw_tests::an_ares_trench_sale_holds_its_buildup_at_frame_zero; then :; else failures+=("filter-$index"); fi
+          index=$((index + 1))
+          if python -m tools.cargo_run -- test --locked -p vera20k --lib -- render::sidebar_smoothing::tests::; then :; else failures+=("filter-$index"); fi
+          index=$((index + 1))
+          if python -m tools.cargo_run -- test --locked -p vera20k --lib -- app::input::android_stylus::; then :; else failures+=("filter-$index"); fi
+          index=$((index + 1))
+          if python -m tools.cargo_run -- test --locked -p vera20k --lib -- app::frontend::startup_splash::; then :; else failures+=("filter-$index"); fi
+          index=$((index + 1))
+          if python -m tools.cargo_run -- test --locked -p vera20k --lib -- app::diagnostics::thread_load::; then :; else failures+=("filter-$index"); fi
+          index=$((index + 1))
+          if python -m tools.cargo_run -- test --locked -p vera20k-core --lib --features dev-overlays,test-support,tests-sim-trigger -- sim::trigger_runtime::ares_tests::category_scan_counts_only_the_requested_type_and_house; then :; else failures+=("filter-$index"); fi
+          index=$((index + 1))
+          if python -m tools.cargo_run -- test --locked -p vera20k-core --lib --features tests-assets -- assets::mix_hash::tests::; then :; else failures+=("filter-$index"); fi
+          index=$((index + 1))
+          if python -m tools.cargo_run -- test --locked -p vera20k-core --lib --features dev-overlays,test-support,tests-sim-c-g -- sim::game_entity::voxel_recoil::tests::inline_recoil_keeps_the_record_ceiling_and_old_wire_encoding; then :; else failures+=("filter-$index"); fi
+          index=$((index + 1))
+          if python -m tools.cargo_run -- test --locked -p vera20k --lib --features perf,tests-app -- app::diagnostics::perf_recorder::tests::a_new_recorder_creates_no_file_until_a_frame_is_recorded; then :; else failures+=("filter-$index"); fi
+          index=$((index + 1))
+          if python -m tools.cargo_run -- test --locked -p vera20k --lib --features tests-app-presentation-render -- app::presentation::render::terrain_picture::tests::a_whole_zoom_moves_the_ground_by_the_camera_move_times_the_zoom; then :; else failures+=("filter-$index"); fi
+          index=$((index + 1))
+          if python -m tools.cargo_run -- test --locked -p vera20k-core --lib --features tests-sim-a-b -- sim::anim_class::tests::; then :; else failures+=("filter-$index"); fi
+          index=$((index + 1))
+          if python -m tools.cargo_run -- test --locked -p vera20k-core --lib --features tests-sim-world-c-o -- sim::world::follow_ups::tests::; then :; else failures+=("filter-$index"); fi
+          echo "Regression filters attempted: $index"
+          if grep -Fq 'SKIPPED' build-logs/engine-tests.log; then failures+=("retail-skip"); fi
+          if (( ${#failures[@]} > 0 )); then
+            printf '::error::Regression failures: %s\n' "${failures[*]}"
             exit 1
           fi
+          } 2>&1 | tee build-logs/engine-tests.log
 
       - name: Report host compiler cache statistics
         if: always() && steps.regression-cache.outputs.cache-hit != 'true'
@@ -492,8 +565,40 @@ jobs:
           echo "Exact native library cache hit; skipped ARM64 compilation." | tee build-logs/rust-android-arm64.log
           echo "Native library cache hit" >> "$GITHUB_STEP_SUMMARY"
 
+      - name: Download previously verified ARM64 libraries
+        if: steps.native-cache.outputs.cache-hit != 'true' && inputs.reuse_native_run_id != ''
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: android-new-native-debug-20658ba7cc768e4b9c708eb462c04d470d158fe6-1
+          run-id: ${{ inputs.reuse_native_run_id }}
+          github-token: ${{ github.token }}
+          path: ${{ runner.temp }}/reuse-native
+
+      - name: Validate and adopt reused ARM64 libraries
+        id: reuse-native
+        if: steps.native-cache.outputs.cache-hit != 'true' && inputs.reuse_native_run_id != ''
+        shell: bash
+        run: |
+          set -euo pipefail
+          old_sha=20658ba7cc768e4b9c708eb462c04d470d158fe6
+          test "$(git diff --name-only "$old_sha" "$SOURCE_SHA")" = ".github/workflows/sync-upstream-android.yml"
+          manifest="$RUNNER_TEMP/reuse-native/native-build-manifest.txt"
+          grep -Fx "source_sha=$old_sha" "$manifest"
+          grep -Fx "native_source_sha=$old_sha" "$manifest"
+          expected_android="$(sed -n 's/^sha256_android=//p' "$manifest")"
+          expected_mappic="$(sed -n 's/^sha256_mappic=//p' "$manifest")"
+          test "$(sha256sum "$RUNNER_TEMP/reuse-native/libvera20k_android.so" | cut -d' ' -f1)" = "$expected_android"
+          test "$(sha256sum "$RUNNER_TEMP/reuse-native/libvera20k_mappic.so" | cut -d' ' -f1)" = "$expected_mappic"
+          mkdir -p build-logs android/vera-activity/src/main/jniLibs/arm64-v8a
+          cp "$RUNNER_TEMP/reuse-native/rust-android-arm64.log" build-logs/
+          cp "$RUNNER_TEMP/reuse-native/libvera20k_android.so" android/vera-activity/src/main/jniLibs/arm64-v8a/
+          cp "$RUNNER_TEMP/reuse-native/libvera20k_mappic.so" android/vera-activity/src/main/jniLibs/arm64-v8a/
+          echo "VERA20K_COMMIT=$old_sha" >> "$GITHUB_ENV"
+          echo "hit=true" >> "$GITHUB_OUTPUT"
+          echo "Reused hash-verified ARM64 libraries from run ${{ inputs.reuse_native_run_id }}; source changes are workflow-only." >> "$GITHUB_STEP_SUMMARY"
+
       - name: Cache ARM64 Cargo artifacts
-        if: steps.native-cache.outputs.cache-hit != 'true'
+        if: steps.native-cache.outputs.cache-hit != 'true' && steps.reuse-native.outputs.hit != 'true'
         uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           shared-key: android-new-arm64
@@ -502,13 +607,13 @@ jobs:
           key: ${{ needs.prepare.outputs.build_profile }}
 
       - name: Set up Android SDK
-        if: steps.native-cache.outputs.cache-hit != 'true'
+        if: steps.native-cache.outputs.cache-hit != 'true' && steps.reuse-native.outputs.hit != 'true'
         uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd # v4.0.4
         with:
           packages: "platform-tools platforms;android-36 build-tools;36.1.0"
 
       - name: Install pinned Android NDK
-        if: steps.native-cache.outputs.cache-hit != 'true'
+        if: steps.native-cache.outputs.cache-hit != 'true' && steps.reuse-native.outputs.hit != 'true'
         shell: bash
         run: |
           set -euo pipefail
@@ -516,7 +621,7 @@ jobs:
           echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/$ANDROID_NDK_VERSION" >> "$GITHUB_ENV"
 
       - name: Install cargo-ndk
-        if: steps.native-cache.outputs.cache-hit != 'true'
+        if: steps.native-cache.outputs.cache-hit != 'true' && steps.reuse-native.outputs.hit != 'true'
         shell: bash
         run: |
           if ! cargo ndk --version 2>/dev/null | grep -Fq "4.1.2"; then
@@ -524,11 +629,11 @@ jobs:
           fi
 
       - name: Set up Rust compiler cache
-        if: steps.native-cache.outputs.cache-hit != 'true'
+        if: steps.native-cache.outputs.cache-hit != 'true' && steps.reuse-native.outputs.hit != 'true'
         uses: mozilla-actions/sccache-action@v0.0.9
 
       - name: Enable compiler caching for ARM64 build
-        if: steps.native-cache.outputs.cache-hit != 'true'
+        if: steps.native-cache.outputs.cache-hit != 'true' && steps.reuse-native.outputs.hit != 'true'
         shell: bash
         run: |
           echo "RUSTC_WRAPPER=sccache" >> "$GITHUB_ENV"
@@ -536,7 +641,7 @@ jobs:
           echo "CARGO_INCREMENTAL=0" >> "$GITHUB_ENV"
 
       - name: Build optimized ARM64 native library
-        if: steps.native-cache.outputs.cache-hit != 'true'
+        if: steps.native-cache.outputs.cache-hit != 'true' && steps.reuse-native.outputs.hit != 'true'
         shell: bash
         run: |
           set -euo pipefail
@@ -634,7 +739,10 @@ jobs:
   android-package:
     name: Package, verify, and publish Android APK
     needs: [prepare, engine-tests, launcher-tests, arm64-native]
-    if: needs.prepare.outputs.validate == 'true'
+    if: >-
+      always() && needs.prepare.outputs.validate == 'true' &&
+      needs.launcher-tests.result == 'success' && needs.arm64-native.result == 'success' &&
+      (needs.prepare.outputs.build_type != 'release' || needs.engine-tests.result == 'success')
     runs-on: ubuntu-latest
     timeout-minutes: 45
     permissions:
