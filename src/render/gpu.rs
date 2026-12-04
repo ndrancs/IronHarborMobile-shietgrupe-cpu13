@@ -698,7 +698,11 @@ impl GpuContext {
         // that as an internal error, which would end the game; it goes untimed.
         let internal = device.push_error_scope(wgpu::ErrorFilter::Internal);
         let validation = device.push_error_scope(wgpu::ErrorFilter::Validation);
-        let timer = super::gpu_timer::GpuTimer::new(&device, &queue);
+        let timer = if crate::entry::advanced_diagnostics_enabled() {
+            super::gpu_timer::GpuTimer::new(&device, &queue)
+        } else {
+            super::gpu_timer::GpuTimer::default()
+        };
         let (validation, internal) = (validation.pop(), internal.pop());
         let timer = match validation.await.or(internal.await) {
             None => timer,
@@ -806,6 +810,15 @@ impl GpuContext {
     /// Return a borrowed capture-only view of the selected adapter identity.
     pub(crate) fn capture_adapter_observation(&self) -> GpuAdapterObservation<'_> {
         GpuAdapterObservation::from(&self.adapter_info)
+    }
+
+    /// Allocate timestamp query resources only when a user-visible panel or
+    /// advanced diagnostics requests GPU timing.
+    pub(crate) fn set_timer_enabled(&mut self, enabled: bool) {
+        if enabled && !self.timer.is_available() {
+            self.timer = super::gpu_timer::GpuTimer::new(&self.device, &self.queue);
+        }
+        self.timer.set_active(enabled);
     }
 
     /// The adapter's name when it is the system's software renderer, which

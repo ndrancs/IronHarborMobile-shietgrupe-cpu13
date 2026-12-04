@@ -97,6 +97,10 @@ enum Slot {
 }
 
 impl GpuTimer {
+    pub(crate) fn is_available(&self) -> bool {
+        self.0.is_some()
+    }
+
     /// The features `GpuContext` requests for the timer: timestamp queries
     /// where the adapter has them and the compute shaders that mark them.
     pub(crate) fn features(adapter: &wgpu::Adapter) -> wgpu::Features {

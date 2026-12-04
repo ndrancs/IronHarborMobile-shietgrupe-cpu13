@@ -639,6 +639,7 @@ mod tests {
         assert!(super::gpu_sampling_enabled(true, false, false));
         assert!(super::gpu_sampling_enabled(false, true, false));
         assert!(super::gpu_sampling_enabled(false, false, true));
+        assert!(!crate::render::gpu_timer::GpuTimer::default().is_available());
     }
 
     use super::*;
