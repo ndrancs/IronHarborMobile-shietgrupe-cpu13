@@ -87,7 +87,7 @@ pub fn init_file_logger(name: &str) -> io::Result<PathBuf> {
         let advanced_diagnostics = false;
         let _ = SESSION_MANIFEST.set(current.clone());
         let manifest = format!(
-            "session_id={session_id}\nstatus=active\nstarted_unix_nanos={}\nlog_file={name}.log\nlog_archives=\nperf_csv=\nadvanced_diagnostics={advanced_diagnostics}\nrenderer=unknown\ndevice=unknown\nos=android\nbuild_version={}\nsource_sha={}\nplatform={}/{}\n",
+            "session_id={session_id}\nstatus=active\nstarted_unix_nanos={}\nlog_file={name}.log\nlog_archives=\nperf_csv=\nadvanced_diagnostics={advanced_diagnostics}\nrenderer=unknown\ndevice=unknown\nos=android\nmap=unknown\nmod=unknown\nbuild_version={}\nsource_sha={}\nplatform={}/{}\n",
             SystemTime::now()
                 .duration_since(UNIX_EPOCH)
                 .map_or(0, |duration| duration.as_nanos()),
@@ -255,6 +255,20 @@ pub fn set_session_device(device: &str) {
     }
     #[cfg(not(target_os = "android"))]
     let _ = device;
+}
+
+/// Record path-free active map and mod labels for the game session.
+pub fn set_session_context(map: &str, mod_name: &str) {
+    #[cfg(target_os = "android")]
+    {
+        let clean = |value: &str| -> String {
+            value.chars().filter(|character| !character.is_control()).take(128).collect()
+        };
+        update_session_property("map", &clean(map));
+        update_session_property("mod", &clean(mod_name));
+    }
+    #[cfg(not(target_os = "android"))]
+    let _ = (map, mod_name);
 }
 
 /// Add a closed rotation created by this process to its bounded session manifest.

@@ -110,6 +110,12 @@ pub(crate) fn prepare_replay_recording(
     match_state: &mut MatchState,
     process_assets: &ProcessAssets,
 ) {
+    let map = match_state
+        .loaded_map_source
+        .as_ref()
+        .map(crate::map::source::LoadedMapSource::diagnostic_label)
+        .unwrap_or_else(|| "unknown".to_owned());
+    crate::util::logging::set_session_context(&map, &process_assets.diagnostic_mod_name());
     if let Some(rt) = match_state.sim_runtime.runtime() {
         use crate::sim::replay::ReplayLaunchInput;
         let campaign = match_state.session.network_authored_start();

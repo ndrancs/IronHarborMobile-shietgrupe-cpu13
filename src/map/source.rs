@@ -73,6 +73,21 @@ pub enum LoadedMapSource {
 }
 
 impl LoadedMapSource {
+    /// A path-free label for diagnostics; never expose the user's map directory.
+    pub fn diagnostic_label(&self) -> String {
+        match self {
+            Self::Loose { path, .. } => path
+                .file_name()
+                .map(|name| name.to_string_lossy().into_owned())
+                .unwrap_or_else(|| "unknown".to_owned()),
+            Self::Mix { logical_name, .. } | Self::Bundled { logical_name, .. } => {
+                logical_name.clone()
+            }
+            Self::Generated { seed_name, .. } => seed_name.clone(),
+            Self::LegacyFallback { label } => label.clone(),
+        }
+    }
+
     /// Lookup name and external mission directory after restoring a saved world.
     /// A moved install can find its own copy by basename. Its old parent no
     /// longer supplies the directory for the next mission.
@@ -1459,6 +1474,17 @@ pub mod test_support {
 #[cfg(all(test, tests_map))]
 mod tests {
     use super::test_support::{TestDirectory, make_new_format_mix_bytes};
+
+    #[test]
+    fn diagnostic_label_does_not_expose_loose_map_path() {
+        let source = super::LoadedMapSource::Loose {
+            path: std::path::PathBuf::from("/private/game/maps/scenario.map"),
+            cache_lease: Default::default(),
+            payload_len: 0,
+            source_sha256: String::new(),
+        };
+        assert_eq!(source.diagnostic_label(), "scenario.map");
+    }
 
     #[test]
     fn replay_finds_recorded_bytes_behind_a_mods_same_named_map() {

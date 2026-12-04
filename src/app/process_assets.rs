@@ -843,6 +843,10 @@ impl ProcessAssets {
         })
     }
 
+    pub(crate) fn diagnostic_mod_name(&self) -> String {
+        self.mod_folder_name()
+    }
+
     /// The INI roots and archive names players' games compare, lowercased,
     /// when a mod requires Ares or any of them is not YR's: the rules
     /// agreement compares them and the rules parts name them. `None` for a

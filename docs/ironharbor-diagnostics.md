@@ -20,10 +20,10 @@
   never determine which session an export represents. Clean exit changes the manifest
   to `completed` and records an end timestamp; a crash leaves it `active` as
   interrupted evidence. After wgpu selects an adapter, the manifest records its
-  backend and adapter name. Session IDs
-  combine a nanosecond clock value and process ID. The manifest records build, source,
-  platform, start time and diagnostics mode; renderer and device are `unknown` until
-  the engine has a reliable value for them.
+  backend and adapter name. At match start it records the map's filename/logical name
+  and mod folder, without storing the user's map path. Session IDs combine a nanosecond
+  clock value and process ID. The manifest records build, source, platform, start/end
+  time, diagnostics mode, device and OS; unavailable values stay explicitly unknown.
 
 ## Bounds and overflow
 
