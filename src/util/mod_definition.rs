@@ -46,8 +46,10 @@ pub struct ResourceConfig {
 
 impl ResourceConfig {
     pub fn from_ini(ini: IniRootConfig) -> Self {
+        let archives = ArchiveNames::for_ini_profile(ini.profile);
         Self {
             ini,
+            archives,
             ..Self::default()
         }
     }
@@ -84,6 +86,31 @@ impl ResourceConfig {
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
+struct ArchiveNameOverrides {
+    expansion_prefix: Option<String>,
+    map_prefix: Option<String>,
+    multiplayer: Option<String>,
+    theme: Option<String>,
+    movie_prefix: Option<String>,
+}
+
+impl ArchiveNameOverrides {
+    fn apply(&self, names: &mut ArchiveNames) {
+        for (target, value) in [
+            (&mut names.expansion_prefix, &self.expansion_prefix),
+            (&mut names.map_prefix, &self.map_prefix),
+            (&mut names.multiplayer, &self.multiplayer),
+            (&mut names.theme, &self.theme),
+            (&mut names.movie_prefix, &self.movie_prefix),
+        ] {
+            if let Some(value) = value {
+                target.clone_from(value);
+            }
+        }
+    }
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct ModDefinition {
     pub id: Option<String>,
     pub name: Option<String>,
@@ -93,7 +120,7 @@ pub struct ModDefinition {
     pub terms: Option<String>,
     pub needs: Option<String>,
     files: Option<IniRootConfig>,
-    archives: ArchiveNames,
+    archives: ArchiveNameOverrides,
     requires_ares: bool,
     requires_kratos: bool,
     explicit_loading: bool,
@@ -181,7 +208,7 @@ impl ModDefinition {
                         "movieprefix" => &mut definition.archives.movie_prefix,
                         _ => continue,
                     };
-                    *slot = value.to_owned();
+                    *slot = Some(value.to_owned());
                 }
                 "extensions" => {
                     let required = match value.to_ascii_lowercase().as_str() {
@@ -207,8 +234,9 @@ impl ModDefinition {
                 .validate()
                 .map_err(|error| format!("[Files]: {error}"))?;
         }
-        definition
-            .archives
+        let mut archives = ArchiveNames::default();
+        definition.archives.apply(&mut archives);
+        archives
             .validate()
             .map_err(|error| format!("[Archives]: {error}"))?;
         Ok(definition)
@@ -257,10 +285,12 @@ impl ModDefinition {
     /// A metadata-only manifest inherits the host's existing INI choice.
     /// Declaring [Files] selects its own complete stock-based set instead.
     pub fn resources(&self, base: &IniRootConfig) -> ResourceConfig {
+        let mut archives = ArchiveNames::for_ini_profile(base.profile);
+        self.archives.apply(&mut archives);
         ResourceConfig {
             ini: self.files.clone().unwrap_or_else(|| base.clone()),
-            archives: self.archives.clone(),
-            requires_ares: self.requires_ares,
+            archives,
+            requires_ares: self.requires_ares || base.profile == IniProfile::Mo,
             requires_kratos: self.requires_kratos,
             client_install: None,
             mod_folder: None,
@@ -310,5 +340,21 @@ mod tests {
         assert_eq!(by_name.suggested_profile(), Some(IniProfile::Mo));
         let other = ModDefinition::parse("[Mod]\nName=Unknown mod\n").unwrap();
         assert_eq!(other.suggested_profile(), None);
+    }
+
+    #[test]
+    fn mental_omega_resources_select_mo_defaults_and_keep_manifest_overrides() {
+        let profile = IniRootConfig {
+            profile: IniProfile::Mo,
+            ..IniRootConfig::default()
+        };
+        let defaults = ResourceConfig::from_ini(profile.clone());
+        assert_eq!(defaults.archives, ArchiveNames::mo());
+
+        let definition = ModDefinition::parse("[Archives]\nTheme=custom-mo.mix\n").unwrap();
+        let resources = definition.resources(&profile);
+        assert_eq!(resources.archives.expansion_prefix, "expandmo");
+        assert_eq!(resources.archives.theme, "custom-mo.mix");
+        assert!(resources.requires_ares);
     }
 }

@@ -25,6 +25,15 @@ impl Default for ArchiveNames {
 }
 
 impl ArchiveNames {
+    /// Select the stock archive family for a launch's INI profile.
+    pub fn for_ini_profile(profile: crate::util::ini_roots::IniProfile) -> Self {
+        match profile {
+            crate::util::ini_roots::IniProfile::Ra2 => Self::ra2(),
+            crate::util::ini_roots::IniProfile::Mo => Self::mo(),
+            _ => Self::default(),
+        }
+    }
+
     /// Original Red Alert 2 (non-md) archive names. Yuri's Revenge shipped a
     /// parallel `md` archive family alongside the RA2 originals and mounted
     /// the md member first, so its data won. Original RA2 has only the base
@@ -37,6 +46,17 @@ impl ArchiveNames {
             multiplayer: "multi.mix".into(),
             theme: "theme.mix".into(),
             movie_prefix: "movies".into(),
+        }
+    }
+
+    /// Mental Omega's archive family; manifests can override individual names.
+    pub fn mo() -> Self {
+        Self {
+            expansion_prefix: "expandmo".into(),
+            map_prefix: "mapsmo".into(),
+            multiplayer: "multimo.mix".into(),
+            theme: "thememo.mix".into(),
+            movie_prefix: "movmo".into(),
         }
     }
 
@@ -121,5 +141,16 @@ mod tests {
         ] {
             assert!(!value.contains("md"), "RA2 name contains md: {value}");
         }
+    }
+
+    #[test]
+    fn mental_omega_archive_names_use_the_mo_family() {
+        let names = ArchiveNames::mo();
+        assert!(names.validate().is_ok());
+        assert_eq!(names.expansion_prefix, "expandmo");
+        assert_eq!(names.map_prefix, "mapsmo");
+        assert_eq!(names.multiplayer, "multimo.mix");
+        assert_eq!(names.theme, "thememo.mix");
+        assert_eq!(names.movie_prefix, "movmo");
     }
 }

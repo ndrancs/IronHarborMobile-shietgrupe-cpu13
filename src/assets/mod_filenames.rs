@@ -16,6 +16,13 @@ const SIDECAR_LIMIT: usize = 256 * 1024;
 const READ_BUDGET: usize = 256 * 1024 * 1024;
 type HeaderProbe = fn(&[u8]) -> Result<bool, usize>;
 
+fn roots_for_custom_filename_overrides(profile: IniProfile) -> IniRoots {
+    match profile {
+        IniProfile::Mo => IniRoots::mo(),
+        _ => IniRoots::default(),
+    }
+}
+
 // A failed reservation invalidates the whole automatic selection. This also
 // propagates a sidecar limit hit through the reader's lazy eligibility check.
 fn reserve(size: u64, limit: usize, remaining: &mut Option<usize>) -> Option<usize> {
@@ -192,7 +199,7 @@ pub(super) fn apply(
             .iter()
             .any(|slot| names.contains_key(slot))
     {
-        let stock = IniRoots::default();
+        let stock = roots_for_custom_filename_overrides(ini.profile);
         ini.profile = IniProfile::Custom;
         ini.rules = Some(stock.rules().into());
         ini.art = Some(stock.art().into());
@@ -224,4 +231,20 @@ pub(super) fn apply(
     ini.validate()
         .and_then(|()| archives.validate())
         .map_err(|err| format!("Mod DLL filenames: {err}. Set the filenames in mod.ini."))
+}
+
+#[cfg(all(test, tests_assets))]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn custom_mod_filename_overrides_start_from_the_selected_mo_roots() {
+        let roots = roots_for_custom_filename_overrides(IniProfile::Mo);
+        assert_eq!(roots.names(), ["rulesmo.ini", "artmo.ini", "aimo.ini"]);
+        assert_eq!(roots.theater_suffix(), "mo");
+        assert_eq!(
+            roots_for_custom_filename_overrides(IniProfile::Yr).names(),
+            ["rulesmd.ini", "artmd.ini", "aimd.ini"]
+        );
+    }
 }

@@ -249,7 +249,9 @@ jobs:
             python -m tools.cargo_run -- test --locked -p vera20k-core --lib --features dev-overlays,test-support,tests-util -- util::config::tests::
             python -m tools.cargo_run -- test --locked -p vera20k-core --lib --features dev-overlays,test-support,tests-assets -- assets::asset_manager::install_inspection_tests::
             python -m tools.cargo_run -- test --locked -p vera20k-core --lib --features dev-overlays,test-support,tests-util -- util::ini_roots::tests::
+            python -m tools.cargo_run -- test --locked -p vera20k-core --lib --features dev-overlays,test-support,tests-util -- util::archive_names::tests::
             python -m tools.cargo_run -- test --locked -p vera20k-core --lib --features dev-overlays,test-support,tests-util -- util::mod_definition::tests::
+            python -m tools.cargo_run -- test --locked -p vera20k-core --lib --features dev-overlays,test-support,tests-assets -- assets::mod_filenames::tests::
             python -m tools.cargo_run -- test --locked -p vera20k-core --lib --features dev-overlays,test-support,tests-map -- map::scenario_sources::tests::
             python -m tools.cargo_run -- test --locked -p vera20k-core --lib --features dev-overlays,test-support,tests-assets -- assets::client_install::tests::
             python -m tools.cargo_run -- test --locked -p vera20k-core --lib --features dev-overlays,test-support,tests-assets -- assets::asset_manager::tests::

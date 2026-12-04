@@ -122,6 +122,10 @@ Prefixes accept ASCII letters, digits, `_` and `-`. The two filenames use
 the same characters followed by `.mix`, and cannot name Windows devices.
 Paths, empty names and wildcards are refused.
 
+The Mental Omega profile uses `expandmo`, `mapsmo`, `multimo.mix`,
+`thememo.mix` and `movmo` as its archive defaults. A mod's `[Archives]`
+entries override only the names it declares.
+
 Mount order and fallback rules do not change. Expansions still mount in
 descending numeric order; the native language, master, cache, local, audio,
 conquer and cameo slots keep their names. Ares retains its own archive-order
@@ -162,10 +166,12 @@ modes = "example-modes.ini"
 map_catalog = "example-maps.pkt"
 ```
 
-`yr` is the default profile and uses the stock triplet. `custom` requires all
-three Rules/Art/AI names. `auto` validates the stock triplet; it does not
-discover a mod. The optional entries use the same defaults and validation
-as `[Files]`. Host `[ini]` settings do not select archive names.
+`yr` is the default profile and uses the stock triplet. `mo` selects
+`rulesmo.ini`, `artmo.ini` and `aimo.ini`, with the matching MO presentation
+roots and archive family; the launcher suggests it for a Mental Omega manifest.
+`custom` requires all three Rules/Art/AI names. `auto` validates the stock
+triplet; it does not discover a mod. The optional entries use the same defaults
+and validation as `[Files]`. Host `[ini]` settings do not select archive names.
 
 ## Inspection
 
