@@ -834,22 +834,49 @@ impl std::fmt::Display for ConfigFileError {
     }
 }
 
-/// Where [`GameConfig::load_from`] looks for config.toml, in order: the
-/// working directory, then beside the executable. Android adds the app's own
-/// data directory between them: a launcher's run directory is the working
-/// directory for one match and its config.toml wins, and a run directory
-/// without one plays the app's own imported game folder.
+/// Where [`GameConfig::load_from`] looks for config.toml. Desktop checks the
+/// working directory, then beside the executable. Android keeps a prepared
+/// run's local file first; interactive launches prefer the launcher's shared
+/// `Config/config.toml`, then its root-level legacy file, before the executable.
 fn config_candidates(working_dir: &Path, executable: &Path) -> Result<Vec<PathBuf>> {
-    let root = retail_asset_root_from_executable(executable)?;
-    let mut candidates = vec![working_dir.join(CONFIG_FILE_NAME)];
     #[cfg(target_os = "android")]
-    if let Some(data_dir) = crate::util::platform_dir::get() {
-        let own = data_dir.join(CONFIG_FILE_NAME);
-        if !candidates.contains(&own) {
-            candidates.push(own);
+    let app_data_dir = crate::util::platform_dir::get();
+    #[cfg(not(target_os = "android"))]
+    let app_data_dir = None;
+    config_candidates_for(working_dir, executable, app_data_dir.as_deref())
+}
+
+/// The launcher publishes shared Android settings at `Config/config.toml`;
+/// older installations keep the root-level `config.toml`. A prepared run's
+/// own config still wins over either shared copy.
+fn config_candidates_for(
+    working_dir: &Path,
+    executable: &Path,
+    app_data_dir: Option<&Path>,
+) -> Result<Vec<PathBuf>> {
+    let root = retail_asset_root_from_executable(executable)?;
+    let working = working_dir.join(CONFIG_FILE_NAME);
+    let mut candidates = Vec::with_capacity(4);
+    if let Some(data_dir) = app_data_dir {
+        if working_dir != data_dir {
+            candidates.push(working.clone());
+        }
+        for path in [
+            data_dir.join("Config").join(CONFIG_FILE_NAME),
+            data_dir.join(CONFIG_FILE_NAME),
+        ] {
+            if !candidates.contains(&path) {
+                candidates.push(path);
+            }
         }
     }
-    candidates.push(root.join(CONFIG_FILE_NAME));
+    if !candidates.contains(&working) {
+        candidates.push(working);
+    }
+    let executable_config = root.join(CONFIG_FILE_NAME);
+    if !candidates.contains(&executable_config) {
+        candidates.push(executable_config);
+    }
     Ok(candidates)
 }
 
@@ -902,6 +929,33 @@ mod tests {
         let config = fixture.load().unwrap();
         assert_eq!(config.paths.ra2_dir, fixture.0.join("app"));
         assert_eq!(config.paths.settings_dir(), default_settings_dir().unwrap());
+    }
+
+    #[test]
+    fn android_config_discovery_matches_launcher_and_keeps_run_local_override() {
+        let fixture = ConfigFixture::new();
+        let executable = fixture.0.join("app/vera20k");
+        let shared = config_candidates_for(&fixture.0, &executable, Some(&fixture.0)).unwrap();
+        assert_eq!(
+            shared,
+            [
+                fixture.0.join("Config/config.toml"),
+                fixture.0.join("config.toml"),
+                fixture.0.join("app/config.toml"),
+            ]
+        );
+
+        let run_dir = fixture.0.join("launch");
+        let run = config_candidates_for(&run_dir, &executable, Some(&fixture.0)).unwrap();
+        assert_eq!(
+            run,
+            [
+                run_dir.join("config.toml"),
+                fixture.0.join("Config/config.toml"),
+                fixture.0.join("config.toml"),
+                fixture.0.join("app/config.toml"),
+            ]
+        );
     }
 
     #[test]

@@ -427,10 +427,13 @@ Intent(action = "org.vera20k.action.SPAWN")
   `spawn_result.json` and the crash report (`except.txt`) are written into it
   ([External launches](spawn.md)). The settings folder, `VERA.INI` and the
   logs stay in the app's data directory.
-- **Game folder.** `GameConfig` reads `config.toml` from the working directory
-  first, then from the app's own data directory, so a run directory with a
-  `config.toml` plays the folder it names (the file must carry `ra2_dir`, as on
-  the desktop) and one without plays the folder the app imported.
+- **Game folder.** The app's persistent configuration is
+  `files/Config/config.toml`; the root-level `files/config.toml` remains a
+  supported legacy location. The launcher and engine prefer the `Config/`
+  file, then the legacy file. A prepared run directory's own `config.toml`
+  takes precedence over both shared files, so it plays the folder it names
+  (the file must carry `ra2_dir`, as on the desktop). A run directory without
+  one uses the shared configuration and imported game folder.
 - **Accepted directories.** The activity honours the extra only for an
   explicit intent whose action is `org.vera20k.action.SPAWN` and whose
   `RUN_DIR` (`RunDir.validate`) is an absolute path to an existing directory
@@ -477,9 +480,11 @@ object org.vera20k.VeraHeadless {
   ([External launches](spawn.md)). Anything else throws
   `IllegalArgumentException`.
 - **`workDir`** is an absolute directory, the desktop command's working
-  directory: `config.toml` is read from it and `VERA.INI` lives there. The
-  first `workDir` of a process also becomes its settings folder for good, so
-  pass the same directory (the app's files directory) on every call.
+  directory. The app's files directory can hold `Config/config.toml` or the
+  legacy root-level `config.toml`; `VERA.INI` lives in the settings directory
+  selected by that configuration. The first `workDir` of a process also
+  becomes its settings folder for good, so pass the same directory (the app's
+  files directory) on every call.
 - **Result.** The single JSON line the desktop command prints on stdout. A
   failing command throws `RuntimeException` whose message is the text the
   desktop command prints on stderr (the cause chain joined on one line).

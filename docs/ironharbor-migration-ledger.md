@@ -11,7 +11,7 @@ The protected checkout `E:\VERA20K-ANDROID` remains untouched.
 | Fork `vera20k-fork/android-new` | `490c4e149c2d10ec97962ec14d42ea9a55895b73` | Protected source snapshot; B80, versionCode 287. |
 | Merge base | `750360cfbc2828d3de0756deea613afe56ad29ba` | Shared history. |
 | Fork initial worktree | `052949d91111e1a72aa4c6f9102a9e06c9fb7123` | Dirty and containing untracked local data; left unchanged. |
-| Candidate HEAD | `a117aaea2185de133067a5a68c16eaaf40943f78` pushed; native-bridge/API fixes and two workflow filter corrections are being prepared in the worktree | All publication remains on `integration/upstream-android-refresh`; `android-new` has not been changed. |
+| Candidate HEAD | `cf16476ebfe3900c41b6eca94c294613a26674f6` pushed; Android config discovery fix and documentation are in the worktree | All publication remains on `integration/upstream-android-refresh`; `android-new` has not been changed. |
 
 Fetched divergence is 510 upstream-only and 215 fork-only ancestry commits; cherry-mark identifies 26 patch-equivalent commits. These counts include merges, documentation and bookkeeping and are not feature counts.
 
@@ -48,15 +48,16 @@ This is the current reconciliation state, not a claim that all 215 fork-only com
 - Integrated upstream `:vera-activity`, its `:mappic` service and JNI contracts. Added Iron Harbor launcher JNI in the modular native library and routed custom HUD actions through the existing input dispatch path.
 - The candidate workflow freezes the candidate SHA and pinned upstream SHA, runs focused engine tests and app/library JVM tests, builds both ARM64 libraries with upstream's separate package commands, and assembles a persistently signed release candidate. It does not merge, push, tag or publish.
 - The sync workflow was dispatched for validation on the integration branch with `publish_release=false`. Run `47265410442` froze source `5cd40120f` and upstream `3e48710a`; launcher JVM tests passed, engine tests stopped on a stale test path, and ARM64 compilation found launcher-facing APIs missing from the current upstream owners.
-- Workflow filters have been reconciled against the upstream test-module paths through `a117aaea2`; the two remaining path errors found by run `47265410442` are being corrected. The next Actions run must show all focused filters matched tests, no retail `SKIPPED`, and both ARM64 libraries built before APK packaging can run.
-- The current worktree restores config snapshot parsing, profile-preserving edits and Mental Omega identity suggestions on their owning modules, and resolves the pinned-mod root from the engine's selected data-root owner. These changes have not yet been compiled.
+- Audited all 63 engine regression filters in `.github/workflows/sync-upstream-android.yml` against the pinned upstream source and test-group metadata in one batch. All filters resolve to a current owning test group, all explicit `tests-*` features agree with their groups, every exact test function exists, and the two nested `#[path]` module routes resolve. No regression filter or coverage was removed. Earlier Actions runs confirmed the corrected module filters execute tests; the next consolidated run must still show no unmatched filters or retail `SKIPPED`.
+- Confirmed the launcher publishes `files/Config/config.toml`, while the engine previously searched only the working directory and executable directory for lowercase `config.toml`. Updated the config owner so Android shared discovery prefers `Config/config.toml`, then the legacy root file; a prepared run directory's local file remains first. Added a production-owner regression test and documented the precedence. This is pending Actions validation.
+- The candidate restores config snapshot parsing, profile-preserving edits and Mental Omega identity suggestions on their owning modules, and resolves the pinned-mod root from the engine's selected data-root owner. These changes have not yet been compiled.
 - `git diff --check` passed on the current edits. Local Rust/Gradle compilation is unavailable and prohibited by the project workflow; validation is via GitHub Actions.
 
 ## Validation, artifacts and gates
 
 | Gate | State | Evidence needed |
 |---|---|---|
-| Candidate commit/push | In progress | `a117aaea2` is pushed only to `integration/upstream-android-refresh`; latest native-bridge/config fixes are pending commit. `android-new` remains untouched. |
+| Candidate commit/push | In progress | `cf16476` is pushed only to `integration/upstream-android-refresh`; config discovery fix/docs are pending commit. `android-new` remains untouched. |
 | Upstream shipping reference APK | Pending | Locate the exact upstream Actions artifact/source metadata; otherwise report the pinned source and build recipe as reference, not the APK the owner tested. |
 | Focused engine + launcher/library tests | Pending corrected candidate run | Launcher JVM tests passed on `47265410442`; engine validation found stale module paths and the current source edits update them. Earlier runs exposed and fixed the helper, type, manifest and touch-threshold issues. |
 | ARM64 release libraries/APK | Pending corrected candidate run | Run `47265410442` failed ARM64 compilation on removed config/mod APIs and an undefined selected data-root binding. Source fixes are pending. After success, record both `.so` checksums and 16 KB LOAD alignments, merged manifest, JNI exports, package/version/signing identity, APK ZIP alignment and checksum. |
