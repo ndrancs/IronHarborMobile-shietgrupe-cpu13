@@ -843,7 +843,7 @@ mod tests {
 
     use super::{
         Filter, MAX_LOG_MESSAGE_BYTES, RollingFile, archive_legacy_rotations, archive_live_log, bounded_log_message,
-        claim_exception_dump, is_log_archive, prune_old_logs, utc_timestamp,
+        claim_exception_dump, is_log_archive, prune_old_logs, truncate_utf8, utc_timestamp,
     };
 
     fn pinned_time() -> SystemTime {
