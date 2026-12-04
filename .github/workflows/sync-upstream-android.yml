@@ -277,7 +277,7 @@ jobs:
             python -m tools.cargo_run -- test --locked -p vera20k --lib -- app::input::android_stylus::
             python -m tools.cargo_run -- test --locked -p vera20k --lib -- render::skirmish_shell_chrome::
             python -m tools.cargo_run -- test --locked -p vera20k --lib -- render::sprite_atlas::tests::
-            python -m tools.cargo_run -- test --locked -p vera20k --lib -- render::sprite_atlas_prepare::chunk_tests::
+            python -m tools.cargo_run -- test --locked -p vera20k --lib -- render::sprite_atlas::prepare::chunk_tests::
             python -m tools.cargo_run -- test --locked -p vera20k --lib -- render::picture_atlas::tests::
             python -m tools.cargo_run -- test --locked -p vera20k-core --lib --features tests-util -- util::android_memory::tests::
             python -m tools.cargo_run -- test --locked -p vera20k --lib -- render::unit_atlas::tests::
