@@ -35,6 +35,9 @@ interface GameHud {
     /** The overlay, matched to the window. Added once, after the engine has registered the bridge. */
     val view: View
 
+    /** Whether this HUD implements the engine's touch HUD protocol and layout. */
+    fun usesEngineTouchHud(): Boolean = true
+
     /** The activity is in front (true) or paused (false): start and stop polling here. */
     fun setForeground(resumed: Boolean)
 

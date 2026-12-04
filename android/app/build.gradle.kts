@@ -4,10 +4,14 @@
 // launcher-icon aliases, signing and the ABI list.
 plugins {
     id("com.android.application")
+    id("org.jetbrains.kotlin.android")
 }
 
 dependencies {
     implementation(project(":vera-activity"))
+    testImplementation("junit:junit:4.13.2")
+    testImplementation("androidx.test:core:1.6.1")
+    testImplementation("org.robolectric:robolectric:4.14.1")
 }
 
 // versionName reads the Cargo package version, so the APK and the binary inside
@@ -20,7 +24,8 @@ val veraVersionName: String = rootProject.file("../Cargo.toml")
     .first { it.trimStart().startsWith("version = ") }
     .substringAfter('"')
     .substringBefore('"')
-val veraVersionCode = 207
+val veraVersionCode = 288
+val veraBuildLabel = "B81-MIGRATION"
 
 android {
     // Not org.vera20k: the library owns that namespace (and its R class).
@@ -33,11 +38,13 @@ android {
     ndkVersion = "28.2.13676358"
 
     defaultConfig {
-        applicationId = "org.vera20k"
+        applicationId = "org.ironharbor.mobile"
         minSdk = 26
         targetSdk = 36
         versionCode = veraVersionCode
         versionName = veraVersionName
+        resValue("string", "app_build_label", veraBuildLabel)
+        resValue("string", "app_source_sha", System.getenv("SOURCE_SHA") ?: "unknown")
 
         // arm64 is the Play requirement and the only ABI worth a real device
         // build; x86_64 exists for the emulator. armeabi-v7a is deliberately
@@ -49,7 +56,7 @@ android {
         // The stand-alone APK is one process: the game activity runs in the
         // application's own process (its name is the application id). A launcher
         // that embeds :vera-activity sets ":game" here instead.
-        manifestPlaceholders["veraGameProcess"] = "org.vera20k"
+        manifestPlaceholders["veraGameProcess"] = ":game"
     }
 
     // The debug keystore AGP generates lives in the checkout, not in
@@ -60,16 +67,24 @@ android {
         getByName("debug") {
             storeFile = rootProject.file(".android/debug.keystore")
         }
+        create("ironHarborRelease") {
+            storeFile = System.getenv("ANDROID_RELEASE_STORE_FILE")?.let(rootProject::file)
+            storePassword = System.getenv("ANDROID_RELEASE_STORE_PASSWORD")
+            keyAlias = System.getenv("ANDROID_RELEASE_KEY_ALIAS")
+            keyPassword = System.getenv("ANDROID_RELEASE_KEY_PASSWORD")
+        }
     }
 
     buildTypes {
         debug {
             isMinifyEnabled = false
+            applicationIdSuffix = ".debug"
         }
         release {
             // Keep JVM entry points named for the native JNI callbacks.
             // The shipping Cargo command strips native symbols separately.
             isMinifyEnabled = false
+            signingConfig = signingConfigs.getByName("ironHarborRelease")
         }
     }
 

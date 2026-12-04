@@ -661,15 +661,21 @@ class VeraActivity : GameActivity() {
         return try {
             Class.forName(name).getDeclaredConstructor().newInstance() as GameHudFactory
         } catch (e: Exception) {
-            android.util.Log.e("Vera20k", "HUD factory $name cannot be created; the built-in HUD is used", e)
-            null
+            android.util.Log.e("Vera20k", "Configured HUD factory $name cannot be created", e)
+            throw IllegalStateException("Configured Iron Harbor HUD factory cannot be created", e)
         }
     }
 
     /** Called by the game thread after it registers the HUD's JNI methods. */
     fun installTouchHud() = runOnUiThread {
         if (isDestroyed || touchHud != null || externalHud != null) return@runOnUiThread
-        val factory = externalHudFactory()
+        val factory = try {
+            externalHudFactory()
+        } catch (e: Exception) {
+            android.widget.Toast.makeText(this, "Iron Harbor touch controls failed to load.", android.widget.Toast.LENGTH_LONG).show()
+            android.util.Log.e("Vera20k", "Configured external HUD is unavailable", e)
+            return@runOnUiThread
+        }
         val external = factory?.let {
             try {
                 it.create(this, object : GameHudBridge {
@@ -678,21 +684,22 @@ class VeraActivity : GameActivity() {
                     override fun picture(id: String) = nativeHudPicture(id)
                 })
             } catch (e: Exception) {
-                android.util.Log.e("Vera20k", "The app's HUD cannot be created; the built-in HUD is used", e)
-                null
+                android.util.Log.e("Vera20k", "Configured external HUD cannot be created", e)
+                android.widget.Toast.makeText(this, "Iron Harbor touch controls failed to load.", android.widget.Toast.LENGTH_LONG).show()
+                return@runOnUiThread
             }
         }
         if (external != null) {
             attachHud(external.view)
             externalHud = external
-            nativeHudReady()
+            nativeHudReady(external.usesEngineTouchHud())
             external.setForeground(touchHudForeground)
             return@runOnUiThread
         }
         val hud = TouchHud(this, ::nativeHudState, ::nativeHudCommand, ::nativeHudPicture)
         attachHud(hud)
         touchHud = hud
-        nativeHudReady()
+        nativeHudReady(true)
         hud.setForeground(touchHudForeground)
     }
 
@@ -704,10 +711,15 @@ class VeraActivity : GameActivity() {
         window.addContentView(view, android.widget.FrameLayout.LayoutParams(-1, -1))
     }
 
-    private external fun nativeHudReady()
+    private external fun nativeHudReady(engineTouchHud: Boolean)
     private external fun nativeHudState(): String?
     private external fun nativeHudCommand(json: String)
     private external fun nativeHudPicture(id: String): IntArray?
+
+    /** Queues the Iron Harbor HUD's control-group edge in the simulation input owner. */
+    fun sendHudControlGroup(group: Int, held: Boolean): Boolean = nativeHudControlGroup(group, held)
+
+    private external fun nativeHudControlGroup(group: Int, held: Boolean): Boolean
 
     override fun dispatchGenericMotionEvent(event: MotionEvent?): Boolean {
         if (event != null && stylusInput.isHardwarePointer(event)) {

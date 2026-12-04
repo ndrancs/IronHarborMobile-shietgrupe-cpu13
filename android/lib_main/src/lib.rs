@@ -24,6 +24,7 @@ use jni::sys::jstring;
 use winit::platform::android::EventLoopBuilderExtAndroid;
 
 mod touch_hud;
+mod launcher_jni;
 
 /// Run `f` with the activity this process belongs to.
 ///
@@ -867,9 +868,16 @@ fn android_main(app: AndroidApp) {
     // private folder to the engine before anything opens a file: it becomes
     // both the working directory and the settings folder, so logs, config.toml,
     // VERA.INI, saves and replays all persist there.
-    let data_dir = app.internal_data_path();
     match app.internal_data_path() {
-        Some(dir) => {
+        Some(internal_dir) => {
+            let dir = match launcher_jni::android_user_data_root(&internal_dir) {
+                Ok(Some(shared_dir)) => shared_dir,
+                Ok(None) => internal_dir,
+                Err(error) => {
+                    log::error!("saved shared data directory is unavailable: {error:#}");
+                    internal_dir
+                }
+            };
             if let Err(error) = vera20k::entry::adopt_android_data_dir(&dir) {
                 eprintln!("cannot use the app data directory: {error:#}");
             }

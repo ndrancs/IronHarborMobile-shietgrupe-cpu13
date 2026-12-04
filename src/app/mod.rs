@@ -43,6 +43,8 @@ use crate::ui::skirmish_shell::{SavedSeedBrowserState, SavedSeedMode};
 use crate::util::config::GameConfig;
 
 pub mod app_bundle;
+#[cfg(target_os = "android")]
+pub mod android_launcher_settings;
 pub(crate) mod audio_runtime;
 pub(crate) mod campaign_defeat;
 pub(crate) mod campaign_victory;
@@ -91,6 +93,8 @@ pub(crate) mod input;
 /// `vera20k-android` cdylib).
 #[cfg(target_os = "android")]
 pub use input::android_back;
+#[cfg(target_os = "android")]
+pub use input::android_hud;
 #[cfg(target_os = "android")]
 pub use input::android_mouse;
 #[cfg(target_os = "android")]
