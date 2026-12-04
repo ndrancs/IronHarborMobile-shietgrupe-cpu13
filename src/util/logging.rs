@@ -354,6 +354,15 @@ const MAX_EXCEPTION_REPORT_BYTES: usize = 1024 * 1024;
 /// collision adds `-n`. The clock is passed in so each slice carries the time
 /// it was closed, and a test can pin it.
 fn archive_live_log(path: &Path, name: &str, now: SystemTime) -> io::Result<Option<PathBuf>> {
+    archive_live_log_from_attempt(path, name, now, 0)
+}
+
+fn archive_live_log_from_attempt(
+    path: &Path,
+    name: &str,
+    now: SystemTime,
+    start_attempt: u32,
+) -> io::Result<Option<PathBuf>> {
     match fs::metadata(path) {
         Ok(meta) if meta.len() > 0 => {}
         Ok(_) => return Ok(None),
@@ -364,7 +373,7 @@ fn archive_live_log(path: &Path, name: &str, now: SystemTime) -> io::Result<Opti
         .chars()
         .filter(|character| *character != '-' && *character != ':')
         .collect();
-    for attempt in 0..1000 {
+    for attempt in start_attempt..1000 {
         let file = if attempt == 0 {
             format!("{name}-{stamp}.log")
         } else {
@@ -445,6 +454,8 @@ struct RollingFile {
     len: u64,
     limit: u64,
     keep_runs: usize,
+    /// Avoid reusing a pruned collision suffix while this live file is open.
+    next_archive_attempt: u32,
     /// The clock used to stamp a slice; injectable so a test can pin the name.
     clock: fn() -> SystemTime,
 }
@@ -479,6 +490,7 @@ impl RollingFile {
             len,
             limit,
             keep_runs,
+            next_archive_attempt: 0,
             clock,
         })
     }
@@ -501,10 +513,18 @@ impl RollingFile {
         }
         // Close first: Windows refuses to rename a file still held open.
         self.file = None;
-        match archive_live_log(&self.path, &self.name, (self.clock)()) {
+        match archive_live_log_from_attempt(
+            &self.path,
+            &self.name,
+            (self.clock)(),
+            self.next_archive_attempt,
+        ) {
             Ok(Some(path)) => {
                 if let Some(name) = path.file_name().and_then(|name| name.to_str()) {
                     add_session_log_archive(name);
+                    self.next_archive_attempt = log_archive_order(name, &self.name)
+                        .1
+                        .saturating_add(1);
                 }
             }
             Ok(None) => {}
@@ -989,29 +1009,15 @@ mod tests {
             live, "ra2".to_owned(), 2, pinned_time, 2,
         )
         .unwrap();
-        for index in 0..5 {
+        for _ in 0..5 {
             file.write_line(b"xx").unwrap();
-            let names = std::fs::read_dir(&dir)
-                .unwrap()
-                .flatten()
-                .filter_map(|entry| entry.file_name().into_string().ok())
-                .collect::<Vec<_>>();
-            eprintln!("rotation fixture write {index}: len={} files={names:?}", file.len);
         }
         let archives = std::fs::read_dir(&dir).unwrap()
             .flatten()
             .filter(|entry| is_log_archive(&entry.file_name().to_string_lossy(), "ra2"))
             .count();
-        let names = std::fs::read_dir(&dir)
-            .unwrap()
-            .flatten()
-            .filter_map(|entry| entry.file_name().into_string().ok())
-            .collect::<Vec<_>>();
-        assert_eq!(archives, 2, "retained archive names: {names:?}");
-        assert!(
-            !dir.join("ra2-20261018T202436Z-1.log.gz").exists(),
-            "retained archive names: {names:?}"
-        );
+        assert_eq!(archives, 2);
+        assert!(!dir.join("ra2-20261018T202436Z-1.log.gz").exists());
         assert!(dir.join("ra2-20261018T202436Z-2.log.gz").exists());
         assert!(dir.join("ra2-20261018T202436Z-3.log.gz").exists());
         drop(file);
