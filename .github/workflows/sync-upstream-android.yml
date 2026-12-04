@@ -473,8 +473,8 @@ jobs:
               current_filters.append(args[-1])
           matrix = workflow.split("\n  engine-remainder:\n", 1)[1].split("\n  launcher-tests:\n", 1)[0]
           current_filters.extend(re.findall(r'^\s+filter:\s*"?([^"\n]+)"?\s*$', matrix, re.MULTILINE))
-          if len(current_filters) != 70:
-              raise SystemExit(f"Expected 70 workflow filters, found {len(current_filters)}")
+          if len(current_filters) != 72:
+              raise SystemExit(f"Expected 72 workflow filters, found {len(current_filters)}")
 
           prior_commands = []
           for line in log.splitlines():
@@ -514,10 +514,12 @@ jobs:
           diagnostics = [
               "app::diagnostics::perf_recorder::tests::",
               "util::logging::tests::",
+              "app::match_diagnostics::tests::automatic_tick_replay_is_not_created_when_advanced_diagnostics_are_off",
+              "map::resolved_terrain::build::tests::missing_tmp_warning_counts_all_assets_and_bounds_examples",
           ]
           if current_filters[68:] != diagnostics:
               raise SystemExit(f"Unexpected diagnostics regression filters: {current_filters[68:]}")
-          print("All 70 filters accounted for; prior run covered the first 60 in order.")
+          print("All 72 filters accounted for; prior run covered the first 60 in order.")
           print("Prior log: 412 passed, 0 assertion failures, 1 empty-discovery filter.")
           print("The four previously unresolved filters and five upstream additions run independently.")
           PY
@@ -582,6 +584,14 @@ jobs:
             package: vera20k-core
             features: tests-util
             filter: "util::logging::tests::"
+          - name: diagnostics-replay
+            package: vera20k
+            features: tests-app
+            filter: app::match_diagnostics::tests::automatic_tick_replay_is_not_created_when_advanced_diagnostics_are_off
+          - name: terrain-warning-summary
+            package: vera20k-core
+            features: tests-map
+            filter: map::resolved_terrain::build::tests::missing_tmp_warning_counts_all_assets_and_bounds_examples
     env:
       CARGO_TARGET_DIR: ${{ github.workspace }}/target
     steps:
@@ -1246,7 +1256,7 @@ jobs:
             --prerelease --latest=false
           echo "APK release: https://github.com/$GITHUB_REPOSITORY/releases/tag/$tag" >> "$GITHUB_STEP_SUMMARY"
 
-      - name: Publish verified B81 release
+      - name: Publish verified B82 release
         if: >-
           success() && needs.prepare.outputs.promote == 'true' && needs.prepare.outputs.build_type == 'release' &&
           inputs.publish_release
@@ -1260,8 +1270,8 @@ jobs:
           version_name="$(sed -n 's/^version = "\(.*\)"$/\1/p' Cargo.toml | head -n 1)"
           version_code="$(sed -n 's/^val veraVersionCode = \([0-9][0-9]*\)$/\1/p' android/app/build.gradle.kts)"
           build_label="$(sed -n 's/^val veraBuildLabel = "\([^"]*\)"$/\1/p' android/app/build.gradle.kts)"
-          if [[ "$build_label" != B81 || "$version_code" != 288 ]]; then
-            echo "::error::Refusing release: expected B81 and versionCode 288."
+          if [[ "$build_label" != B82 || "$version_code" != 289 ]]; then
+            echo "::error::Refusing release: expected B82 and versionCode 289."
             exit 1
           fi
           tag="android-${build_label,,}"
@@ -1274,17 +1284,19 @@ jobs:
           sha="$(sha256sum "$apk" | cut -d ' ' -f1)"
           notes="$RUNNER_TEMP/release-notes.md"
           cat > "$notes" <<EOF
-          ## What's new since B80
+          ## What's new since B81
 
           - Refreshes the Android client on the modular upstream activity, launcher, and map-preview libraries.
           - Preserves Iron Harbor installation, mod and map catalogs, imports, diagnostics, branding, and configurable HUD controls.
           - Keeps the Iron Harbor game process separate from the launcher and packages both ARM64 native libraries.
           - Includes the upstream engine and selected Iron Harbor Android performance changes.
+          - Keeps essential diagnostics always on, adds default-off advanced profiling, and exports session-bound diagnostics.
+          - Bounds Android log and performance recording retention and summarizes repetitive missing-terrain warnings.
           - No FPS or memory improvement is claimed without matched device measurements.
 
           ## Compatibility
 
-          - Package: org.ironharbor.mobile; version code: $version_code (B80 was 287).
+          - Package: org.ironharbor.mobile; version code: $version_code (B81 was 288).
           - ARM64 APK signed with the existing Iron Harbor release certificate for in-place updates.
           - You provide your own legally obtained game files; none are included.
           - Migration candidate; device gameplay, gesture, loading, and memory validation must be recorded before promotion.

@@ -583,7 +583,18 @@ impl MatchDiagnosticsState {
         &mut self,
         runtime: &crate::sim::runtime::SimRuntime,
     ) -> Option<&mut ReplayLog> {
-        if self.is_replay_playback() {
+        self.get_or_begin_replay_with_diagnostics(
+            runtime,
+            crate::entry::advanced_diagnostics_enabled(),
+        )
+    }
+
+    fn get_or_begin_replay_with_diagnostics(
+        &mut self,
+        runtime: &crate::sim::runtime::SimRuntime,
+        enabled: bool,
+    ) -> Option<&mut ReplayLog> {
+        if !enabled || self.is_replay_playback() {
             return None;
         }
         let sim = &runtime.simulation;
@@ -899,6 +910,18 @@ mod tests {
         diagnostics.start_actor_probe(7, Some(crate::util::time::Instant::now()));
         assert!(diagnostics.traces_actor_draws());
         assert!(!diagnostics.actor_presentation_observer_active());
+    }
+
+    #[test]
+    fn automatic_tick_replay_is_not_created_when_advanced_diagnostics_are_off() {
+        let runtime = crate::sim::runtime::SimRuntime::from_simulation(
+            crate::sim::world::Simulation::with_seed(17),
+        );
+        let mut diagnostics = MatchDiagnosticsState::default();
+        assert!(diagnostics
+            .get_or_begin_replay_with_diagnostics(&runtime, false)
+            .is_none());
+        assert!(diagnostics.replay_log.is_none());
     }
 
     #[cfg(feature = "debug-tools")]

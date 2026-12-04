@@ -6,6 +6,7 @@ import java.io.File;
 import java.io.FileNotFoundException;
 import java.io.InputStream;
 import java.nio.file.Files;
+import java.util.Arrays;
 import java.util.Enumeration;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipFile;
@@ -24,6 +25,14 @@ public class DiagnosticLogArchiveTest {
         for (int i = 0; i < current.length; i++) current[i] = (byte) (i * 31);
         Files.write(new File(logs, "ra2.log").toPath(), current);
         Files.write(new File(logs, "ra2.log.1").toPath(), "previous-session".getBytes());
+        File currentRotation = new File(logs, "ra2-20261204T103800Z.log.gz");
+        Files.write(currentRotation.toPath(), "current-rotation".getBytes());
+        File perf = new File(files, "perf");
+        assertTrue(perf.mkdir());
+        Files.write(new File(perf, "current-session.properties").toPath(),
+                ("session_id=1796380680000000000-20221\nstatus=completed\nlog_file=ra2.log\n"
+                        + "log_archives=" + currentRotation.getName() + "\n")
+                        .getBytes(java.nio.charset.StandardCharsets.UTF_8));
         Files.write(new File(files, "except.txt").toPath(), "panic backtrace".getBytes());
         File config = new File(files, "Config");
         assertTrue(config.mkdir());
@@ -35,8 +44,11 @@ public class DiagnosticLogArchiveTest {
         assertTrue(bundle.crashReportIncluded);
 
         try (ZipFile zip = new ZipFile(bundle.file)) {
-            assertArrayEquals(current, readEntry(zip, "logs/ra2.log"));
-            assertEquals("previous-session", new String(readEntry(zip, "logs/ra2.log.1")));
+            assertArrayEquals(Arrays.copyOf(current, 2 * 1024 * 1024),
+                    readEntry(zip, "logs/ra2.log"));
+            assertEquals("current-rotation", new String(readEntry(zip,
+                    "logs/" + currentRotation.getName())));
+            assertNull(zip.getEntry("logs/ra2.log.1"));
             assertEquals("panic backtrace", new String(readEntry(zip, "crash/except.txt")));
             assertEquals("device summary", new String(readEntry(zip, "diagnostics.txt")));
             assertEquals("app-uid logcat", new String(readEntry(zip, "android-logcat.txt")));
@@ -134,6 +146,8 @@ public class DiagnosticLogArchiveTest {
         assertTrue(logs.mkdir());
         assertTrue(perf.mkdir());
         Files.write(new File(logs, "ra2.log").toPath(), new byte[] {1});
+        Files.write(new File(logs, "ra2-20261204T104100Z.log.gz").toPath(), new byte[] {1});
+        Files.write(new File(logs, ".ra2-legacy-18-0.partial").toPath(), new byte[] {1});
         Files.write(new File(logs, "launcher-preflight-latest.txt").toPath(), new byte[] {1});
         Files.write(new File(logs, "config.toml").toPath(), new byte[] {1});
         Files.write(new File(perf, "perf-123-99999999.csv").toPath(), new byte[] {1});
@@ -147,8 +161,10 @@ public class DiagnosticLogArchiveTest {
         File userExport = new File(cache, "user-export.zip");
         Files.write(userExport.toPath(), new byte[] {1});
 
-        assertEquals(5, DiagnosticLogArchive.clearGeneratedDiagnostics(files, cache));
+        assertEquals(7, DiagnosticLogArchive.clearGeneratedDiagnostics(files, cache));
         assertFalse(new File(logs, "ra2.log").exists());
+        assertFalse(new File(logs, "ra2-20261204T104100Z.log.gz").exists());
+        assertFalse(new File(logs, ".ra2-legacy-18-0.partial").exists());
         assertFalse(new File(logs, "launcher-preflight-latest.txt").exists());
         assertFalse(new File(perf, "perf-123-99999999.csv").exists());
         assertFalse(generated.exists());
@@ -196,18 +212,18 @@ public class DiagnosticLogArchiveTest {
         String logcat = "Vulkan initialization completed";
         String startup = "reason=ANR\nFATAL EXCEPTION\nnative abort stack";
         DiagnosticLogArchive.ExportBundle first = DiagnosticLogArchive.create(
-                files, cache, summary, logcat, startup);
+                files, cache, summary, logcat, startup, true);
         File priorExportInLogs = new File(logs, first.file.getName());
         Files.copy(first.file.toPath(), priorExportInLogs.toPath());
 
         DiagnosticLogArchive.ExportBundle second = DiagnosticLogArchive.create(
-                files, cache, summary, logcat, startup);
+                files, cache, summary, logcat, startup, true);
         assertEquals(first.file.length(), second.file.length());
         assertTrue("existing user-accessible export must not be deleted", priorExportInLogs.isFile());
         assertTrue(second.file.length() <= DiagnosticLogArchive.MAX_ARCHIVE_BYTES);
         try (ZipFile zip = new ZipFile(second.file)) {
-            assertNotNull(zip.getEntry("logs/ra2.log"));
-            assertNotNull(zip.getEntry("logs/ra2.log.1"));
+            assertNotNull(zip.getEntry("logs/legacy-unknown/ra2.log"));
+            assertNotNull(zip.getEntry("logs/legacy-unknown/ra2.log.1"));
             assertNotNull(zip.getEntry("logs/launcher-preflight-latest.txt"));
             assertNotNull(zip.getEntry("startup-diagnostics.txt"));
             assertNull(zip.getEntry("logs/export.zip"));
@@ -231,6 +247,11 @@ public class DiagnosticLogArchiveTest {
         java.util.Arrays.fill(oldPrefix, (byte) 'x');
         Files.write(engineLog.toPath(), oldPrefix);
         Files.write(engineLog.toPath(), "\nFATAL EXCEPTION: Vulkan device lost\n".getBytes(java.nio.charset.StandardCharsets.UTF_8), java.nio.file.StandardOpenOption.APPEND);
+        File perf = new File(files, "perf");
+        assertTrue(perf.mkdir());
+        Files.write(new File(perf, "current-session.properties").toPath(),
+                "session_id=1-2\nstatus=completed\nlog_file=ra2.log\nlog_archives=\n"
+                        .getBytes(java.nio.charset.StandardCharsets.UTF_8));
 
         DiagnosticLogArchive.ExportBundle bundle = DiagnosticLogArchive.create(
                 files, temporary.newFolder("bounded-cache"), "summary", "logcat");
@@ -238,7 +259,7 @@ public class DiagnosticLogArchiveTest {
             String contents = new String(readEntry(zip, "logs/ra2.log"));
             assertTrue(contents.contains("FATAL EXCEPTION: Vulkan device lost"));
             assertTrue(contents.startsWith("[Earlier bytes omitted;"));
-            assertTrue(readEntry(zip, "logs/ra2.log").length <= 10 * 1024 * 1024 + 256);
+            assertTrue(readEntry(zip, "logs/ra2.log").length <= 2 * 1024 * 1024 + 128);
         }
         assertTrue(bundle.file.length() <= DiagnosticLogArchive.MAX_ARCHIVE_BYTES);
     }

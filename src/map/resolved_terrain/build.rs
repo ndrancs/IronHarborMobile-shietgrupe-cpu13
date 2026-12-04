@@ -1297,6 +1297,7 @@ pub(super) fn load_native_tmp_draw_heights(
         return LookupMap::default();
     };
     let mut heights = LookupMap::default();
+    let mut missing_assets = MissingTmpAssetSummary::default();
     for id in 0..theater.lookup.len() {
         let Ok(id) = u16::try_from(id) else {
             break;
@@ -1307,7 +1308,7 @@ pub(super) fn load_native_tmp_draw_heights(
             continue;
         };
         let Some(bytes) = assets.get(name) else {
-            log::warn!("TMP draw dimensions unavailable: tile {id} asset {name} is missing");
+            missing_assets.record(id, name);
             continue;
         };
         match TmpFile::pristine_header_fields_from_bytes(&bytes) {
@@ -1323,7 +1324,66 @@ pub(super) fn load_native_tmp_draw_heights(
             Err(error) => log::warn!("TMP draw dimensions unavailable for {name}: {error}"),
         }
     }
+    if let Some(warning) = missing_assets.warning() {
+        log::warn!("{warning}");
+    }
     heights
+}
+
+const MAX_MISSING_TMP_EXAMPLES: usize = 8;
+
+#[derive(Default)]
+struct MissingTmpAssetSummary {
+    references: usize,
+    examples: Vec<(u16, String)>,
+}
+
+impl MissingTmpAssetSummary {
+    fn record(&mut self, tile_id: u16, name: &str) {
+        self.references = self.references.saturating_add(1);
+        if self.examples.len() < MAX_MISSING_TMP_EXAMPLES {
+            self.examples.push((tile_id, name.to_owned()));
+        }
+    }
+
+    fn warning(&self) -> Option<String> {
+        if self.references == 0 {
+            return None;
+        }
+        let examples = self.examples.iter()
+            .map(|(tile_id, name)| format!("tile {tile_id} asset {name}"))
+            .collect::<Vec<_>>()
+            .join(", ");
+        Some(format!(
+            "TMP draw dimensions unavailable: {} terrain tile asset references are missing; examples: {}",
+            self.references, examples
+        ))
+    }
+}
+
+#[cfg(all(test, tests_map))]
+mod tests {
+    use super::{MAX_MISSING_TMP_EXAMPLES, MissingTmpAssetSummary};
+
+    #[test]
+    fn missing_tmp_warning_counts_all_assets_and_bounds_examples() {
+        let mut missing = MissingTmpAssetSummary::default();
+        missing.record(2, "mslop01.sno");
+        missing.record(3, "mslop02.sno");
+        missing.record(4, "mslop03.sno");
+        missing.record(5, "mslop04.sno");
+        missing.record(6, "mslop05.sno");
+        missing.record(7, "mslop06.sno");
+        missing.record(8, "mslop07.sno");
+        missing.record(9, "mslop08.sno");
+        missing.record(10, "mslop09.sno");
+
+        let warning = missing.warning().unwrap();
+        assert!(warning.contains("9 terrain tile asset references are missing"));
+        assert_eq!(missing.examples.len(), MAX_MISSING_TMP_EXAMPLES);
+        assert!(warning.contains("tile 2 asset mslop01.sno"));
+        assert!(!warning.contains("tile 10 asset mslop09.sno"));
+    }
 }
 
 pub(super) fn cached_tile_metadata(

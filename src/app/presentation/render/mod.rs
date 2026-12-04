@@ -253,6 +253,10 @@ impl FramePassLog {
         submissions: usize,
         recording: Option<Duration>,
     ) {
+        if !crate::entry::advanced_diagnostics_enabled() {
+            overlay.set_startup_probe(false);
+            return;
+        }
         self.frames += 1;
         let probing = gpu.shared_memory_graphics() && self.frames <= Self::PROBE_FRAMES;
         overlay.set_startup_probe(probing);
@@ -311,7 +315,7 @@ pub(crate) const RENDER_PHASE_KEYS: [&str; RenderPhases::COUNT] = [
 ];
 
 /// Whether this render measures its phases: for an attached dashboard, while
-/// the performance panel shows its Most CPU row, or always in a perf build.
+/// the performance panel shows its Most CPU row, or when optional profiling is on.
 // `diag` is read only with the telemetry dashboard.
 #[cfg_attr(not(feature = "telemetry-dashboard"), allow(unused_variables))]
 fn render_phases_wanted(performance_overlay: &PerformanceOverlay, diag: &DiagnosticsState) -> bool {

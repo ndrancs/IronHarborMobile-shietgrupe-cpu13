@@ -30,6 +30,25 @@ pub fn set_advanced_diagnostics_enabled(enabled: bool) {
     let _ = enabled;
 }
 
+/// Whether optional profiling and automatic deterministic replay capture are enabled.
+pub fn advanced_diagnostics_enabled() -> bool {
+    #[cfg(target_os = "android")]
+    {
+        #[cfg(feature = "perf")]
+        {
+            crate::app::diagnostics::perf_recorder::advanced_diagnostics_enabled()
+        }
+        #[cfg(not(feature = "perf"))]
+        {
+            false
+        }
+    }
+    #[cfg(not(target_os = "android"))]
+    {
+        true
+    }
+}
+
 /// Open the file logger, fall back to stderr, and install the panic hook.
 ///
 /// Returns the log file path when a file logger opened. A platform without a

@@ -507,6 +507,11 @@ impl GpuContext {
             });
         }
         on_adapter(&adapter_info);
+        #[cfg(target_os = "android")]
+        crate::util::logging::set_session_renderer(
+            &format!("{:?}", adapter_info.backend),
+            &adapter_info.name,
+        );
 
         // Atlas sizing is bounded by whatever limits we *request*, not by the hardware.
         let adapter_limits = adapter.limits();

@@ -520,6 +520,10 @@ class VeraActivity : GameActivity() {
         return enabled
     }
 
+    /** Non-identifying platform details for the private diagnostic session manifest. */
+    fun diagnosticDevice(): String =
+        "${Build.MANUFACTURER} ${Build.MODEL}; Android ${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT})"
+
     /**
      * The run directory a launcher asked this launch to play in, read once
      * ([RunDir], `docs/en/android.md` "Launching a match from a launcher").

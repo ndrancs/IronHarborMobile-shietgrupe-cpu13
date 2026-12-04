@@ -252,6 +252,20 @@ fn take_advanced_diagnostics() -> bool {
     .unwrap_or(false)
 }
 
+fn diagnostic_device() -> Option<String> {
+    with_activity(|env, activity| {
+        let value = env
+            .call_method(activity, "diagnosticDevice", "()Ljava/lang/String;", &[])
+            .ok()?
+            .l()
+            .ok()?;
+        env.get_string(&JString::from(value))
+            .ok()
+            .map(|text| text.to_string_lossy().into_owned())
+    })
+    .flatten()
+}
+
 /// The exit status of a launch that was refused or could not start; matches
 /// `RunDir.REJECTED_EXIT_CODE` in the activity.
 const REJECTED_EXIT_CODE: i32 = 2;
@@ -1158,6 +1172,9 @@ fn android_main(app: AndroidApp) {
 
     vera20k::entry::set_advanced_diagnostics_enabled(take_advanced_diagnostics());
     let log_path = vera20k::entry::init_logging();
+    if let Some(device) = diagnostic_device() {
+        vera20k::util::logging::set_session_device(&device);
+    }
     vera20k::entry::log_banner(log_path.as_deref());
     if let Err(error) = install_packaged_map(&app) {
         log::warn!("Could not install the packaged skirmish map: {error:#}");

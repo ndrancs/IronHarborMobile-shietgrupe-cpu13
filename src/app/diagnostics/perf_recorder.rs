@@ -105,6 +105,10 @@ impl Default for PerfRecorder {
 
 impl PerfRecorder {
     pub(crate) fn new() -> Self {
+        // Prune closed sessions even when this process keeps advanced sampling
+        // off. This runs once with app state construction, never in the frame loop.
+        #[cfg(target_os = "android")]
+        prune_retained_history();
         Self {
             writer: None,
             opened: false,
@@ -369,7 +373,7 @@ fn retain_perf_history(directory: &std::path::Path) {
         .flatten()
         .filter_map(|entry| {
             let path = entry.path();
-            let name = path.file_name()?.to_str()?;
+            let name = path.file_name()?.to_str()?.to_owned();
             let stem = name.strip_prefix("perf-")?.strip_suffix(".csv")?;
             let (stamp, pid) = stem.split_once('-')?;
             if stamp.is_empty() || pid.is_empty()
@@ -380,7 +384,7 @@ fn retain_perf_history(directory: &std::path::Path) {
                 return None;
             }
             let bytes = entry.metadata().ok()?.len();
-            Some((path, name.to_owned(), bytes))
+            Some((path, name, bytes))
         })
         .collect::<Vec<_>>();
     sessions.sort_by(|left, right| left.1.cmp(&right.1));

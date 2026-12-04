@@ -55,7 +55,7 @@ final class DiagnosticLogArchive {
         return create(filesDir, cacheDir, report, androidLogcat, startupDiagnostics, false);
     }
 
-    static ExportBundle create(
+    static synchronized ExportBundle create(
             File filesDir,
             File cacheDir,
             String report,
@@ -69,15 +69,25 @@ final class DiagnosticLogArchive {
         pruneGeneratedExports(exportDirectory);
 
         List<File> children = regularDirectChildren(new File(filesDir, "Logs"));
+        File logDirectory = new File(filesDir, "Logs");
+        File sessionManifest = regularFile(
+                new File(new File(filesDir, "perf"), "current-session.properties"));
         List<PerfEntry> perfCsvs = fullHistory
                 ? retainedPerfHistory(new File(filesDir, "perf"))
                 : onlyCurrentPerfCsv(new File(filesDir, "perf"));
-        File sessionManifest = regularFile(
-                new File(new File(filesDir, "perf"), "current-session.properties"));
-        List<File> logs = new ArrayList<>();
-        children.stream().filter(file -> isCampaignEngineLog(file.getName()))
-                .sorted(Comparator.comparingInt(DiagnosticLogArchive::engineLogOrder))
-                .limit(fullHistory ? 3 : 2).forEach(logs::add);
+        List<String> currentLogNames = currentSessionEngineLogNames(logDirectory, sessionManifest);
+        List<File> logs = currentLogNames.stream()
+                .map(name -> findDirectChild(children, name))
+                .filter(file -> file != null)
+                .collect(java.util.stream.Collectors.toCollection(ArrayList::new));
+        if (fullHistory && logs.size() < 3) {
+            children.stream()
+                    .filter(file -> isCampaignEngineLog(file.getName()))
+                    .filter(file -> !currentLogNames.contains(file.getName()))
+                    .sorted(Comparator.comparingLong(File::lastModified).reversed())
+                    .limit(3 - logs.size())
+                    .forEach(logs::add);
+        }
         children.stream().filter(file -> file.getName().equals("launcher-preflight-latest.txt"))
                 .forEach(logs::add);
         List<File> crashReports = new ArrayList<>();
@@ -101,7 +111,8 @@ final class DiagnosticLogArchive {
                 putText(zip, "startup-diagnostics.txt", startupDiagnostics, MAX_STARTUP_REPORT_BYTES);
             }
             putText(zip, "contents.txt",
-                    contentsReport(logs, crashReports, panicReport, startupDiagnostics, perfCsvs, fullHistory),
+                    contentsReport(logs, currentLogNames, crashReports, panicReport,
+                            startupDiagnostics, perfCsvs, fullHistory),
                     MAX_DIAGNOSTIC_SUMMARY_BYTES);
             if (sessionManifest != null) {
                 putBoundedFile(zip, "session/current-session.properties", sessionManifest,
@@ -116,7 +127,11 @@ final class DiagnosticLogArchive {
             for (File log : logs) {
                 long limit = log.getName().equals("launcher-preflight-latest.txt")
                         ? MAX_PREFLIGHT_BYTES : MAX_ENGINE_LOG_BYTES;
-                putBoundedFile(zip, "logs/" + log.getName(), log, limit);
+                String archivePath = log.getName().equals("launcher-preflight-latest.txt")
+                        || currentLogNames.contains(log.getName())
+                        ? "logs/" + log.getName()
+                        : "logs/legacy-unknown/" + log.getName();
+                putBoundedFile(zip, archivePath, log, limit);
             }
             if (panicReport != null) {
                 putBoundedFile(zip, "crash/except.txt", panicReport, MAX_CRASH_REPORT_BYTES);
@@ -174,6 +189,8 @@ final class DiagnosticLogArchive {
         }
         int removed = deleteOwned(new File(filesDir, "Logs"), name ->
                 name.equals("ra2.log") || name.matches("ra2\\.log\\.[0-9]+")
+                        || name.matches("ra2-[0-9]{8}T[0-9]{6}Z(?:-[0-9]+)?\\.log\\.gz")
+                        || name.matches("\\.ra2-legacy-[0-9]+-[0-9]+\\.partial")
                         || name.equals("launcher-preflight-latest.txt"));
         removed += deleteOwned(perfDirectory, name -> name.matches("perf-[0-9]+-[0-9]+\\.csv")
                 || name.equals("current-session.properties")
@@ -265,26 +282,44 @@ final class DiagnosticLogArchive {
         }
     }
 
+    private static List<String> currentSessionEngineLogNames(File directory, File manifest)
+            throws IOException {
+        if (manifest == null) return List.of();
+        Properties session = readSessionProperties(manifest);
+        String id = session.getProperty("session_id", "");
+        String status = session.getProperty("status", "");
+        if (!id.matches("[0-9]+-[0-9]+")
+                || !(status.equals("active") || status.equals("completed") || status.equals("interrupted"))
+                || !"ra2.log".equals(session.getProperty("log_file", ""))) {
+            return List.of();
+        }
+        List<String> names = new ArrayList<>();
+        if (regularFile(new File(directory, "ra2.log")) != null) names.add("ra2.log");
+        String archives = session.getProperty("log_archives", "");
+        for (String name : archives.split(",")) {
+            if (name.matches("ra2-[0-9]{8}T[0-9]{6}Z(?:-[0-9]+)?\\.log\\.gz")
+                    && regularFile(new File(directory, name)) != null
+                    && !names.contains(name)) {
+                names.add(name);
+            }
+        }
+        if (names.size() > 3) return names.subList(names.size() - 3, names.size());
+        return names;
+    }
+
+    private static File findDirectChild(List<File> children, String name) {
+        for (File child : children) if (child.getName().equals(name)) return child;
+        return null;
+    }
+
     private static boolean isCampaignEngineLog(String name) {
         if (isArchiveOrPartial(name)) return false;
         if (name.equals("ra2.log")) return true;
+        if (name.matches("ra2-[0-9]{8}T[0-9]{6}Z(?:-[0-9]+)?\\.log\\.gz")) return true;
         String prefix = "ra2.log.";
         if (!name.startsWith(prefix)) return false;
         String rotation = name.substring(prefix.length());
         return !rotation.isEmpty() && rotation.chars().allMatch(Character::isDigit);
-    }
-
-    private static int engineLogOrder(File file) {
-        String name = file.getName();
-        if (name.equals("ra2.log")) return 0;
-        if (name.startsWith("ra2.log.")) {
-            try {
-                return Integer.parseInt(name.substring("ra2.log.".length()));
-            } catch (NumberFormatException ignored) {
-                return Integer.MAX_VALUE - 1;
-            }
-        }
-        return Integer.MAX_VALUE;
     }
 
     private static boolean isCrashReport(File file) {
@@ -369,7 +404,7 @@ final class DiagnosticLogArchive {
     }
 
     private static String contentsReport(
-            List<File> logs, List<File> crashReports, File panicReport,
+            List<File> logs, List<String> currentLogNames, List<File> crashReports, File panicReport,
             String startupDiagnostics, List<PerfEntry> perfCsvs, boolean fullHistory) {
         StringBuilder contents = new StringBuilder(
                 "Included recognized diagnostic files and bounded best-effort Android logs:\n"
@@ -391,12 +426,16 @@ final class DiagnosticLogArchive {
         }
         contents.append(fullHistory
                 ? "Full retained diagnostic history was explicitly requested.\n"
-                : "Only current-session performance data is included; older history was omitted.\n");
+                : "Only manifest-bound current-session engine logs and performance data are included; older history was omitted.\n");
         if (logs.isEmpty() && crashReports.isEmpty() && panicReport == null) {
             contents.append("No saved engine logs or panic report were present.\n");
         }
         for (File log : logs) {
-            appendBoundedFile(contents, "logs/" + log.getName(), log,
+            String archivePath = log.getName().equals("launcher-preflight-latest.txt")
+                    || currentLogNames.contains(log.getName())
+                    ? "logs/" + log.getName()
+                    : "logs/legacy-unknown/" + log.getName();
+            appendBoundedFile(contents, archivePath, log,
                     log.getName().equals("launcher-preflight-latest.txt")
                             ? MAX_PREFLIGHT_BYTES : MAX_ENGINE_LOG_BYTES);
         }

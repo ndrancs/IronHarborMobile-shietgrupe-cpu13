@@ -24,8 +24,8 @@ val veraVersionName: String = rootProject.file("../Cargo.toml")
     .first { it.trimStart().startsWith("version = ") }
     .substringAfter('"')
     .substringBefore('"')
-val veraVersionCode = 288
-val veraBuildLabel = "B81-MIGRATION"
+val veraVersionCode = 289
+val veraBuildLabel = "B82-MIGRATION"
 
 android {
     // Not org.vera20k: the library owns that namespace (and its R class).

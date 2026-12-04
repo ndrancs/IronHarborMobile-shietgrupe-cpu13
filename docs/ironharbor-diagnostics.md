@@ -18,7 +18,9 @@
   its exact CSV. Current-session exports include this manifest beside that CSV. A
   fresh game logger removes the old pointer before startup; CSV modification times
   never determine which session an export represents. Clean exit changes the manifest
-  to `completed`; a crash leaves it `active` as interrupted evidence. Session IDs
+  to `completed` and records an end timestamp; a crash leaves it `active` as
+  interrupted evidence. After wgpu selects an adapter, the manifest records its
+  backend and adapter name. Session IDs
   combine a nanosecond clock value and process ID. The manifest records build, source,
   platform, start time and diagnostics mode; renderer and device are `unknown` until
   the engine has a reliable value for them.
@@ -29,8 +31,9 @@
   log. Rotation prunes on every rollover and startup.
 - Optional CSV files stop at 8 MiB. The `perf/` directory retains at most two previous
   sessions within the remaining 12 MiB budget, for a 20 MiB maximum and three sessions
-  including the current one. A cap or write failure disables optional recording; it
-  does not affect the simulation.
+  including the current one. Pruning runs when Android app diagnostics state is
+  constructed, including when recording is off. A cap or write failure disables
+  optional recording; it does not affect the simulation.
 - An export is written to a `.partial` file and renamed only when complete. ZIP output
   is capped at 16 MiB; before another export, only prior generated ZIPs in the private
   diagnostic export folder are pruned to an 8 MiB allowance. The exporter never
@@ -48,8 +51,10 @@
   archive size cap.
 - **Clear generated diagnostics** asks for confirmation, refuses to remove a live
   session, and only deletes known diagnostic names from the dedicated `Logs`, `perf`,
-  crash-report, and generated ZIP paths. It never removes `Config`, game assets, mods,
-  maps, saves, music, or user exports.
+  crash-report, and generated ZIP paths, including dated compressed log rotations and
+  abandoned legacy-compaction files. Export creation is serialized so concurrent
+  requests cannot prune another in-flight archive. It never removes `Config`, game
+  assets, mods, maps, saves, music, or user exports.
 - The archive excludes game assets and configuration. Android logcat is filtered to
   the app UID. Network wire/debug logging remains filtered by the Rust logger so
   account passwords and relay credentials are not recorded by dependency trace logs.
@@ -59,7 +64,8 @@
 ## Regression and device validation
 
 Launcher JVM coverage verifies the default-off preference, manifest-bound current CSV,
-path confinement, generated-export cleanup and preservation of unrelated files. Rust
+path confinement, current-session log selection, generated-export cleanup and
+preservation of unrelated files. Rust
 coverage verifies disabled recorder construction, CSV schema, and bounded rotation.
 GitHub Actions runs the launcher tests, focused engine regressions, and optimized
 ARM64 native/package gates for the same frozen source SHA.
@@ -79,3 +85,17 @@ Before promotion, install the signed candidate on a low-end ARM64 device and ver
 No device benchmark or gameplay result is claimed by CI; record actual device, build
 SHA, renderer, workload, frame-time distribution, memory and loading measurements in
 the review before promotion.
+
+## Archive audit that motivated B82
+
+The two supplied B81 exports (OpenGL ES and Vulkan) both contained the same 2,468,217
+byte performance CSV and a 10,485,826 byte rotated engine log. The CSV had 6,233 rows
+and came from B80; it was not selected by a B81 session manifest. Each engine log
+contained 3,533 repetitive missing-TMP terrain-asset warnings. The B82 changes bind
+current exports to the manifest, cap each engine-log segment, migrate oversized legacy
+rotations to bounded dated archives, and summarize those terrain warnings once per map
+build with a count and at most eight examples. The logs also showed first-frame costs
+of about 545 ms on OpenGL ES (28 passes, 4 submissions) and 341 ms on Vulkan (14 passes,
+2 submissions). These are single-session observations, not a controlled comparison;
+the B82 source disables optional pass timing and per-frame pass messages by default,
+but does not claim a measured frame-time improvement.

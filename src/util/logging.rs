@@ -16,7 +16,7 @@
 use crate::util::time::{SystemTime, UNIX_EPOCH};
 use std::backtrace::Backtrace;
 use std::fs::{self, File, OpenOptions};
-use std::io::{self, Write};
+use std::io::{self, Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Mutex, OnceLock};
@@ -27,6 +27,8 @@ use log::{LevelFilter, Log, Metadata, Record};
 /// and runs on whichever thread panicked, so the claim is a process-wide
 /// atomic.
 static EXCEPTION_DUMP_ACTIVE: AtomicBool = AtomicBool::new(false);
+static NEXT_LEGACY_ARCHIVE: std::sync::atomic::AtomicU64 =
+    std::sync::atomic::AtomicU64::new(0);
 /// The file [`init_file_logger`] opened, for messages that point the player
 /// at it.
 static LOG_FILE: OnceLock<PathBuf> = OnceLock::new();
@@ -85,7 +87,7 @@ pub fn init_file_logger(name: &str) -> io::Result<PathBuf> {
         let advanced_diagnostics = false;
         let _ = SESSION_MANIFEST.set(current.clone());
         let manifest = format!(
-            "session_id={session_id}\nstatus=active\nstarted_unix_nanos={}\nlog_file={name}.log\nperf_csv=\nadvanced_diagnostics={advanced_diagnostics}\nrenderer=unknown\ndevice=unknown\nos=android\nbuild_version={}\nsource_sha={}\nplatform={}/{}\n",
+            "session_id={session_id}\nstatus=active\nstarted_unix_nanos={}\nlog_file={name}.log\nlog_archives=\nperf_csv=\nadvanced_diagnostics={advanced_diagnostics}\nrenderer=unknown\ndevice=unknown\nos=android\nbuild_version={}\nsource_sha={}\nplatform={}/{}\n",
             SystemTime::now()
                 .duration_since(UNIX_EPOCH)
                 .map_or(0, |duration| duration.as_nanos()),
@@ -104,6 +106,16 @@ pub fn init_file_logger(name: &str) -> io::Result<PathBuf> {
     // the game, the docs and the tooling follows this one path. Slice the
     // previous run aside before opening a fresh one so the name is stable.
     let log_path = log_dir.join(format!("{name}.log"));
+    #[cfg(target_os = "android")]
+    if name == "ra2" {
+        archive_legacy_rotations(
+            &log_dir,
+            name,
+            SystemTime::now(),
+            KEPT_LOG_RUNS,
+            LOG_ROLL_OVER_BYTES,
+        );
+    }
     if let Err(error) = archive_live_log(&log_path, name, SystemTime::now()) {
         eprintln!("Could not archive the previous log: {error}");
     }
@@ -118,6 +130,88 @@ pub fn init_file_logger(name: &str) -> io::Result<PathBuf> {
 
     let _ = LOG_FILE.set(log_path.clone());
     Ok(log_path)
+}
+
+/// Convert pre-session numbered rotations to the bounded dated archive format.
+/// Android's old `ra2.log.N` files predate session manifests and must never be
+/// mistaken for the new process's logs.
+fn archive_legacy_rotations(
+    directory: &Path,
+    name: &str,
+    now: SystemTime,
+    keep: usize,
+    max_bytes: u64,
+) {
+    let prefix = format!("{name}.log.");
+    let Ok(entries) = fs::read_dir(directory) else { return };
+    let mut rotations = entries
+        .flatten()
+        .filter_map(|entry| {
+            let file_type = entry.file_type().ok()?;
+            if !file_type.is_file() {
+                return None;
+            }
+            let path = entry.path();
+            let file_name = path.file_name()?.to_str()?;
+            let suffix = file_name.strip_prefix(&prefix)?;
+            let order = suffix.parse::<u32>().ok()?;
+            Some((order, path))
+        })
+        .collect::<Vec<_>>();
+    rotations.sort_by(|left, right| right.0.cmp(&left.0));
+    for (_, path) in rotations {
+        if let Err(error) = archive_legacy_rotation(&path, name, now, max_bytes) {
+            eprintln!("Could not archive legacy log {}: {error}", path.display());
+        }
+    }
+    prune_old_logs(directory, name, keep);
+}
+
+fn archive_legacy_rotation(
+    path: &Path,
+    name: &str,
+    now: SystemTime,
+    max_bytes: u64,
+) -> io::Result<Option<PathBuf>> {
+    let size = fs::metadata(path)?.len();
+    if size <= max_bytes {
+        return archive_live_log(path, name, now);
+    }
+
+    let marker = format!("[Earlier legacy bytes omitted; final {max_bytes} bytes follow.]\n");
+    let tail_bytes = max_bytes.saturating_sub(marker.len() as u64);
+    let nonce = NEXT_LEGACY_ARCHIVE.fetch_add(1, Ordering::Relaxed);
+    let temporary = path.with_file_name(format!(
+        ".{name}-legacy-{}-{nonce}.partial",
+        std::process::id()
+    ));
+    let mut source = File::open(path)?;
+    source.seek(SeekFrom::Start(size.saturating_sub(tail_bytes)))?;
+    let mut output = OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(&temporary)?;
+    output.write_all(marker.as_bytes())?;
+    io::copy(&mut source.take(tail_bytes), &mut output)?;
+    output.flush()?;
+    drop(output);
+
+    match archive_live_log(&temporary, name, now) {
+        Ok(Some(archive)) => {
+            if let Err(error) = fs::remove_file(path) {
+                eprintln!("Could not remove compacted legacy log {}: {error}", path.display());
+            }
+            Ok(Some(archive))
+        }
+        Ok(None) => {
+            let _ = fs::remove_file(temporary);
+            Ok(None)
+        }
+        Err(error) => {
+            let _ = fs::remove_file(temporary);
+            Err(error)
+        }
+    }
 }
 
 /// Add the optional recorder's exact CSV to the current game process manifest.
@@ -135,12 +229,76 @@ pub fn set_session_perf_csv(file_name: &str) {
     let _ = file_name;
 }
 
+/// Record the actual adapter selected by wgpu after the Android session starts.
+pub fn set_session_renderer(backend: &str, adapter: &str) {
+    #[cfg(target_os = "android")]
+    {
+        let clean = |value: &str| -> String {
+            value
+                .chars()
+                .filter(|character| !character.is_control())
+                .take(96)
+                .collect()
+        };
+        update_session_property("renderer", &clean(&format!("{backend}: {adapter}")));
+    }
+    #[cfg(not(target_os = "android"))]
+    let _ = (backend, adapter);
+}
+
+/// Record a bounded Android device and OS description from the host activity.
+pub fn set_session_device(device: &str) {
+    #[cfg(target_os = "android")]
+    {
+        let clean: String = device.chars().filter(|character| !character.is_control()).take(128).collect();
+        update_session_property("device", &clean);
+    }
+    #[cfg(not(target_os = "android"))]
+    let _ = device;
+}
+
+/// Add a closed rotation created by this process to its bounded session manifest.
+pub fn add_session_log_archive(file_name: &str) {
+    #[cfg(target_os = "android")]
+    {
+        if !file_name.starts_with("ra2-")
+            || !file_name.ends_with(".log.gz")
+            || !file_name.bytes().all(|byte| byte.is_ascii_alphanumeric() || b".-_".contains(&byte))
+        {
+            return;
+        }
+        let Some(path) = SESSION_MANIFEST.get() else { return };
+        let Ok(contents) = fs::read_to_string(path) else { return };
+        let mut archives = contents
+            .lines()
+            .find_map(|line| line.strip_prefix("log_archives="))
+            .unwrap_or_default()
+            .split(',')
+            .filter(|name| !name.is_empty())
+            .map(str::to_owned)
+            .collect::<Vec<_>>();
+        if !archives.iter().any(|name| name == file_name) {
+            archives.push(file_name.to_owned());
+        }
+        if archives.len() > 2 {
+            archives.drain(..archives.len() - 2);
+        }
+        update_session_property("log_archives", &archives.join(","));
+    }
+    #[cfg(not(target_os = "android"))]
+    let _ = file_name;
+}
+
 /// Close or interrupt the current engine process's diagnostic session.
 pub fn finish_diagnostic_session(status: &str) {
     #[cfg(target_os = "android")]
     {
     if matches!(status, "completed" | "interrupted") {
         update_session_property("status", status);
+        let ended = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map_or(0, |duration| duration.as_nanos());
+        update_session_property("ended_unix_nanos", &ended.to_string());
     }
     }
     #[cfg(not(target_os = "android"))]
@@ -174,6 +332,8 @@ const KEPT_LOG_RUNS: usize = 2;
 #[cfg(not(target_os = "android"))]
 const KEPT_LOG_RUNS: usize = 20;
 const MAX_LOG_MESSAGE_BYTES: usize = 16 * 1024;
+#[cfg(target_os = "android")]
+const MAX_EXCEPTION_REPORT_BYTES: usize = 1024 * 1024;
 
 /// Slice the live `<name>.log` into `<name>-<UTC stamp>.log.gz`, the Forge
 /// `latest.log` rotation. A missing or empty log is left alone; a name
@@ -197,7 +357,7 @@ fn archive_live_log(path: &Path, name: &str, now: SystemTime) -> io::Result<Opti
             format!("{name}-{stamp}-{attempt}.log")
         };
         let archived = path.with_file_name(file);
-        if archived.exists() {
+        if archived.exists() || crate::util::gzip::archive_path(&archived).exists() {
             continue;
         }
         fs::rename(path, &archived)?;
@@ -327,8 +487,14 @@ impl RollingFile {
         }
         // Close first: Windows refuses to rename a file still held open.
         self.file = None;
-        if let Err(error) = archive_live_log(&self.path, &self.name, (self.clock)()) {
-            eprintln!("Could not slice the live log: {error}");
+        match archive_live_log(&self.path, &self.name, (self.clock)()) {
+            Ok(Some(path)) => {
+                if let Some(name) = path.file_name().and_then(|name| name.to_str()) {
+                    add_session_log_archive(name);
+                }
+            }
+            Ok(None) => {}
+            Err(error) => eprintln!("Could not slice the live log: {error}"),
         }
         if let Some(directory) = self.path.parent() {
             prune_old_logs(directory, &self.name, self.keep_runs);
@@ -428,12 +594,15 @@ impl Log for Logger {
     }
 }
 
-fn bounded_log_message(mut message: String) -> String {
-    if message.len() <= MAX_LOG_MESSAGE_BYTES {
+fn bounded_log_message(message: String) -> String {
+    truncate_utf8(message, MAX_LOG_MESSAGE_BYTES, " [message truncated]")
+}
+
+fn truncate_utf8(mut message: String, max_bytes: usize, marker: &str) -> String {
+    if message.len() <= max_bytes {
         return message;
     }
-    let marker = " [message truncated]";
-    let mut end = MAX_LOG_MESSAGE_BYTES.saturating_sub(marker.len());
+    let mut end = max_bytes.saturating_sub(marker.len());
     while !message.is_char_boundary(end) {
         end -= 1;
     }
@@ -627,6 +796,12 @@ fn write_exception_dump(
         "{info}\nInternal Version {}\n\n{backtrace}\n",
         crate::util::version::retail_internal_version()
     ));
+    #[cfg(target_os = "android")]
+    let report = truncate_utf8(
+        report,
+        MAX_EXCEPTION_REPORT_BYTES,
+        "\n[Exception report truncated at the 1 MiB safety limit.]\n",
+    );
 
     let mut options = OpenOptions::new();
     options.write(true).create(true).truncate(true);
@@ -653,7 +828,8 @@ mod tests {
     use log::LevelFilter;
 
     use super::{
-        Filter, RollingFile, archive_live_log, claim_exception_dump, is_log_archive, prune_old_logs, utc_timestamp,
+        Filter, MAX_LOG_MESSAGE_BYTES, RollingFile, archive_legacy_rotations, archive_live_log, bounded_log_message,
+        claim_exception_dump, is_log_archive, prune_old_logs, utc_timestamp,
     };
 
     fn pinned_time() -> SystemTime {
@@ -733,6 +909,60 @@ mod tests {
         assert!(message.len() <= MAX_LOG_MESSAGE_BYTES);
         assert!(message.is_char_boundary(message.len()));
         assert!(message.ends_with(" [message truncated]"));
+    }
+
+    #[test]
+    fn bounded_exception_report_preserves_the_panic_prefix_and_marks_truncation() {
+        let report = truncate_utf8(
+            "€panic backtrace".to_owned(),
+            12,
+            "[trunc]",
+        );
+        assert!(report.len() <= 12);
+        assert!(report.starts_with("€p"));
+        assert!(report.ends_with("[trunc]"));
+    }
+
+    #[test]
+    fn legacy_numbered_rotations_become_retained_dated_archives() {
+        let dir = std::env::temp_dir().join(format!("vera20k-legacy-log-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let mut recent = vec![b'x'; 200];
+        recent.extend_from_slice(b"\nFATAL EXCEPTION: old renderer loss\n");
+        std::fs::write(dir.join("ra2.log.1"), recent).unwrap();
+        std::fs::write(dir.join("ra2.log.2"), b"older legacy slice").unwrap();
+        let now = pinned_time();
+
+        archive_legacy_rotations(&dir, "ra2", now, 2, 96);
+
+        assert!(!dir.join("ra2.log.1").exists());
+        assert!(!dir.join("ra2.log.2").exists());
+        let archives = std::fs::read_dir(&dir)
+            .unwrap()
+            .flatten()
+            .filter_map(|entry| entry.file_name().into_string().ok())
+            .filter(|name| name.starts_with("ra2-") && name.ends_with(".log.gz"))
+            .collect::<Vec<_>>();
+        assert_eq!(archives.len(), 2);
+        use std::io::Read;
+        let retained = archives
+            .iter()
+            .map(|name| {
+                let mut decoder = flate2::read::GzDecoder::new(
+                    std::fs::File::open(dir.join(name)).unwrap(),
+                );
+                let mut bytes = Vec::new();
+                decoder.read_to_end(&mut bytes).unwrap();
+                bytes
+            })
+            .collect::<Vec<_>>();
+        let fatal = retained
+            .iter()
+            .find(|bytes| bytes.windows(6).any(|window| window == b"FATAL "))
+            .unwrap();
+        assert!(fatal.starts_with(b"[Earlier legacy bytes omitted; final 96 bytes follow.]"));
+        assert!(fatal.ends_with(b"FATAL EXCEPTION: old renderer loss\n"));
+        std::fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]
