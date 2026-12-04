@@ -1797,6 +1797,11 @@ impl App {
         if state.renderer.gpu.device_lost().is_some() {
             return Ok(FrameRenderOutcome::Unavailable);
         }
+        state
+            .renderer
+            .gpu
+            .timer()
+            .set_active(state.renderer.performance_overlay.gpu_timing_enabled());
         state.renderer.gpu.timer().begin_frame(&mut encoder);
         state.renderer.window_ui.begin_frame();
         #[cfg(not(all(feature = "wasm", target_arch = "wasm32", target_os = "unknown")))]

@@ -13,7 +13,9 @@
   launch through `VeraActivity`, JNI, and `entry::set_advanced_diagnostics_enabled`.
   The perf feature's SIM/render clocks, process sampling, GPU timer reads, row
   formatting and CSV writes remain idle while this switch is off. The in-game
-  performance panel retains its own user-visible sampling behavior.
+  performance panel retains its own user-visible sampling behavior. Timestamp-query
+  markers and readbacks are disabled before frame encoding while both the panel and
+  advanced diagnostics are off.
 - Session manifest: `perf/current-session.properties` names the current session and
   its exact CSV. Current-session exports include this manifest beside that CSV. A
   fresh game logger removes the old pointer before startup; CSV modification times

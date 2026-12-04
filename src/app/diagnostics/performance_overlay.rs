@@ -349,8 +349,7 @@ impl PerformanceOverlay {
         let now = Instant::now();
         // Keep measuring while hidden, so the first shown frame has a rate.
         frame.timer.sample(now);
-        gpu.timer()
-            .set_active(self.visible || self.startup_probe || cfg!(feature = "perf"));
+        gpu.timer().set_active(self.gpu_timing_enabled());
         if !self.visible {
             frame.stats = PanelStats::default();
             frame.message_top = 0;
@@ -409,6 +408,14 @@ impl PerformanceOverlay {
             frame.logged_first_frame = true;
         }
         self.draw(gpu, batch, encoder, destination, frame, font);
+    }
+
+    pub(crate) fn gpu_timing_enabled(&self) -> bool {
+        gpu_sampling_enabled(
+            self.visible,
+            self.startup_probe,
+            crate::entry::advanced_diagnostics_enabled(),
+        )
     }
 
     /// Upload the painted panel and draw its runs in order over the window
@@ -496,6 +503,10 @@ impl PerformanceOverlay {
             }
         }
     }
+}
+
+fn gpu_sampling_enabled(visible: bool, startup_probe: bool, advanced_diagnostics: bool) -> bool {
+    visible || startup_probe || advanced_diagnostics
 }
 
 /// The figures of the match `host` holds. Its units are every object but the
@@ -622,6 +633,14 @@ fn fit_row(font: &BitFont, row: &mut [Part], max_width: f32) {
 
 #[cfg(all(test, tests_app))]
 mod tests {
+    #[test]
+    fn gpu_timing_is_off_without_a_visible_panel_probe_or_advanced_opt_in() {
+        assert!(!super::gpu_sampling_enabled(false, false, false));
+        assert!(super::gpu_sampling_enabled(true, false, false));
+        assert!(super::gpu_sampling_enabled(false, true, false));
+        assert!(super::gpu_sampling_enabled(false, false, true));
+    }
+
     use super::*;
     use crate::render::batch::SpriteInstance;
 
