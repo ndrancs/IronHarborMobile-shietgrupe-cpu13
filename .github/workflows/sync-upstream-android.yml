@@ -257,7 +257,7 @@ jobs:
             python -m tools.cargo_run -- test --locked -p vera20k-core --lib --features dev-overlays,test-support,tests-assets -- assets::asset_manager::tests::
             python -m tools.cargo_run -- test --locked -p vera20k-core --lib --features dev-overlays,test-support -- sim::world::tests::navigation_tests::
             python -m tools.cargo_run -- test --locked -p vera20k-core --lib --features dev-overlays,test-support -- sim::overlay_grid::tests::
-            python -m tools.cargo_run -- test --locked -p vera20k-core --lib --features dev-overlays,test-support -- sim::world::world_spawn::construction::perma_disguise_tests::sparse_building_facts_keep_the_original_type_facts_wire_layout
+            python -m tools.cargo_run -- test --locked -p vera20k-core --lib --features dev-overlays,test-support -- sim::world::world_spawn::construction::sparse_building_facts_keep_the_original_type_facts_wire_layout
             python -m tools.cargo_run -- test --locked -p vera20k-core --lib --features dev-overlays,test-support -- sim::radio::contacts::tests::sparse_contacts_avoid_default_allocation_and_roundtrip
             python -m tools.cargo_run -- test --locked -p vera20k-core --lib --features dev-overlays,test-support -- sim::passenger::tests::sparse_passenger_role_avoids_default_storage_and_roundtrips
             python -m tools.cargo_run -- test --locked -p vera20k-core --lib --features dev-overlays,test-support -- sim::credit_income::tests::sparse_drain_avoids_default_storage_and_roundtrips
