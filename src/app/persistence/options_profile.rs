@@ -1335,6 +1335,35 @@ impl RetailOptionsProfile {
 /// What the profile answers. Each value's meaning is on its field; the
 /// profile changes only through the operations below it.
 impl RetailOptionsProfile {
+    /// Read the Android launcher's renderer choice through the VERA profile
+    /// owner. A missing or malformed profile follows the normal `auto`
+    /// preference without preventing the launcher from opening.
+    pub(crate) fn launcher_graphics_api(settings_dir: &Path) -> GraphicsApi {
+        let path = profile_file::path(settings_dir);
+        let Ok(bytes) = crate::util::file_system::read(&path) else {
+            return GraphicsApi::Auto;
+        };
+        let Ok(ini) = IniFile::from_bytes(&bytes) else {
+            return GraphicsApi::Auto;
+        };
+        ini.section(VERA_SECTION)
+            .map(|section| {
+                GraphicsApi::from_ini_value(&section.read_string("GraphicsAPI", "auto", 64))
+            })
+            .unwrap_or(GraphicsApi::Auto)
+    }
+
+    /// Persist the Android launcher's renderer choice while preserving every
+    /// other profile section and key.
+    pub(crate) fn set_launcher_graphics_api(
+        settings_dir: &Path,
+        value: &str,
+    ) -> io::Result<GraphicsApi> {
+        let api = GraphicsApi::from_ini_value(value);
+        profile_file::update(settings_dir, |input| set_launcher_graphics_api_in(input, api))?;
+        Ok(api)
+    }
+
     // [Options]
     pub(crate) fn game_speed(&self) -> i32 {
         self.game_speed
@@ -1616,6 +1645,10 @@ impl RetailOptionsProfile {
     pub(crate) fn draws_smooth_online_menus(&self, native_shell_ui: bool) -> bool {
         self.smooth_online_menus && !native_shell_ui
     }
+}
+
+fn set_launcher_graphics_api_in(input: &[u8], api: GraphicsApi) -> Vec<u8> {
+    set_ini_values(input, VERA_SECTION, &[("GraphicsAPI", api.ini_value())])
 }
 
 /// The profile value behind an Options page box, borrowed with `$borrow`
@@ -2447,6 +2480,19 @@ ScoreVolume=0.3\nIsScoreShuffle=yes\nSoundLatency=4\nInGameMusic=no\n[VERA]\nZoo
         let saved = profile.transform_settings(b"");
         let reloaded = load_snapshot(&startup, &saved).retained_profile;
         assert_eq!(reloaded.graphics_api.backend(), Some(wgpu::Backend::Gl));
+    }
+
+    #[test]
+    fn launcher_graphics_api_update_preserves_unrelated_profile_values() {
+        let saved = set_launcher_graphics_api_in(
+            b"[Options]\nGameSpeed=4\n[VERA]\nGraphicsAPI=auto\nVSync=no\n",
+            GraphicsApi::Vulkan,
+        );
+        let ini = IniFile::from_bytes(&saved).unwrap();
+        assert_eq!(ini.section("Options").unwrap().read_int("GameSpeed", 0), 4);
+        let vera = ini.section(VERA_SECTION).unwrap();
+        assert_eq!(vera.read_string("GraphicsAPI", "auto", 64), "vulkan");
+        assert!(!vera.read_bool("VSync", true));
     }
 
     #[test]

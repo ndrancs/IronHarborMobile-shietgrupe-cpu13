@@ -83,9 +83,17 @@ pub(crate) fn handle_android_hud_control_group(
     let group = sim
         .map(|sim| sim.projected_control_groups()[slot].clone())
         .unwrap_or_default();
+    let rules_source = crate::app::shell_rules::RulesSource::of(
+        state.frontend.shell_route,
+        &state.frontend.screen,
+    );
     let selected = selected_stable_ids_in_order(
         sim,
-        crate::app::state::active_rules(&state.frontend, &state.match_state),
+        crate::app::shell_rules::active_rules(
+            rules_source,
+            &state.shell_rules,
+            &state.match_state.sim_runtime,
+        ),
         &state.match_state.input.selection_order,
         state.match_state.input.selection_order_pending,
     );
@@ -93,18 +101,33 @@ pub(crate) fn handle_android_hud_control_group(
         Some(AndroidHudGroupAction::Assign(members)) => {
             queue_control_group_assignment(&mut state.match_state.sim_runtime, slot, members)
         }
-        Some(AndroidHudGroupAction::Recall) => handle_control_group_command(
-            &state.platform,
-            &mut state.renderer,
-            &state.diag,
-            &state.frontend,
-            &mut state.match_state,
-            &state.process_assets,
-            &mut state.audio.sfx_player,
-            &state.persistence,
-            slot,
-            GroupPress::Fixed(GroupPressAction::Recall),
-        ),
+        Some(AndroidHudGroupAction::Recall) => {
+            let mut sounds = UiSounds::default();
+            handle_control_group_command(
+                &state.platform,
+                &mut state.renderer,
+                &state.diag,
+                &state.frontend,
+                &mut state.match_state,
+                rules_source,
+                &state.shell_rules,
+                &state.strings,
+                &mut sounds,
+                &state.settings,
+                slot,
+                GroupPress::Fixed(GroupPressAction::Recall),
+            );
+            play_ui_sounds(
+                crate::app::shell_rules::active_rules(
+                    rules_source,
+                    &state.shell_rules,
+                    &state.match_state.sim_runtime,
+                ),
+                state.process_assets.audio_catalog(),
+                &mut state.audio.sfx_player,
+                sounds,
+            );
+        }
         None => {}
     }
 }
