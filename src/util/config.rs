@@ -842,7 +842,7 @@ fn config_candidates(working_dir: &Path, executable: &Path) -> Result<Vec<PathBu
     #[cfg(target_os = "android")]
     let app_data_dir = crate::util::platform_dir::get();
     #[cfg(not(target_os = "android"))]
-    let app_data_dir = None;
+    let app_data_dir: Option<PathBuf> = None;
     config_candidates_for(working_dir, executable, app_data_dir.as_deref())
 }
 
