@@ -996,8 +996,16 @@ mod tests {
             .flatten()
             .filter(|entry| is_log_archive(&entry.file_name().to_string_lossy(), "ra2"))
             .count();
-        assert_eq!(archives, 2);
-        assert!(!dir.join("ra2-20261018T202436Z-1.log.gz").exists());
+        let names = std::fs::read_dir(&dir)
+            .unwrap()
+            .flatten()
+            .filter_map(|entry| entry.file_name().into_string().ok())
+            .collect::<Vec<_>>();
+        assert_eq!(archives, 2, "retained archive names: {names:?}");
+        assert!(
+            !dir.join("ra2-20261018T202436Z-1.log.gz").exists(),
+            "retained archive names: {names:?}"
+        );
         assert!(dir.join("ra2-20261018T202436Z-2.log.gz").exists());
         assert!(dir.join("ra2-20261018T202436Z-3.log.gz").exists());
         drop(file);
