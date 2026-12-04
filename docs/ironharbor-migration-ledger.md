@@ -12,7 +12,7 @@ The protected checkout `E:\VERA20K-ANDROID` remains untouched.
 | Fork `vera20k-fork/android-new` | `490c4e149c2d10ec97962ec14d42ea9a55895b73` | Protected source snapshot; left unchanged. |
 | Merge base | `750360cfbc2828d3de0756deea613afe56ad29ba` | Shared history. |
 | Fork initial worktree | `052949d91111e1a72aa4c6f9102a9e06c9fb7123` | Dirty and containing untracked local data; left unchanged. |
-| Candidate HEAD | `3c8258b28b65728b6d9d6720166a5745c3e210b6` | Isolated on `integration/upstream-android-refresh`; `android-new` remains unchanged. |
+| Candidate upstream merge | `3c8258b28b65728b6d9d6720166a5745c3e210b6` | Current upstream is merged on the isolated `integration/upstream-android-refresh`; `android-new` remains unchanged. |
 
 Fetched divergence is 510 upstream-only and 215 fork-only ancestry commits; cherry-mark identifies 26 patch-equivalent commits. These counts include merges, documentation and bookkeeping and are not feature counts.
 
