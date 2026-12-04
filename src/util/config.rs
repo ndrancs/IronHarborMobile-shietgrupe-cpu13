@@ -283,6 +283,13 @@ pub const fn default_input_delay_ticks() -> u32 {
 }
 
 impl GameConfig {
+    /// Parse a pending config snapshot with the same path resolution and
+    /// validation as a file the engine loads. Android's launcher uses this
+    /// before atomically publishing a selected game/profile configuration.
+    pub fn parse_text_at(contents: &str, path: &Path) -> Result<Self> {
+        Self::parse_from(contents, path)
+    }
+
     #[cfg(all(feature = "wasm", target_arch = "wasm32", target_os = "unknown"))]
     pub fn load() -> Result<Self> {
         let path = Path::new("/config.toml");
@@ -596,6 +603,110 @@ pub fn set_paths_key(contents: &str, key: &str, value: &str) -> String {
     text
 }
 
+/// Set the engine-supported INI profile while preserving unrelated config.
+pub fn set_ini_profile(contents: &str, profile: crate::util::ini_roots::IniProfile) -> String {
+    let name = match profile {
+        crate::util::ini_roots::IniProfile::Yr => "yr",
+        crate::util::ini_roots::IniProfile::Auto => "auto",
+        crate::util::ini_roots::IniProfile::Ra2 => "ra2",
+        crate::util::ini_roots::IniProfile::Mo => "mo",
+        crate::util::ini_roots::IniProfile::Custom => "custom",
+    };
+    let contents = set_config_string_key(contents, "ini", "profile", name);
+    if profile == crate::util::ini_roots::IniProfile::Custom {
+        edit_custom_ini_keys(&contents, true)
+    } else {
+        edit_custom_ini_keys(&contents, false)
+    }
+}
+
+fn edit_custom_ini_keys(contents: &str, activate: bool) -> String {
+    let newline = if contents.contains("\r\n") { "\r\n" } else { "\n" };
+    let mut section = "";
+    let mut lines = Vec::new();
+    for line in contents.lines() {
+        let trimmed = line.trim();
+        if trimmed.starts_with('[') {
+            section = section_name(trimmed).unwrap_or_default();
+            lines.push(line.to_owned());
+            continue;
+        }
+        if section == "ini" {
+            let commented = trimmed.strip_prefix('#').map(str::trim);
+            let candidate = if activate { commented.unwrap_or(trimmed) } else { trimmed };
+            let key = candidate.split_once('=').map(|(key, _)| key.trim());
+            if matches!(key, Some("rules" | "art" | "ai")) {
+                if activate && commented.is_some() {
+                    lines.push(candidate.to_owned());
+                    continue;
+                }
+                if !activate && !trimmed.starts_with('#') {
+                    lines.push(format!("# {line}"));
+                    continue;
+                }
+            }
+        }
+        lines.push(line.to_owned());
+    }
+    let mut text = lines.join(newline);
+    if contents.ends_with('\n') || !contents.is_empty() {
+        text.push_str(newline);
+    }
+    text
+}
+
+fn set_config_string_key(contents: &str, target_section: &str, key: &str, value: &str) -> String {
+    let contents = contents.strip_prefix('\u{feff}').unwrap_or(contents);
+    let newline = if contents.contains("\r\n") { "\r\n" } else { "\n" };
+    let mut lines: Vec<String> = contents.lines().map(str::to_owned).collect();
+    let mut section = "";
+    let mut header = None;
+    let mut assigned = None;
+    let mut example = None;
+    for (index, line) in lines.iter().enumerate() {
+        let trimmed = line.trim();
+        if trimmed.starts_with('[') {
+            section = section_name(trimmed).unwrap_or_default();
+            if section == target_section && header.is_none() {
+                header = Some(index);
+            }
+            continue;
+        }
+        if section != target_section {
+            continue;
+        }
+        let candidate = trimmed.strip_prefix('#').map(str::trim).unwrap_or(trimmed);
+        if candidate.split_once('=').is_some_and(|(name, _)| name.trim() == key) {
+            if trimmed.starts_with('#') {
+                example.get_or_insert(index);
+            } else {
+                assigned = Some(index);
+            }
+        }
+    }
+    let replacement = format!("{key} = {}", basic_string(value));
+    if let Some(index) = assigned.or(example) {
+        lines[index] = replacement;
+    } else if let Some(index) = header {
+        let insert_at = lines[index + 1..]
+            .iter()
+            .position(|line| line.trim().starts_with('['))
+            .map_or(lines.len(), |offset| index + 1 + offset);
+        lines.insert(insert_at, replacement);
+    } else {
+        if !lines.is_empty() && !lines.last().is_some_and(String::is_empty) {
+            lines.push(String::new());
+        }
+        lines.push(format!("[{target_section}]"));
+        lines.push(replacement);
+    }
+    let mut text = lines.join(newline);
+    if contents.ends_with('\n') || !contents.is_empty() {
+        text.push_str(newline);
+    }
+    text
+}
+
 /// The name in a `[section]` header line, or None when it is unterminated.
 fn section_name(line: &str) -> Option<&str> {
     let header = line.split('#').next().unwrap_or_default().trim_end();
@@ -791,6 +902,31 @@ mod tests {
         let config = fixture.load().unwrap();
         assert_eq!(config.paths.ra2_dir, fixture.0.join("app"));
         assert_eq!(config.paths.settings_dir(), default_settings_dir().unwrap());
+    }
+
+    #[test]
+    fn launcher_config_edit_keeps_custom_ini_overrides_and_resolves_pending_paths() {
+        use crate::util::ini_roots::IniProfile;
+
+        let custom = "[paths]\nra2_dir = 'assets'\n[ini]\nprofile = 'custom'\nrules = 'myrules.ini'\n";
+        let yr = set_ini_profile(custom, IniProfile::Yr);
+        assert!(yr.contains("profile = \"yr\""));
+        assert!(yr.contains("# rules = 'myrules.ini'"));
+        let restored = set_ini_profile(&yr, IniProfile::Custom);
+        assert!(restored.contains("rules = 'myrules.ini'"));
+
+        let fixture = ConfigFixture::new();
+        let config_path = fixture.0.join("launch/config.toml");
+        let parsed = GameConfig::parse_text_at(
+            "[paths]\nra2_dir = 'assets'\nsettings_dir = 'settings'\n",
+            &config_path,
+        )
+        .unwrap();
+        assert_eq!(parsed.paths.ra2_dir, fixture.0.join("launch/assets"));
+        assert_eq!(
+            parsed.paths.settings_dir(),
+            fixture.0.join("launch/settings")
+        );
     }
 
     #[cfg(unix)]

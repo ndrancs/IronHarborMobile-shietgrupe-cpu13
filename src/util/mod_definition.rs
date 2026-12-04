@@ -85,6 +85,7 @@ impl ResourceConfig {
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct ModDefinition {
+    pub id: Option<String>,
     pub name: Option<String>,
     pub version: Option<String>,
     pub author: Option<String>,
@@ -215,6 +216,7 @@ impl ModDefinition {
 
     fn read_metadata(&mut self, key: &str, value: &str) {
         let slot = match key {
+            "id" => &mut self.id,
             "name" => &mut self.name,
             "version" => &mut self.version,
             "author" => &mut self.author,
@@ -233,6 +235,23 @@ impl ModDefinition {
             (name, Some(version)) => format!("{name} {version}"),
             (name, None) => name.to_owned(),
         }
+    }
+
+    /// Suggest Mental Omega's INI profile from the stable manifest identity.
+    /// Unknown mods leave the launcher's selected profile unchanged.
+    pub fn suggested_profile(&self) -> Option<IniProfile> {
+        let is_mental_omega = [&self.id, &self.name]
+            .into_iter()
+            .flatten()
+            .any(|value| {
+                let normalized: String = value
+                    .chars()
+                    .filter(|character| character.is_ascii_alphanumeric())
+                    .flat_map(char::to_lowercase)
+                    .collect();
+                normalized.contains("mentalomega")
+            });
+        is_mental_omega.then_some(IniProfile::Mo)
     }
 
     /// A metadata-only manifest inherits the host's existing INI choice.
@@ -281,5 +300,15 @@ mod tests {
                 .resources(&IniRootConfig::default())
                 .requires_ares
         );
+    }
+
+    #[test]
+    fn mental_omega_manifest_identity_suggests_its_ini_profile() {
+        let by_id = ModDefinition::parse("[Mod]\nId=mental-omega\n").unwrap();
+        assert_eq!(by_id.suggested_profile(), Some(IniProfile::Mo));
+        let by_name = ModDefinition::parse("[Mod]\nName=Mental Omega Client\n").unwrap();
+        assert_eq!(by_name.suggested_profile(), Some(IniProfile::Mo));
+        let other = ModDefinition::parse("[Mod]\nName=Unknown mod\n").unwrap();
+        assert_eq!(other.suggested_profile(), None);
     }
 }

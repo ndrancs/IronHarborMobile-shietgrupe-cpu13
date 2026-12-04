@@ -884,6 +884,7 @@ fn android_main(app: AndroidApp) {
         }
         None => eprintln!("no internal data path; logs and settings will not persist"),
     }
+    let data_dir = vera20k::util::platform_dir::get();
 
     let log_path = vera20k::entry::init_logging();
     vera20k::entry::log_banner(log_path.as_deref());
