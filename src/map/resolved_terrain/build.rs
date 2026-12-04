@@ -1302,7 +1302,8 @@ pub(super) fn load_native_tmp_draw_heights(
             break;
         };
         let Some(name) = theater.lookup.filename(i32::from(id)) else {
-            log::warn!("TMP draw dimensions unavailable: tile {id} has no registered filename");
+            // An unregistered tile id has no asset name to resolve; empty
+            // catalogue slots are ordinary and do not identify missing data.
             continue;
         };
         let Some(bytes) = assets.get(name) else {

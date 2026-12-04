@@ -55,7 +55,7 @@ public class DiagnosticLogArchiveTest {
         }
     }
 
-    @Test public void exportsNewestRecognizedPerfCsvWithoutPrivateFiles() throws Exception {
+    @Test public void exportsOnlyThePerfCsvNamedByTheCurrentSessionManifest() throws Exception {
         File files = temporary.newFolder("perf-files");
         File perf = new File(files, "perf");
         assertTrue(perf.mkdir());
@@ -66,6 +66,8 @@ public class DiagnosticLogArchiveTest {
         Files.write(fresh.toPath(),
                 "tick,working_set_mb\n1,2345.9\n".getBytes());
         assertTrue(fresh.setLastModified(System.currentTimeMillis() - 60_000));
+        Files.write(new File(perf, "current-session.properties").toPath(),
+                ("session_id=200-1\nstatus=completed\nperf_csv=" + fresh.getName() + "\n").getBytes());
         Files.write(new File(perf, "private.csv").toPath(), "secret".getBytes());
         DiagnosticLogArchive.ExportBundle bundle = DiagnosticLogArchive.create(
                 files, temporary.newFolder("perf-cache"), "summary");
@@ -74,25 +76,84 @@ public class DiagnosticLogArchiveTest {
                     new String(readEntry(zip, "perf/perf-200-1.csv")));
             assertNull(zip.getEntry("perf/perf-100-1.csv"));
             assertNull(zip.getEntry("perf/private.csv"));
+            assertTrue(new String(readEntry(zip, "session/current-session.properties"))
+                    .contains("session_id=200-1"));
             assertTrue(new String(readEntry(zip, "contents.txt")).contains("process RSS"));
         }
     }
 
-    @Test public void omitsStalePerformanceCsvAndExplainsWhy() throws Exception {
+    @Test public void omitsRecentButUnmanifestedPerformanceCsv() throws Exception {
         File files = temporary.newFolder("stale-perf-files");
         File perf = new File(files, "perf");
         assertTrue(perf.mkdir());
         File stale = new File(perf, "perf-100-1.csv");
         Files.write(stale.toPath(), "old capture".getBytes());
-        assertTrue(stale.setLastModified(System.currentTimeMillis() - 48L * 60 * 60 * 1000));
+        assertTrue(stale.setLastModified(System.currentTimeMillis() - 60_000));
 
         DiagnosticLogArchive.ExportBundle bundle = DiagnosticLogArchive.create(
                 files, temporary.newFolder("stale-perf-cache"), "summary");
         try (ZipFile zip = new ZipFile(bundle.file)) {
             assertNull(zip.getEntry("perf/perf-100-1.csv"));
             assertTrue(new String(readEntry(zip, "contents.txt"))
-                    .contains("older captures were omitted"));
+                    .contains("No performance CSV belongs to the current game session"));
         }
+    }
+
+    @Test public void refusesASessionManifestThatEscapesThePerfDirectory() throws Exception {
+        File files = temporary.newFolder("escaped-session-files");
+        File perf = new File(files, "perf");
+        assertTrue(perf.mkdir());
+        Files.write(new File(perf, "current-session.properties").toPath(),
+                "session_id=1-1\nstatus=active\nperf_csv=../private.csv\n".getBytes());
+        assertNull(DiagnosticLogArchive.currentSessionPerfCsv(perf));
+    }
+
+    @Test public void fullHistoryLabelsCsvWithoutSessionIdentityAsLegacyUnknown() throws Exception {
+        File files = temporary.newFolder("history-files");
+        File perf = new File(files, "perf");
+        assertTrue(perf.mkdir());
+        Files.write(new File(perf, "perf-100-1.csv").toPath(), "old".getBytes());
+        Files.write(new File(perf, "perf-200-1.csv").toPath(), "current".getBytes());
+        Files.write(new File(perf, "current-session.properties").toPath(),
+                "session_id=300-1\nstatus=completed\nperf_csv=perf-200-1.csv\n".getBytes());
+
+        DiagnosticLogArchive.ExportBundle bundle = DiagnosticLogArchive.create(
+                files, temporary.newFolder("history-cache"), "summary", "logcat", "", true);
+        try (ZipFile zip = new ZipFile(bundle.file)) {
+            assertNotNull(zip.getEntry("perf/perf-200-1.csv"));
+            assertNotNull(zip.getEntry("perf/legacy-unknown/perf-100-1.csv"));
+            assertTrue(new String(readEntry(zip, "contents.txt"))
+                    .contains("CSV files without a matching current-session manifest are labeled legacy/unknown"));
+        }
+    }
+
+    @Test public void clearingRemovesOnlyKnownGeneratedDiagnostics() throws Exception {
+        File files = temporary.newFolder("clear-files");
+        File logs = new File(files, "Logs");
+        File perf = new File(files, "perf");
+        assertTrue(logs.mkdir());
+        assertTrue(perf.mkdir());
+        Files.write(new File(logs, "ra2.log").toPath(), new byte[] {1});
+        Files.write(new File(logs, "launcher-preflight-latest.txt").toPath(), new byte[] {1});
+        Files.write(new File(logs, "config.toml").toPath(), new byte[] {1});
+        Files.write(new File(perf, "perf-123-99999999.csv").toPath(), new byte[] {1});
+        Files.write(new File(perf, "current-session.properties").toPath(),
+                "session_id=123-99999999\nstatus=completed\nperf_csv=perf-123-99999999.csv\n".getBytes());
+        File cache = temporary.newFolder("clear-cache");
+        File exports = new File(cache, "diagnostic-exports");
+        assertTrue(exports.mkdir());
+        File generated = new File(exports, "full-diagnostics-1-2.zip");
+        Files.write(generated.toPath(), new byte[] {1});
+        File userExport = new File(cache, "user-export.zip");
+        Files.write(userExport.toPath(), new byte[] {1});
+
+        assertEquals(5, DiagnosticLogArchive.clearGeneratedDiagnostics(files, cache));
+        assertFalse(new File(logs, "ra2.log").exists());
+        assertFalse(new File(logs, "launcher-preflight-latest.txt").exists());
+        assertFalse(new File(perf, "perf-123-99999999.csv").exists());
+        assertFalse(generated.exists());
+        assertTrue(new File(logs, "config.toml").isFile());
+        assertTrue(userExport.isFile());
     }
 
     @Test public void shareResolverAllowsOnlyAnExistingGeneratedZipInTheCacheExportFolder() throws Exception {

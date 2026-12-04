@@ -6,13 +6,14 @@
 //! counter, process counter and the GPU mean. All of these are derived timing
 //! owned outside the simulation; nothing here is hashed or affects gameplay.
 //!
-//! This is a tool, not a game feature: the `perf` build records for the whole
-//! run with no runtime toggle. The two timing ledgers it reads are forced on
-//! by the `perf` cfg (`sim_tick.rs`, `render/mod.rs`).
+//! Android ships the recorder behind its persistent launcher opt-in, default
+//! off; desktop `perf` builds keep their existing always-on recording behavior.
+//! SIM/render clocks and GPU sampling remain idle on Android until enabled.
 
 use std::fs::File;
 use std::io::{BufWriter, Write as _};
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use vera20k_core::sim::frame_profile::{FramePhases, PHASE_KEYS};
 use vera20k_core::sim::movement::PathBatchStats;
@@ -24,6 +25,28 @@ use crate::util::time::Duration;
 
 /// Flush the buffered CSV every this many frames, besides `Drop`.
 const FLUSH_EVERY: u64 = 120;
+const MAX_SESSION_CSV_BYTES: u64 = 8 * 1024 * 1024;
+const MAX_PERF_HISTORY_BYTES: u64 = 20 * 1024 * 1024;
+const MAX_PERF_SESSIONS: usize = 3;
+
+/// Optional frame polling is completely idle until the launcher opts in.
+static ADVANCED_DIAGNOSTICS: AtomicBool = AtomicBool::new(!cfg!(target_os = "android"));
+
+pub(crate) fn set_advanced_diagnostics_enabled(enabled: bool) {
+    ADVANCED_DIAGNOSTICS.store(enabled, Ordering::Release);
+}
+
+pub(crate) fn advanced_diagnostics_enabled() -> bool {
+    ADVANCED_DIAGNOSTICS.load(Ordering::Acquire)
+}
+
+pub(crate) fn prune_retained_history() {
+    let root = crate::util::platform_dir::get()
+        .map(PathBuf::from)
+        .or_else(|| std::env::current_dir().ok())
+        .unwrap_or_default();
+    retain_perf_history(&root.join("perf"));
+}
 
 /// The SIM-side part of one perf row, captured at the tick's tail where the
 /// live runtime is guaranteed home. Kept by the [`PerfRecorder`] so the
@@ -64,6 +87,8 @@ pub(crate) struct PerfRecorder {
     /// session) leaves no empty file behind.
     opened: bool,
     frames: u64,
+    bytes_written: u64,
+    session_manifest: Option<PathBuf>,
     /// Own sampler so recording never competes with the dashboard's sampler.
     process: ProcessStatsSampler,
     /// The latest committed tick's SIM snapshot, written at the tick tail
@@ -84,6 +109,8 @@ impl PerfRecorder {
             writer: None,
             opened: false,
             frames: 0,
+            bytes_written: 0,
+            session_manifest: None,
             process: ProcessStatsSampler::default(),
             last_tick: None,
         }
@@ -92,6 +119,9 @@ impl PerfRecorder {
     /// Capture the committed tick's SIM snapshot. Called at the tick's tail,
     /// where the runtime is home; the rows of the draws that follow read it.
     pub(crate) fn note_committed_tick(&mut self, simulation: &crate::sim::world::Simulation) {
+        if !ADVANCED_DIAGNOSTICS.load(Ordering::Acquire) {
+            return;
+        }
         self.last_tick = Some(PerfTickSnapshot {
             tick: simulation.session().tick(),
             binary_frame: simulation.session().binary_frame(),
@@ -113,6 +143,9 @@ impl PerfRecorder {
     /// picture spans: a "where the frame went" diagnostic, not a billing
     /// ledger.
     pub(crate) fn record_frame(&mut self, wall_ms: f64, render: RenderPhases, gpu_ms: Option<f32>) {
+        if !ADVANCED_DIAGNOSTICS.load(Ordering::Acquire) {
+            return;
+        }
         let (tick, binary_frame, objects, houses, sim, path) = match self.last_tick {
             Some(snap) => (
                 snap.tick,
@@ -156,10 +189,15 @@ impl PerfRecorder {
         let path = dir.join(name);
         match File::create(&path) {
             Ok(mut file) => {
-                if let Err(error) = file.write_all(Self::header().as_bytes()) {
+                let header = Self::header();
+                if let Err(error) = file.write_all(header.as_bytes()) {
                     log::warn!("perf: cannot write header to {}: {error}", path.display());
                     return None;
                 }
+                let Some(file_name) = path.file_name().and_then(|name| name.to_str()) else {
+                    return None;
+                };
+                crate::util::logging::set_session_perf_csv(file_name);
                 log::info!("perf: recording to {}", path.display());
                 Some(file)
             }
@@ -268,12 +306,33 @@ impl PerfRecorder {
     }
 
     fn record(&mut self, sample: PerfRow) {
+        #[cfg(target_os = "android")]
+        if self.bytes_written >= MAX_SESSION_CSV_BYTES {
+            ADVANCED_DIAGNOSTICS.store(false, Ordering::Release);
+            return;
+        }
         // Build the row first: it mutably borrows self (process sampler). Only
         // then take the writer, so the two mutable borrows do not overlap.
         let row = self.row(sample);
         if !self.opened {
             self.opened = true;
             self.writer = Self::open().map(BufWriter::new);
+            self.bytes_written = self.writer.as_ref()
+                .and_then(|writer| writer.get_ref().metadata().ok())
+                .map_or(0, |metadata| metadata.len());
+            if self.writer.is_some() {
+                let root = crate::util::platform_dir::get()
+                    .map(PathBuf::from)
+                    .or_else(|| std::env::current_dir().ok())
+                    .unwrap_or_default();
+                self.session_manifest = Some(root.join("perf/current-session.properties"));
+            }
+        }
+        #[cfg(target_os = "android")]
+        if self.bytes_written.saturating_add(row.len() as u64) > MAX_SESSION_CSV_BYTES {
+            log::warn!("perf: session reached its 8 MiB limit; disabling optional recording");
+            ADVANCED_DIAGNOSTICS.store(false, Ordering::Release);
+            return;
         }
         let failed = match self.writer.as_mut() {
             Some(writer) => writer.write_all(row.as_bytes()).is_err(),
@@ -284,7 +343,12 @@ impl PerfRecorder {
             self.writer = None;
             return;
         }
+        self.bytes_written = self.bytes_written.saturating_add(row.len() as u64);
         self.frames += 1;
+        #[cfg(target_os = "android")]
+        if self.bytes_written == MAX_SESSION_CSV_BYTES {
+            ADVANCED_DIAGNOSTICS.store(false, Ordering::Release);
+        }
         if self.frames % FLUSH_EVERY == 0 {
             self.flush();
         }
@@ -299,9 +363,49 @@ impl PerfRecorder {
     }
 }
 
+fn retain_perf_history(directory: &std::path::Path) {
+    let Ok(entries) = std::fs::read_dir(directory) else { return };
+    let mut sessions = entries
+        .flatten()
+        .filter_map(|entry| {
+            let path = entry.path();
+            let name = path.file_name()?.to_str()?;
+            let stem = name.strip_prefix("perf-")?.strip_suffix(".csv")?;
+            let (stamp, pid) = stem.split_once('-')?;
+            if stamp.is_empty() || pid.is_empty()
+                || !stamp.bytes().all(|byte| byte.is_ascii_digit())
+                || !pid.bytes().all(|byte| byte.is_ascii_digit())
+                || !entry.file_type().ok()?.is_file()
+            {
+                return None;
+            }
+            let bytes = entry.metadata().ok()?.len();
+            Some((path, name.to_owned(), bytes))
+        })
+        .collect::<Vec<_>>();
+    sessions.sort_by(|left, right| left.1.cmp(&right.1));
+    let mut retained_bytes = 0_u64;
+    let mut retained_count = 0_usize;
+    for (path, _, bytes) in sessions.into_iter().rev() {
+        if retained_count < MAX_PERF_SESSIONS - 1
+            && retained_bytes.saturating_add(bytes)
+                <= MAX_PERF_HISTORY_BYTES - MAX_SESSION_CSV_BYTES
+        {
+            retained_count += 1;
+            retained_bytes = retained_bytes.saturating_add(bytes);
+        } else if let Err(error) = std::fs::remove_file(path) {
+            log::warn!("perf: could not prune an old session: {error}");
+        }
+    }
+}
+
 impl Drop for PerfRecorder {
     fn drop(&mut self) {
         self.flush();
+        if let Some(manifest) = &self.session_manifest {
+            let _ = manifest;
+            crate::util::logging::finish_diagnostic_session("completed");
+        }
     }
 }
 
@@ -345,6 +449,48 @@ mod tests {
         assert!(recorder.writer.is_none());
     }
 
+    #[test]
+    fn advanced_sampling_stays_off_until_explicitly_enabled() {
+        set_advanced_diagnostics_enabled(false);
+        assert!(!advanced_diagnostics_enabled());
+        set_advanced_diagnostics_enabled(true);
+        assert!(advanced_diagnostics_enabled());
+        set_advanced_diagnostics_enabled(false);
+        assert!(!advanced_diagnostics_enabled());
+    }
+
+    #[test]
+    fn retained_history_keeps_only_two_recent_sessions_and_stays_within_budget() {
+        let directory = std::env::temp_dir().join(format!(
+            "vera20k-perf-retention-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map_or(0, |duration| duration.as_nanos())
+        ));
+        std::fs::create_dir_all(&directory).unwrap();
+        let old = directory.join("perf-100-1.csv");
+        let middle = directory.join("perf-200-1.csv");
+        let recent = directory.join("perf-300-1.csv");
+        for path in [&old, &middle, &recent] {
+            std::fs::write(path, b"header\n").unwrap();
+        }
+        let oversized = directory.join("perf-400-1.csv");
+        std::fs::File::create(&oversized)
+            .unwrap()
+            .set_len(MAX_PERF_HISTORY_BYTES - MAX_SESSION_CSV_BYTES + 1)
+            .unwrap();
+
+        retain_perf_history(&directory);
+
+        assert!(!old.exists());
+        assert!(middle.exists());
+        assert!(recent.exists());
+        assert!(!oversized.exists());
+        assert!(std::fs::read_dir(&directory).unwrap().flatten().count() <= MAX_PERF_SESSIONS - 1);
+        std::fs::remove_dir_all(directory).unwrap();
+    }
+
     fn perf_row(with_sim: bool) -> PerfRow {
         let sim = if with_sim {
             let mut phases = FramePhases::default();
@@ -372,6 +518,8 @@ mod tests {
             writer: None,
             opened: true,
             frames: 0,
+            bytes_written: 0,
+            session_manifest: None,
             process: ProcessStatsSampler::default(),
             last_tick: None,
         };

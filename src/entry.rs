@@ -19,6 +19,17 @@ use winit::event_loop::EventLoop;
 
 use crate::app::frontend::launch::{AppLaunchMode, parse_launch_args};
 
+/// Pass the launcher's explicit opt-in to the optional frame diagnostics.
+///
+/// Android's stable build compiles this recorder in so it is available to the
+/// user, but it remains idle unless the launcher preference enables it.
+pub fn set_advanced_diagnostics_enabled(enabled: bool) {
+    #[cfg(all(feature = "perf", target_os = "android"))]
+    crate::app::diagnostics::perf_recorder::set_advanced_diagnostics_enabled(enabled);
+    #[cfg(not(all(feature = "perf", target_os = "android")))]
+    let _ = enabled;
+}
+
 /// Open the file logger, fall back to stderr, and install the panic hook.
 ///
 /// Returns the log file path when a file logger opened. A platform without a
@@ -42,6 +53,11 @@ pub fn init_logging() -> Option<PathBuf> {
             None
         }
     };
+
+    #[cfg(all(feature = "perf", target_os = "android"))]
+    if name == "ra2" {
+        crate::app::diagnostics::perf_recorder::prune_retained_history();
+    }
 
     crate::util::logging::install_panic_hook(
         log_path.as_deref(),
@@ -352,6 +368,11 @@ fn run_with(
 /// A successful shutdown starts the next copy when the Mods page or the
 /// edition switch asked.
 pub fn finish(result: Result<RunEnd>) -> Result<i32> {
+    crate::util::logging::finish_diagnostic_session(if result.is_ok() {
+        "completed"
+    } else {
+        "interrupted"
+    });
     if let Err(error) = &result {
         log::error!("VERA20k exited with an error: {error:#}");
     }

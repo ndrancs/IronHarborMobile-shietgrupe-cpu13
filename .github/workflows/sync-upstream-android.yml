@@ -450,7 +450,7 @@ jobs:
           github-token: ${{ github.token }}
           path: ${{ runner.temp }}/prior-engine
 
-      - name: Verify prior results and all 68 filters
+      - name: Verify prior results and all 70 filters
         env:
           SOURCE_SHA: ${{ needs.prepare.outputs.source_sha }}
           BASE_SHA: 20658ba7cc768e4b9c708eb462c04d470d158fe6
@@ -473,8 +473,8 @@ jobs:
               current_filters.append(args[-1])
           matrix = workflow.split("\n  engine-remainder:\n", 1)[1].split("\n  launcher-tests:\n", 1)[0]
           current_filters.extend(re.findall(r'^\s+filter:\s*"?([^"\n]+)"?\s*$', matrix, re.MULTILINE))
-          if len(current_filters) != 68:
-              raise SystemExit(f"Expected 68 workflow filters, found {len(current_filters)}")
+          if len(current_filters) != 70:
+              raise SystemExit(f"Expected 70 workflow filters, found {len(current_filters)}")
 
           prior_commands = []
           for line in log.splitlines():
@@ -509,9 +509,15 @@ jobs:
               "util::android_credentials::tests::",
               "util::android_ime::tests::",
           ]
-          if current_filters[63:] != upstream_additions:
-              raise SystemExit(f"Unexpected upstream regression additions: {current_filters[63:]}")
-          print("All 68 filters accounted for; prior run covered the first 60 in order.")
+          if current_filters[63:68] != upstream_additions:
+              raise SystemExit(f"Unexpected upstream regression additions: {current_filters[63:68]}")
+          diagnostics = [
+              "app::diagnostics::perf_recorder::tests::",
+              "util::logging::tests::",
+          ]
+          if current_filters[68:] != diagnostics:
+              raise SystemExit(f"Unexpected diagnostics regression filters: {current_filters[68:]}")
+          print("All 70 filters accounted for; prior run covered the first 60 in order.")
           print("Prior log: 412 passed, 0 assertion failures, 1 empty-discovery filter.")
           print("The four previously unresolved filters and five upstream additions run independently.")
           PY
@@ -568,6 +574,14 @@ jobs:
             package: vera20k-core
             features: tests-util
             filter: "util::android_ime::tests::"
+          - name: diagnostics-perf
+            package: vera20k
+            features: perf,tests-app
+            filter: "app::diagnostics::perf_recorder::tests::"
+          - name: diagnostics-logger
+            package: vera20k-core
+            features: tests-util
+            filter: "util::logging::tests::"
     env:
       CARGO_TARGET_DIR: ${{ github.workspace }}/target
     steps:
@@ -841,8 +855,10 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p build-logs
-          perf_features=()
-          if [[ "$BUILD_TYPE" == perf ]]; then perf_features=(--features perf); fi
+          # Ship the advanced recorder in the signed ARM64 candidate. Its
+          # clocks, process queries, GPU samples, and CSV writes are all
+          # runtime-gated by the launcher's default-off preference.
+          perf_features=(--features perf)
           cargo ndk -t arm64-v8a --platform 26 -o android/vera-activity/src/main/jniLibs build \
             --locked --profile "$BUILD_PROFILE" -p vera20k-android --no-default-features "${perf_features[@]}" \
             2>&1 | tee build-logs/rust-android-arm64.log

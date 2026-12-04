@@ -315,7 +315,8 @@ pub(crate) const RENDER_PHASE_KEYS: [&str; RenderPhases::COUNT] = [
 // `diag` is read only with the telemetry dashboard.
 #[cfg_attr(not(feature = "telemetry-dashboard"), allow(unused_variables))]
 fn render_phases_wanted(performance_overlay: &PerformanceOverlay, diag: &DiagnosticsState) -> bool {
-    if cfg!(feature = "perf") {
+    #[cfg(feature = "perf")]
+    if crate::app::diagnostics::perf_recorder::advanced_diagnostics_enabled() {
         return true;
     }
     #[cfg(feature = "telemetry-dashboard")]

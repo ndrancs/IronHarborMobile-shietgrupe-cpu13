@@ -1965,23 +1965,28 @@ class LauncherActivity : Activity() {
         infoRow(device, "File/launch timing", if (preflight.isFile) preflight.readLines().take(5).joinToString("  /  ") else "Recorded after the next Play preflight")
         infoRow(device, "FPS comparison", "Use the in-game CPU/GPU overlay and matching workloads; the diagnostics ZIP does not yet record live frame samples")
         infoRow(device, "Log export", "Full retained engine logs and crash report in a ZIP")
-        val automaticDiagnostics = CheckBox(this).apply {
-            text = "Automatic startup diagnostics"
+        device.addView(text(
+            "Essential crash, startup, asset, storage, and renderer diagnostics are always collected. Advanced frame sampling is optional and stays off until you enable it.",
+            12,
+            R.color.launcher_muted,
+        ), margin(top = 8, bottom = 4))
+        val advancedDiagnostics = CheckBox(this).apply {
+            text = "Advanced Performance Diagnostics"
             setTextColor(color(R.color.launcher_text))
-            contentDescription = "Capture and overwrite the startup diagnostic report when the launcher opens or returns from gameplay"
-            isChecked = StartupDiagnostics.autoCaptureEnabled(this@LauncherActivity)
+            contentDescription = "Record optional per-frame CPU, render, memory, and GPU diagnostics for the next game launch"
+            isChecked = AdvancedDiagnosticsSettings.enabled(this@LauncherActivity)
             setOnCheckedChangeListener { _, enabled ->
-                StartupDiagnostics.setAutoCaptureEnabled(this@LauncherActivity, enabled)
+                AdvancedDiagnosticsSettings.setEnabled(this@LauncherActivity, enabled)
                 Toast.makeText(
                     this@LauncherActivity,
-                    if (enabled) "Automatic startup diagnostics enabled" else "Automatic startup diagnostics disabled",
+                    if (enabled) "Advanced diagnostics enabled for the next game launch" else "Advanced diagnostics disabled",
                     Toast.LENGTH_SHORT,
                 ).show()
             }
         }
-        device.addView(automaticDiagnostics, margin(top = 8, bottom = 2))
+        device.addView(advancedDiagnostics, margin(top = 2, bottom = 2))
         device.addView(text(
-            "${StartupDiagnostics.locationDescription(this)}. When enabled, the same file is overwritten on launcher start and after gameplay. Disabling this stops those automatic snapshots; engine logs, manual ZIP export, and crash reports remain available.",
+            "Optional sampling can add per-frame timing and process queries. It applies after the game restarts; essential diagnostics stay on.",
             12,
             R.color.launcher_muted,
         ), margin(bottom = 8))
@@ -1990,14 +1995,25 @@ class LauncherActivity : Activity() {
             StartupDiagnostics.shareLatest(this)
         }.apply { isEnabled = Build.VERSION.SDK_INT >= 29 })
         pageBody.addView(actionButton(
-            if (exportingDiagnostics) "PREPARING DIAGNOSTICS ZIP..." else "EXPORT FULL DIAGNOSTICS ZIP",
+            if (exportingDiagnostics) "PREPARING DIAGNOSTICS ZIP..." else "EXPORT CURRENT SESSION",
             primary = false,
         ) {
-            shareDiagnostics(memory)
+            shareDiagnostics(memory, fullHistory = false)
+        }.apply { isEnabled = !exportingDiagnostics })
+        pageBody.addView(actionButton("EXPORT FULL RETAINED HISTORY", primary = false) {
+            shareDiagnostics(memory, fullHistory = true)
+        }.apply { isEnabled = !exportingDiagnostics })
+        pageBody.addView(actionButton("CLEAR GENERATED DIAGNOSTICS", primary = false) {
+            AlertDialog.Builder(this)
+                .setTitle("Clear generated diagnostics?")
+                .setMessage("This removes only Iron Harbor logs, performance recordings, crash reports, and generated diagnostic ZIPs. Game files, configuration, mods, maps, saves, music, and exports outside the app cache are kept.")
+                .setNegativeButton("CANCEL", null)
+                .setPositiveButton("CLEAR") { _, _ -> clearDiagnostics() }
+                .show()
         }.apply { isEnabled = !exportingDiagnostics })
     }
 
-    private fun shareDiagnostics(memory: ActivityManager.MemoryInfo) {
+    private fun shareDiagnostics(memory: ActivityManager.MemoryInfo, fullHistory: Boolean) {
         if (exportingDiagnostics) return
         val report = buildString {
             appendLine("Iron Harbor Mobile diagnostics (based on YuriPlanet VERA20K)")
@@ -2021,7 +2037,7 @@ class LauncherActivity : Activity() {
             } else {
                 appendLine("No launcher preflight timing has been recorded yet.")
             }
-            appendLine("The attached ZIP includes recognized engine logs, the newest performance CSV when recorded, retained crash/ANR details when available, a bounded startup diagnostic report, and recent app-UID logcat.")
+            appendLine(if (fullHistory) "The attached ZIP includes explicitly requested retained diagnostic history." else "The attached ZIP includes only the current game session, retained crash/ANR details, a bounded startup report, and recent app-UID logcat.")
             appendLine("The logcat capture cannot include system-wide logs or guarantee that entries remain available.")
             appendLine("No game assets are included in this report.")
         }
@@ -2033,7 +2049,7 @@ class LauncherActivity : Activity() {
                 val logcat = AndroidLogcatCapture.capture(android.os.Process.myUid(), cacheDir)
                 val startupDiagnostics = StartupDiagnostics.readLatest(this)
                 val bundle = DiagnosticLogArchive.create(
-                    engineDataDirectory(), cacheDir, report, logcat, startupDiagnostics,
+                    engineDataDirectory(), cacheDir, report, logcat, startupDiagnostics, fullHistory,
                 )
                 val uri = Uri.Builder()
                     .scheme("content")
@@ -2056,7 +2072,7 @@ class LauncherActivity : Activity() {
                         clipData = ClipData.newUri(contentResolver, bundle.file.name, uri)
                         addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
                     }
-                    val chooser = Intent.createChooser(send, "Share full diagnostics")
+                    val chooser = Intent.createChooser(send, if (fullHistory) "Share diagnostic history" else "Share current diagnostics")
                     chooser.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
                     startActivity(chooser)
                 }
@@ -2070,6 +2086,27 @@ class LauncherActivity : Activity() {
                 }
             }
         }, "diagnostic-log-export").start()
+    }
+
+    private fun clearDiagnostics() {
+        Thread({
+            try {
+                val removed = DiagnosticLogArchive.clearGeneratedDiagnostics(engineDataDirectory(), cacheDir)
+                val startupCleared = StartupDiagnostics.clearLatest(this)
+                runOnUiThread {
+                    if (!isFinishing && !isDestroyed) {
+                        Toast.makeText(this, "Cleared $removed generated files${if (startupCleared) "" else "; startup report could not be removed"}.", Toast.LENGTH_LONG).show()
+                        if (page == Page.DIAGNOSTICS) renderPage()
+                    }
+                }
+            } catch (error: Exception) {
+                runOnUiThread {
+                    if (!isFinishing && !isDestroyed) Toast.makeText(
+                        this, "Could not clear diagnostics: ${error.message ?: error.javaClass.simpleName}", Toast.LENGTH_LONG,
+                    ).show()
+                }
+            }
+        }, "diagnostic-log-clear").start()
     }
 
     private fun refreshInstallation() {
@@ -2773,6 +2810,8 @@ class LauncherActivity : Activity() {
                             )
                             startActivity(Intent(this, VeraActivity::class.java).apply {
                                 putExtra(ImmersiveFullscreenSettings.INTENT_EXTRA, immersiveFullscreen)
+                                putExtra(AdvancedDiagnosticsSettings.INTENT_EXTRA,
+                                    AdvancedDiagnosticsSettings.enabled(this@LauncherActivity))
                             })
                         } catch (error: Exception) {
                             gameWasLaunched = false

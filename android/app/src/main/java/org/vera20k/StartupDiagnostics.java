@@ -35,14 +35,13 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.concurrent.atomic.AtomicInteger;
 
 /** Writes one bounded, app-UID-only diagnostic snapshot to Downloads and overwrites it on later captures. */
 final class StartupDiagnostics {
     private static final String TAG = "IronHarborDiagnostics";
     private static final String FILE_NAME = "IronHarborMobile-startup-diagnostics.txt";
     private static final String RELATIVE_PATH = Environment.DIRECTORY_DOWNLOADS + "/";
-    private static final String CAPTURE_PREFERENCES = "iron_harbor_diagnostics";
-    private static final String AUTO_CAPTURE_ENABLED = "auto_capture_enabled";
     private static final int MAX_TRACE_BYTES = 256 * 1024;
     private static final int MAX_STARTUP_REPORT_BYTES = 2 * 1024 * 1024;
     private static final ScheduledExecutorService WORKER = Executors.newSingleThreadScheduledExecutor(r -> {
@@ -51,6 +50,7 @@ final class StartupDiagnostics {
         return thread;
     });
     private static final AtomicReference<String> LATEST_REPORT = new AtomicReference<>("");
+    private static final AtomicInteger CAPTURE_GENERATION = new AtomicInteger();
     private static volatile boolean handlerInstalled;
 
     private StartupDiagnostics() {}
@@ -88,13 +88,14 @@ final class StartupDiagnostics {
     }
 
     static boolean autoCaptureEnabled(Context context) {
-        return context.getSharedPreferences(CAPTURE_PREFERENCES, Context.MODE_PRIVATE)
-                .getBoolean(AUTO_CAPTURE_ENABLED, true);
+        // Essential diagnostics cannot be disabled by a stale preference from
+        // earlier launcher versions. Optional per-frame sampling has its own
+        // explicit, default-off setting in AdvancedDiagnosticsSettings.
+        return true;
     }
 
     static void setAutoCaptureEnabled(Context context, boolean enabled) {
-        context.getSharedPreferences(CAPTURE_PREFERENCES, Context.MODE_PRIVATE)
-                .edit().putBoolean(AUTO_CAPTURE_ENABLED, enabled).apply();
+        // Kept as a source-compatible no-op for existing callers.
     }
 
     static boolean shareLatest(Activity activity) {
@@ -148,16 +149,31 @@ final class StartupDiagnostics {
                 .getAbsolutePath() + "/" + FILE_NAME;
     }
 
+    static synchronized boolean clearLatest(Context context) {
+        CAPTURE_GENERATION.incrementAndGet();
+        LATEST_REPORT.set("");
+        if (Build.VERSION.SDK_INT >= 29) {
+            Uri uri = findLatestUri(context.getContentResolver());
+            return uri == null || context.getContentResolver().delete(uri, null, null) > 0;
+        }
+        File directory = context.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS);
+        if (directory == null) directory = new File(context.getFilesDir(), "Downloads");
+        File report = new File(directory, FILE_NAME);
+        return !report.exists() || report.delete();
+    }
+
     private static void capture(Context context, String reason, long delay, TimeUnit unit) {
+        int generation = CAPTURE_GENERATION.get();
         WORKER.schedule(() -> {
             try {
+                if (generation != CAPTURE_GENERATION.get()) return;
                 if (!autoCaptureEnabled(context)) return;
                 String report = baseReport(context, reason)
                         + "\n--- APP LOGCAT (UID FILTERED, BEST EFFORT) ---\n"
                         + AndroidLogcatCapture.capture(Process.myUid(), context.getCacheDir());
-                if (!autoCaptureEnabled(context)) return;
+                if (generation != CAPTURE_GENERATION.get() || !autoCaptureEnabled(context)) return;
                 LATEST_REPORT.set(report);
-                writeReport(context, report);
+                writeCaptureReport(context, report, generation);
             } catch (Throwable error) {
                 Log.e(TAG, "Automatic diagnostic capture failed", error);
             }
@@ -247,6 +263,16 @@ final class StartupDiagnostics {
     }
 
     private static synchronized void writeReport(Context context, String report) throws Exception {
+        writeReportLocked(context, report);
+    }
+
+    private static synchronized void writeCaptureReport(
+            Context context, String report, int generation) throws Exception {
+        if (generation != CAPTURE_GENERATION.get()) return;
+        writeReportLocked(context, report);
+    }
+
+    private static void writeReportLocked(Context context, String report) throws Exception {
         File lockPath = new File(context.getFilesDir(), "startup-diagnostics.lock");
         try (FileOutputStream lockOutput = new FileOutputStream(lockPath, true);
                 FileChannel channel = lockOutput.getChannel();

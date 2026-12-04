@@ -3,11 +3,10 @@
 //! Binaries route `log` records into a file under `logs/` in the current
 //! working directory, or to stderr. Each record is one line,
 //! `[2026-10-18T20:44:36Z INFO  module::path] message`, with the time in UTC.
-//! The live log stays at `logs/<name>.log`, like Forge's `latest.log`, so
-//! readers that follow one path keep working. Each start-up slices the
-//! previous run into `logs/<name>-<UTC stamp>.log.gz`; a log that grows past
-//! 10 MB is sliced the same way mid-run. Only a bounded number of archives
-//! is kept, and the oldest are deleted.
+//! The live log stays at `<log-dir>/<name>.log`, like Forge's `latest.log`, so
+//! readers that follow one path keep working. Android uses `Logs/` and rotates
+//! 2 MiB segments with two retained archives; desktop keeps its 10 MiB/20-run
+//! policy. Each start-up and mid-run rotation prunes only that dedicated path.
 //!
 //! `RUST_LOG` filters records as env_logger did: comma-separated directives,
 //! each a level (`warn`), a target prefix (`vera20k_core::sim`, all levels) or
@@ -31,6 +30,8 @@ static EXCEPTION_DUMP_ACTIVE: AtomicBool = AtomicBool::new(false);
 /// The file [`init_file_logger`] opened, for messages that point the player
 /// at it.
 static LOG_FILE: OnceLock<PathBuf> = OnceLock::new();
+#[cfg(target_os = "android")]
+static SESSION_MANIFEST: OnceLock<PathBuf> = OnceLock::new();
 
 #[cfg(feature = "telemetry")]
 #[path = "logging_telemetry.rs"]
@@ -45,12 +46,59 @@ pub use telemetry::{enable_telemetry_capture, ring};
 pub fn init_file_logger(name: &str) -> io::Result<PathBuf> {
     // A platform that hands the engine a data directory (Android) keeps its
     // logs there; desktop launches keep the working-directory convention.
-    let mut log_dir = match crate::util::platform_dir::get() {
+    let data_dir = match crate::util::platform_dir::get() {
         Some(dir) => dir.to_path_buf(),
         None => std::env::current_dir()?,
     };
+    let mut log_dir = data_dir.clone();
+    #[cfg(target_os = "android")]
+    log_dir.push("Logs");
+    #[cfg(not(target_os = "android"))]
     log_dir.push("logs");
     fs::create_dir_all(&log_dir)?;
+
+    // A new game process must not export a previous process's performance
+    // recording as its current session. The perf build writes this pointer
+    // only after its opt-in recorder creates a fresh CSV.
+    #[cfg(target_os = "android")]
+    if name == "ra2" {
+        let perf_dir = data_dir.join("perf");
+        if let Err(error) = fs::create_dir_all(&perf_dir) {
+            eprintln!("Could not prepare the diagnostics session folder: {error}");
+        }
+        let current = perf_dir.join("current-session.properties");
+        if let Err(error) = fs::remove_file(&current)
+            && error.kind() != io::ErrorKind::NotFound
+        {
+            eprintln!("Could not reset the current diagnostics session: {error}");
+        }
+        let session_id = format!(
+            "{}-{}",
+            SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .map_or(0, |duration| duration.as_nanos()),
+            std::process::id()
+        );
+        #[cfg(all(feature = "perf", target_os = "android"))]
+        let advanced_diagnostics = crate::app::diagnostics::perf_recorder::advanced_diagnostics_enabled();
+        #[cfg(not(all(feature = "perf", target_os = "android")))]
+        let advanced_diagnostics = false;
+        let _ = SESSION_MANIFEST.set(current.clone());
+        let manifest = format!(
+            "session_id={session_id}\nstatus=active\nstarted_unix_nanos={}\nlog_file={name}.log\nperf_csv=\nadvanced_diagnostics={advanced_diagnostics}\nrenderer=unknown\ndevice=unknown\nos=android\nbuild_version={}\nsource_sha={}\nplatform={}/{}\n",
+            SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .map_or(0, |duration| duration.as_nanos()),
+            env!("CARGO_PKG_VERSION"),
+            option_env!("SOURCE_SHA").unwrap_or("unknown"),
+            std::env::consts::OS,
+            std::env::consts::ARCH
+        );
+        let temporary = current.with_extension("properties.partial");
+        if fs::write(&temporary, manifest).is_ok() {
+            let _ = fs::rename(temporary, current);
+        }
+    }
 
     // `ra2.log` is the live file, like Forge's `latest.log`: every reader in
     // the game, the docs and the tooling follows this one path. Slice the
@@ -72,10 +120,60 @@ pub fn init_file_logger(name: &str) -> io::Result<PathBuf> {
     Ok(log_path)
 }
 
-/// A live log past this size is sliced aside and a fresh `<name>.log` starts.
+/// Add the optional recorder's exact CSV to the current game process manifest.
+pub fn set_session_perf_csv(file_name: &str) {
+    #[cfg(target_os = "android")]
+    {
+    if !file_name.starts_with("perf-") || !file_name.ends_with(".csv")
+        || file_name.contains('/') || file_name.contains('\\')
+    {
+        return;
+    }
+    update_session_property("perf_csv", file_name);
+    }
+    #[cfg(not(target_os = "android"))]
+    let _ = file_name;
+}
+
+/// Close or interrupt the current engine process's diagnostic session.
+pub fn finish_diagnostic_session(status: &str) {
+    #[cfg(target_os = "android")]
+    {
+    if matches!(status, "completed" | "interrupted") {
+        update_session_property("status", status);
+    }
+    }
+    #[cfg(not(target_os = "android"))]
+    let _ = status;
+}
+
+#[cfg(target_os = "android")]
+fn update_session_property(key: &str, value: &str) {
+    let Some(path) = SESSION_MANIFEST.get() else { return };
+    let Ok(contents) = fs::read_to_string(path) else { return };
+    let mut lines: Vec<String> = contents
+        .lines()
+        .filter(|line| !line.starts_with(&format!("{key}=")))
+        .map(str::to_owned)
+        .collect();
+    lines.push(format!("{key}={value}"));
+    let temporary = path.with_extension("properties.partial");
+    if fs::write(&temporary, format!("{}\n", lines.join("\n"))).is_ok() {
+        let _ = fs::rename(temporary, path);
+    }
+}
+
+/// Keep each diagnostic segment small enough for bounded crash recovery.
+#[cfg(target_os = "android")]
+const LOG_ROLL_OVER_BYTES: u64 = 2 * 1024 * 1024;
+#[cfg(not(target_os = "android"))]
 const LOG_ROLL_OVER_BYTES: u64 = 10 * 1024 * 1024;
-/// At most this many gzipped slices stay in `logs/`.
+/// Android retains two closed slices; desktop keeps its existing 20-run history.
+#[cfg(target_os = "android")]
+const KEPT_LOG_RUNS: usize = 2;
+#[cfg(not(target_os = "android"))]
 const KEPT_LOG_RUNS: usize = 20;
+const MAX_LOG_MESSAGE_BYTES: usize = 16 * 1024;
 
 /// Slice the live `<name>.log` into `<name>-<UTC stamp>.log.gz`, the Forge
 /// `latest.log` rotation. A missing or empty log is left alone; a name
@@ -121,8 +219,7 @@ fn is_log_archive(file: &str, name: &str) -> bool {
 }
 
 /// Delete the oldest slices past `keep`; the live `<name>.log` is never a
-/// candidate. Dated names sort in run order without relying on filesystem
-/// timestamps.
+/// candidate. The timestamp and numeric collision suffix sort in run order.
 fn prune_old_logs(dir: &Path, name: &str, keep: usize) {
     let Ok(entries) = fs::read_dir(dir) else {
         return;
@@ -139,11 +236,29 @@ fn prune_old_logs(dir: &Path, name: &str, keep: usize) {
     if runs.len() <= keep {
         return;
     }
-    runs.sort_by_key(|path| path.file_name().map(|name| name.to_owned()));
+    runs.sort_by_key(|path| {
+        path.file_name()
+            .and_then(|file| file.to_str())
+            .map(|file| log_archive_order(file, name))
+    });
     for path in &runs[..runs.len() - keep] {
         if let Err(error) = fs::remove_file(path) {
             eprintln!("Could not remove old log {}: {error}", path.display());
         }
+    }
+}
+
+fn log_archive_order(file: &str, name: &str) -> (String, u32) {
+    let stem = file
+        .strip_prefix(&format!("{name}-"))
+        .and_then(|stem| stem.strip_suffix(".gz").unwrap_or(stem).strip_suffix(".log"))
+        .unwrap_or(file);
+    if let Some((stamp, suffix)) = stem.rsplit_once('-')
+        && let Ok(suffix) = suffix.parse::<u32>()
+    {
+        (stamp.to_owned(), suffix)
+    } else {
+        (stem.to_owned(), 0)
     }
 }
 
@@ -155,6 +270,7 @@ struct RollingFile {
     name: String,
     len: u64,
     limit: u64,
+    keep_runs: usize,
     /// The clock used to stamp a slice; injectable so a test can pin the name.
     clock: fn() -> SystemTime,
 }
@@ -170,6 +286,16 @@ impl RollingFile {
         limit: u64,
         clock: fn() -> SystemTime,
     ) -> io::Result<Self> {
+        Self::open_with_clock_and_keep(path, name, limit, clock, KEPT_LOG_RUNS)
+    }
+
+    fn open_with_clock_and_keep(
+        path: PathBuf,
+        name: String,
+        limit: u64,
+        clock: fn() -> SystemTime,
+        keep_runs: usize,
+    ) -> io::Result<Self> {
         let file = OpenOptions::new().create(true).append(true).open(&path)?;
         let len = file.metadata().map_or(0, |meta| meta.len());
         Ok(Self {
@@ -178,23 +304,34 @@ impl RollingFile {
             name,
             len,
             limit,
+            keep_runs,
             clock,
         })
     }
 
     fn write_line(&mut self, line: &[u8]) -> io::Result<()> {
+        if self.len > 0 && self.len.saturating_add(line.len() as u64) > self.limit {
+            self.rotate();
+        }
         if let Some(file) = self.file.as_mut() {
             file.write_all(line)?;
             self.len += line.len() as u64;
-            if self.len <= self.limit {
-                return Ok(());
-            }
+            return Ok(());
+        }
+        Ok(())
+    }
+
+    fn rotate(&mut self) {
+        if let Some(file) = self.file.as_mut() {
             let _ = file.flush();
         }
         // Close first: Windows refuses to rename a file still held open.
         self.file = None;
         if let Err(error) = archive_live_log(&self.path, &self.name, (self.clock)()) {
             eprintln!("Could not slice the live log: {error}");
+        }
+        if let Some(directory) = self.path.parent() {
+            prune_old_logs(directory, &self.name, self.keep_runs);
         }
         // Reopen in append mode: a failed slice leaves the old bytes in place
         // and they must not be lost; a successful one leaves a fresh file.
@@ -203,8 +340,9 @@ impl RollingFile {
             .append(true)
             .open(&self.path)
             .ok();
-        self.len = 0;
-        Ok(())
+        self.len = self.file.as_ref()
+            .and_then(|file| file.metadata().ok())
+            .map_or(0, |metadata| metadata.len());
     }
 }
 
@@ -258,6 +396,10 @@ impl Log for Logger {
         {
             return;
         }
+        #[cfg(target_os = "android")]
+        let message = bounded_log_message(message);
+        #[cfg(not(target_os = "android"))]
+        let message = message;
         #[cfg(feature = "telemetry")]
         telemetry::record(record.level(), record.target(), &message);
         let line = format!(
@@ -284,6 +426,20 @@ impl Log for Logger {
             }),
         };
     }
+}
+
+fn bounded_log_message(mut message: String) -> String {
+    if message.len() <= MAX_LOG_MESSAGE_BYTES {
+        return message;
+    }
+    let marker = " [message truncated]";
+    let mut end = MAX_LOG_MESSAGE_BYTES.saturating_sub(marker.len());
+    while !message.is_char_boundary(end) {
+        end -= 1;
+    }
+    message.truncate(end);
+    message.push_str(marker);
+    message
 }
 
 /// A parsed `RUST_LOG` value.
@@ -421,6 +577,7 @@ pub fn install_panic_hook(
         };
 
         // Capture while the panic stack is still live.
+        finish_diagnostic_session("interrupted");
         let backtrace = Backtrace::force_capture();
 
         if let Some(log_path) = &log_path
@@ -496,7 +653,7 @@ mod tests {
     use log::LevelFilter;
 
     use super::{
-        Filter, RollingFile, archive_live_log, claim_exception_dump, prune_old_logs, utc_timestamp,
+        Filter, RollingFile, archive_live_log, claim_exception_dump, is_log_archive, prune_old_logs, utc_timestamp,
     };
 
     fn pinned_time() -> SystemTime {
@@ -544,7 +701,7 @@ mod tests {
     }
 
     #[test]
-    fn a_full_live_log_is_sliced_and_writing_continues_in_a_fresh_one() {
+    fn rotation_happens_before_a_line_would_exceed_the_segment_limit() {
         use std::io::Read;
         let dir = std::env::temp_dir().join(format!("vera20k-log-live-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
@@ -554,19 +711,51 @@ mod tests {
         file.write_line(b"12345678").unwrap();
         assert_eq!(std::fs::read(&live).unwrap(), b"12345678");
 
-        // The line that crossed the limit belongs to the archived slice; the
-        // fresh live log starts with the following line.
+        // A new line stays whole in the next segment when it would exceed the
+        // previous segment's limit.
         file.write_line(b"9").unwrap();
         let archive = dir.join("ra2-20261018T202436Z.log.gz");
         assert!(archive.exists());
-        assert!(std::fs::read(&live).unwrap().is_empty());
+        assert_eq!(std::fs::read(&live).unwrap(), b"9");
         file.write_line(b"next").unwrap();
-        assert_eq!(std::fs::read(&live).unwrap(), b"next");
+        assert_eq!(std::fs::read(&live).unwrap(), b"9next");
 
         let mut decoder = flate2::read::GzDecoder::new(std::fs::File::open(&archive).unwrap());
         let mut decoded = Vec::new();
         decoder.read_to_end(&mut decoded).unwrap();
-        assert_eq!(decoded, b"123456789");
+        assert_eq!(decoded, b"12345678");
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn diagnostic_log_message_truncation_keeps_utf8_and_marks_the_boundary() {
+        let message = bounded_log_message("€".repeat(MAX_LOG_MESSAGE_BYTES));
+        assert!(message.len() <= MAX_LOG_MESSAGE_BYTES);
+        assert!(message.is_char_boundary(message.len()));
+        assert!(message.ends_with(" [message truncated]"));
+    }
+
+    #[test]
+    fn mid_run_rotation_keeps_only_the_two_newest_closed_slices() {
+        let dir = std::env::temp_dir().join(format!("vera20k-log-cap-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let live = dir.join("ra2.log");
+        let mut file = RollingFile::open_with_clock_and_keep(
+            live, "ra2".to_owned(), 2, pinned_time, 2,
+        )
+        .unwrap();
+        for _ in 0..5 {
+            file.write_line(b"xx").unwrap();
+        }
+        let archives = std::fs::read_dir(&dir).unwrap()
+            .flatten()
+            .filter(|entry| is_log_archive(&entry.file_name().to_string_lossy(), "ra2"))
+            .count();
+        assert_eq!(archives, 2);
+        assert!(!dir.join("ra2-20261018T202436Z-1.log.gz").exists());
+        assert!(dir.join("ra2-20261018T202436Z-2.log.gz").exists());
+        assert!(dir.join("ra2-20261018T202436Z-3.log.gz").exists());
+        drop(file);
         std::fs::remove_dir_all(dir).unwrap();
     }
 

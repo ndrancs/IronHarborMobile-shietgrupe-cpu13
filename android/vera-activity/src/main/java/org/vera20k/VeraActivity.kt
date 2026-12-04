@@ -507,6 +507,19 @@ class VeraActivity : GameActivity() {
         return entry
     }
 
+    /** One-shot value handed from the launcher to Rust before engine startup. */
+    fun takeAdvancedDiagnostics(): Boolean {
+        val current = intent
+        val explicit = current?.hasExtra(AdvancedDiagnosticsSettings.INTENT_EXTRA) == true
+        val enabled = if (explicit) {
+            current!!.getBooleanExtra(AdvancedDiagnosticsSettings.INTENT_EXTRA, false)
+        } else {
+            AdvancedDiagnosticsSettings.enabled(this)
+        }
+        current?.removeExtra(AdvancedDiagnosticsSettings.INTENT_EXTRA)
+        return enabled
+    }
+
     /**
      * The run directory a launcher asked this launch to play in, read once
      * ([RunDir], `docs/en/android.md` "Launching a match from a launcher").
