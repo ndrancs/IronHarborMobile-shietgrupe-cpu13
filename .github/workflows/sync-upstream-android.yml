@@ -530,11 +530,11 @@ jobs:
           - name: animation-class
             package: vera20k-core
             features: tests-sim-a-b
-            filter: sim::anim_class::tests::
+            filter: "sim::anim_class::tests::"
           - name: follow-ups
             package: vera20k-core
             features: tests-sim-world-c-o
-            filter: sim::world::follow_ups::tests::
+            filter: "sim::world::follow_ups::tests::"
     env:
       CARGO_TARGET_DIR: ${{ github.workspace }}/target
     steps:
