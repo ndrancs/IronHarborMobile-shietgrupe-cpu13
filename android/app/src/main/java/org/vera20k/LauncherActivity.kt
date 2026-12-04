@@ -113,7 +113,10 @@ class LauncherActivity : Activity() {
         Thread(task, "ironharbor-launcher-io")
     }
     private val launchGate = GameLaunchGate()
-    private var importing = false
+    @Volatile private var importing = false
+    @Volatile private var importCancellationRequested = false
+    @Volatile private var importCommitting = false
+    private val importLock = Any()
     private var copiedBytes = 0L
     private var reportedBytes = 0L
     private var exportingDiagnostics = false
@@ -688,7 +691,7 @@ class LauncherActivity : Activity() {
             progressCard.addView(ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply {
                 isIndeterminate = true
             }, margin(top = 10, bottom = 8))
-            progressCard.addView(actionButton("CANCEL PREPARATION", primary = false) { AssetImportJob.cancelActive() })
+            progressCard.addView(actionButton("CANCEL PREPARATION", primary = false) { cancelGamePreparation() })
             pageBody.addView(progressCard, margin(bottom = 12))
         } else {
             importButton = actionButton(if (ready) "LOCATE / CHANGE GAME FOLDER" else "LOCATE GAME FILES", primary = true) {
@@ -2101,10 +2104,7 @@ class LauncherActivity : Activity() {
         ?: rememberedEngineDataRoot()
         ?: filesDir
 
-    private fun rememberedEngineDataRoot(): File? = runCatching {
-        val path = File(filesDir, "launcher-data-root.txt").readText().trim()
-        File(path).takeIf { it.isAbsolute && path.isNotEmpty() }
-    }.getOrNull()
+    private fun rememberedEngineDataRoot(): File? = LauncherDataRootPointer.read(filesDir)
 
     private fun readModCatalog(directory: File, additionalMods: List<String> = sharedModNames): LauncherModCatalog {
         val externalMod = SharedDataStorage(this).externalModPath()
@@ -2131,19 +2131,7 @@ class LauncherActivity : Activity() {
         }
         runCatching {
             migratePrivateUserData(target)
-            val value = target.canonicalPath
-            if (!pointer.isFile || pointer.readText() != value) {
-                val temporary = File(filesDir, ".launcher-data-root.tmp")
-                FileOutputStream(temporary).use { output ->
-                    output.write(value.toByteArray(Charsets.UTF_8))
-                    output.fd.sync()
-                }
-                java.nio.file.Files.move(
-                    temporary.toPath(), pointer.toPath(),
-                    java.nio.file.StandardCopyOption.ATOMIC_MOVE,
-                    java.nio.file.StandardCopyOption.REPLACE_EXISTING,
-                )
-            }
+            LauncherDataRootPointer.publish(filesDir, target)
         }.onFailure { error ->
             storageNote = "Shared data folder is not ready: ${error.message ?: error.javaClass.simpleName}"
         }
@@ -2644,11 +2632,14 @@ class LauncherActivity : Activity() {
             return
         }
         importing = true
+        importCancellationRequested = false
+        importCommitting = false
         importNote = "Verifying the selected game folder in place..."
         page = Page.FILES
         renderPage()
         Thread({
             val result = try {
+                if (importCancellationRequested) throw java.util.concurrent.CancellationException()
                 val missing = LauncherInstallation.missingRequiredArchives(
                     gameDirectory,
                     modCatalog.profile.configValue,
@@ -2656,20 +2647,44 @@ class LauncherActivity : Activity() {
                 )
                 if (missing.isNotEmpty()) throw IOException("Selected folder is missing ${missing.joinToString()}")
                 val contents = nativeConfigForImport(gameDirectory.absolutePath, dataDirectory.absolutePath)
-                LauncherConfigPublisher.publish(dataDirectory, contents)
-                storage.setGameSourcePath(gameDirectory)
-                updateEngineDataRoot()
+                synchronized(importLock) {
+                    if (importCancellationRequested) throw java.util.concurrent.CancellationException()
+                    importCommitting = true
+                }
+                try {
+                    LauncherConfigPublisher.publish(dataDirectory, contents)
+                    storage.setGameSourcePath(gameDirectory)
+                    updateEngineDataRoot()
+                } finally {
+                    synchronized(importLock) { importCommitting = false }
+                }
                 "Using ${gameDirectory.absolutePath} directly. No game files were copied or moved."
+            } catch (_: java.util.concurrent.CancellationException) {
+                "Preparation cancelled. The selected folder and configuration were left unchanged."
             } catch (error: Throwable) {
                 Log.e("IronHarborImport", "Game folder validation/configuration failed for ${gameDirectory.name}", error)
                 "Could not use the selected folder in place: ${error.message ?: error.javaClass.simpleName}"
             }
             runOnUiThread {
                 importing = false
+                importCancellationRequested = false
+                importCommitting = false
                 importNote = result
                 refreshInstallation()
             }
         }, "vera20k-direct-game-selection").start()
+    }
+
+    private fun cancelGamePreparation() {
+        synchronized(importLock) {
+            if (importCommitting) {
+                importNote = "Finishing the verified folder selection..."
+            } else {
+                importCancellationRequested = true
+                importNote = "Cancelling folder verification..."
+            }
+        }
+        renderPage()
     }
 
     private fun launchGame() {

@@ -45,7 +45,7 @@ internal class ModImportJob private constructor() : AutoCloseable {
         if (!modsDirectory.isDirectory && !modsDirectory.mkdirs()) {
             throw IOException("Cannot create the Mods folder")
         }
-        val destination = AssetImportJob.child(modsDirectory, folderName)
+        val destination = ManagedFiles.child(modsDirectory, folderName)
         if (Files.exists(destination.toPath(), java.nio.file.LinkOption.NOFOLLOW_LINKS)) {
             throw IOException("A mod named '$folderName' is already installed; existing files were left untouched")
         }
@@ -66,7 +66,7 @@ internal class ModImportJob private constructor() : AutoCloseable {
             }
             return destination
         } finally {
-            if (!published) AssetImportJob.deleteStagingTree(staging.toPath())
+            if (!published) ManagedFiles.deleteTree(staging.toPath())
         }
     }
 

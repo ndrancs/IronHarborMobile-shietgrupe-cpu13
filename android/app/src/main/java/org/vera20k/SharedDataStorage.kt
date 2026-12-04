@@ -570,14 +570,14 @@ internal class SharedDataStorage(private val context: Context) {
             val (id, name, mime, size, modified) = entry
             safeName(name)
             present.add(name)
-            val destination = AssetImportJob.child(target, name)
+            val destination = ManagedFiles.child(target, name)
             val childUri = DocumentsContract.buildDocumentUriUsingTree(tree, id)
             if (mime == DocumentsContract.Document.MIME_TYPE_DIR) {
                 if (destination.exists() && !destination.isDirectory) destination.delete()
                 mirrorDocumentDirectory(childUri, destination, tree)
                 continue
             }
-            if (destination.isDirectory) AssetImportJob.deleteStagingTree(destination.toPath())
+            if (destination.isDirectory) ManagedFiles.deleteTree(destination.toPath())
             if (destination.isFile && size >= 0 && destination.length() == size &&
                 modified > 0 && destination.lastModified() >= modified
             ) continue
@@ -598,7 +598,7 @@ internal class SharedDataStorage(private val context: Context) {
         }
         target.listFiles()?.forEach { local ->
             if (local.name !in present && !local.name.endsWith(".tmp")) {
-                if (local.isDirectory) AssetImportJob.deleteStagingTree(local.toPath()) else local.delete()
+                if (local.isDirectory) ManagedFiles.deleteTree(local.toPath()) else local.delete()
             }
         }
     }
