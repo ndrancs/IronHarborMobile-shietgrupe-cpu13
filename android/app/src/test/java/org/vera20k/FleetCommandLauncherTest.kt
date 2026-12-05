@@ -44,14 +44,25 @@ class FleetCommandLauncherTest {
         findDescription(activity.window.decorView, "Create a deployment profile")?.performClick()
         val editor = ShadowAlertDialog.getLatestAlertDialog()
         assertNotNull(editor)
+        var profileDialogShowing = false
+        var profileInputText = "<not opened>"
+        var profileInputError: CharSequence? = null
         editor?.let { dialog ->
             assertNotNull(findText(dialog.window?.decorView, "New deployment"))
             val profileName = findView(dialog.window?.decorView, EditText::class.java)
             assertNotNull(profileName)
             profileName?.setText("QA Vanilla RA2")
             dialog.getButton(AlertDialog.BUTTON_POSITIVE).performClick()
+            Shadows.shadowOf(Looper.getMainLooper()).idle()
+            profileDialogShowing = dialog.isShowing
+            profileInputText = profileName?.text?.toString().orEmpty()
+            profileInputError = profileName?.error
         }
-        assertTrue(DeploymentProfiles.load(app).any { it.name == "QA Vanilla RA2" })
+        val savedProfiles = DeploymentProfiles.load(app)
+        assertTrue(
+            "profile save should persist through the dialog action; dialogShowing=$profileDialogShowing input=$profileInputText error=$profileInputError raw=${app.getSharedPreferences("ironharbor_deployments", Application.MODE_PRIVATE).getString("profiles", null)}",
+            savedProfiles.any { it.name == "QA Vanilla RA2" },
+        )
         assertTrue(findText(activity.window.decorView, "QA Vanilla RA2") != null)
 
         openPage(activity, "Mods")
