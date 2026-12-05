@@ -309,7 +309,7 @@ jobs:
           index=$((index + 1))
           if python -m tools.cargo_run -- test --locked -p vera20k-core --lib --features dev-overlays,test-support -- sim::world::world_spawn::construction::sparse_building_facts_keep_the_original_type_facts_wire_layout; then :; else failures+=("filter-$index"); fi
           index=$((index + 1))
-          if python -m tools.cargo_run -- test --locked -p vera20k-core --lib -- sim::vera_commander::army_tests::; then :; else failures+=("filter-$index"); fi
+          if python -m tools.cargo_run -- test --locked -p vera20k-core --lib -- sim::vera_commander::army::tests::; then :; else failures+=("filter-$index"); fi
           index=$((index + 1))
           if python -m tools.cargo_run -- test --locked -p vera20k-core --lib --features dev-overlays,test-support -- sim::radio::contacts::tests::sparse_contacts_avoid_default_allocation_and_roundtrip; then :; else failures+=("filter-$index"); fi
           index=$((index + 1))
