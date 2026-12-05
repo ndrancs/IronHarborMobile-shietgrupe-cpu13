@@ -74,12 +74,14 @@ class FleetCommandLauncherTest {
         openPage(activity, "Settings")
         assertTrue(findText(activity.window.decorView, "Crimson Command") != null)
         findText(activity.window.decorView, "APPLY  /  AZURE STRIKE")?.performClick()
+        Shadows.shadowOf(Looper.getMainLooper()).idle()
         assertTrue(app.getSharedPreferences("ironharbor_appearance", Application.MODE_PRIVATE)
             .getString("theme", null) == "azure")
         assertTrue(findText(activity.window.decorView, "TOUCH GESTURES & FLOATING HUD") != null)
         capture(activity.window.decorView, screenshots.resolve("fleet-command-settings.png"))
 
         findText(activity.window.decorView, "TOUCH GESTURES & FLOATING HUD")?.performClick()
+        Shadows.shadowOf(Looper.getMainLooper()).idle()
         assertTrue(findText(activity.window.decorView, "FLOATING COMMAND HUD") != null)
 
         listOf("Maps", "Music", "Diagnostics", "Files", "About").forEach { destination ->
