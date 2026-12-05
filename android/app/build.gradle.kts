@@ -14,6 +14,12 @@ dependencies {
     testImplementation("org.robolectric:robolectric:4.18.1")
 }
 
+kotlin {
+    compilerOptions {
+        jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17)
+    }
+}
+
 // versionName reads the Cargo package version, so the APK and the binary inside
 // it cannot drift apart (they did once: a 0.2.7 bump changed Cargo.toml while
 // this file still said 0.2.6). versionCode is a monotonically rising integer
