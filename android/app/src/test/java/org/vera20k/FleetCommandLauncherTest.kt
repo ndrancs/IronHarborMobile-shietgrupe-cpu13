@@ -20,6 +20,7 @@ import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows
 import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
 import org.robolectric.annotation.Implementation
 import org.robolectric.annotation.Implements
 import org.robolectric.shadows.ShadowAlertDialog
@@ -29,6 +30,7 @@ import java.nio.file.Path
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [36], shadows = [LauncherEnvironmentShadow::class], qualifiers = "w393dp-h873dp-xhdpi")
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
 class FleetCommandLauncherTest {
     @Test
     fun nativeCommandDeckProfilesThemesAndCoreSectionsAreReachable() {
