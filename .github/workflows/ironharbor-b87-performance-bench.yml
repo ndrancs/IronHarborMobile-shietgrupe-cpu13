@@ -30,6 +30,10 @@ concurrency:
 jobs:
   compare:
     name: Shipping simulation benchmark on one runner
+    # Manual dispatch is preferred; on this branch, require an explicit marker
+    # so ordinary source pushes do not repeatedly fail when the private fixture
+    # secret is not configured.
+    if: ${{ github.event_name != 'push' || contains(github.event.head_commit.message, '[b87-bench]') }}
     runs-on: ubuntu-latest
     timeout-minutes: 240
     env:

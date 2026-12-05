@@ -97,7 +97,9 @@ The GitHub benchmark workflow reached its retail-data prerequisite but the
 repository has no `RETAIL_GAME_DATA_URL` secret. Run `47490806277` therefore
 produced no benchmark numbers. The owner has been asked to configure the secret
 or identify another approved fixture source; no substitute fixture is treated
-as equivalent to the retail 20,000-unit battle.
+as equivalent to the retail 20,000-unit battle. To avoid repeated setup-only
+failures, subsequent push runs require a `[b87-bench]` commit marker; after the
+secret is configured, update the workflow file in a marker commit to run it.
 
 No render-resolution or FSR control is added: B86 has no complete internal
 render-target scaling path that keeps native-resolution UI independent. A fake
