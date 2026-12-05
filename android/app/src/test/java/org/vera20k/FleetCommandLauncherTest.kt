@@ -41,7 +41,7 @@ class FleetCommandLauncherTest {
         dismissFirstRunSupportPrompt()
         val screenshots = screenshotDirectory()
         capture(launcherPageBody(activity), screenshots.resolve("fleet-command-home.png"))
-        assertTrue(findDescription(activity.window.decorView, "Build version 0.4.5 B84-MIGRATION") != null)
+        assertTrue(findDescription(activity.window.decorView, "Build version 0.4.6 B85-MIGRATION") != null)
 
         findDescription(activity.window.decorView, "Create a deployment profile")?.performClick()
         Shadows.shadowOf(Looper.getMainLooper()).idle()
@@ -72,6 +72,37 @@ class FleetCommandLauncherTest {
         assertTrue(findText(activity.window.decorView, "Deployment orders") != null)
         assertTrue(findText(activity.window.decorView, "QA Vanilla RA2") != null)
         capture(launcherPageBody(activity), screenshots.resolve("fleet-command-deployments.png"))
+
+        performProfileAction(activity, "QA Vanilla RA2", "EDIT")
+        val editDialog = ShadowAlertDialog.getLatestAlertDialog()
+        assertNotNull(editDialog)
+        assertTrue(findText(editDialog?.window?.decorView, "Edit deployment") != null)
+        findView(editDialog?.window?.decorView, EditText::class.java)?.setText("QA Vanilla RA2 edited")
+        (findDescription(editDialog?.window?.decorView, "Deployment INI profile") as? android.widget.Spinner)
+            ?.setSelection(1)
+        (findDescription(editDialog?.window?.decorView, "Deployment Ares configuration") as? android.widget.Spinner)
+            ?.setSelection(1)
+        (findDescription(editDialog?.window?.decorView, "Pin deployment to home quick launch") as? android.widget.CheckBox)
+            ?.isChecked = false
+        editDialog?.getButton(AlertDialog.BUTTON_POSITIVE)?.performClick()
+        Shadows.shadowOf(Looper.getMainLooper()).idle()
+        val edited = DeploymentProfiles.load(app).firstOrNull { it.name == "QA Vanilla RA2 edited" }
+        assertTrue(
+            "profile edits persist independently",
+            edited != null && edited.iniProfile == "ra2" && edited.aresMode == "On" && !edited.pinned,
+        )
+
+        performProfileAction(activity, "QA Vanilla RA2 edited", "PIN")
+        assertTrue(DeploymentProfiles.load(app).first { it.name == "QA Vanilla RA2 edited" }.pinned)
+        performProfileAction(activity, "QA Vanilla RA2 edited", "UNPIN")
+        assertTrue(!DeploymentProfiles.load(app).first { it.name == "QA Vanilla RA2 edited" }.pinned)
+
+        performProfileAction(activity, "QA Vanilla RA2 edited", "DELETE")
+        val deleteDialog = ShadowAlertDialog.getLatestAlertDialog()
+        assertNotNull(deleteDialog)
+        deleteDialog?.getButton(AlertDialog.BUTTON_POSITIVE)?.performClick()
+        Shadows.shadowOf(Looper.getMainLooper()).idle()
+        assertTrue(DeploymentProfiles.load(app).none { it.name == "QA Vanilla RA2 edited" })
 
         openPage(activity, "Settings")
         assertTrue(findText(activity.window.decorView, "Crimson Command") != null)
@@ -120,6 +151,19 @@ class FleetCommandLauncherTest {
     private fun openHub(activity: LauncherActivity) {
         val button = findDescription(activity.window.decorView, "Open Fleet Command hub")
         assertNotNull(button)
+        button?.performClick()
+        Shadows.shadowOf(Looper.getMainLooper()).idle()
+    }
+
+    private fun performProfileAction(activity: LauncherActivity, profileName: String, action: String) {
+        val profileNameView = findText(launcherPageBody(activity), profileName)
+        assertNotNull("profile $profileName should be visible before $action", profileNameView)
+        var container = profileNameView?.parent as? ViewGroup
+        while (container != null && findText(container, action) == null) {
+            container = container.parent as? ViewGroup
+        }
+        val button = findText(container, action)
+        assertNotNull("$action control for $profileName", button)
         button?.performClick()
         Shadows.shadowOf(Looper.getMainLooper()).idle()
     }
