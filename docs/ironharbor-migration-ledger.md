@@ -1,5 +1,14 @@
 # Iron Harbor upstream migration ledger
 
+## Current continuation — 2026-12-05
+
+- Latest fetched upstream main: `e1ab94352a39ac9df069fa20b7fd42eadeb56c97`.
+- It was 38 commits / 483 paths beyond the previously validated upstream `dcdbae109ebf216047bd8571da45856a1b125929`. The isolated candidate merged it cleanly at `7288bf73770fee50cdaa74618e39bf483bffaf1b`; `git merge-tree` reported no conflict. Overlapping paths were `Cargo.toml`, `android/lib_main/Cargo.toml`, `docs/en/android.md`, and the app frame, handler, match-diagnostics, sim-tick, options-profile, render, process-assets, map-source, config-roots and app-module owners. The automatic merge preserved both sides, but behavior on these paths remains subject to CI and source review.
+- New upstream behavior groups include replay history/observer support, recorded room INIs and official rules caching, manager-store and legacy save compatibility, bomb and manager-ID validation, Ares/NPatch/Phobos switches, Brutal AI and barracks production, pathing/wall/RA2 combat fixes, and Android HUD palette/dock updates. These changes are integrated from upstream history; focused tests and full CI are pending on this exact candidate.
+- B84 source `e91a1d0690d3f1f81484c052f85a6e47084a833b` passed its launcher, 74 regression-filter jobs, ARM64 and signed package gates against upstream `dcdbae109ebf216047bd8571da45856a1b125929`. Its APK is not evidence for the newly merged source.
+- The next candidate is B85-MIGRATION, versionCode 292, following B84 versionCode 291. CI pins the upstream SHA to `e1ab94352a39ac9df069fa20b7fd42eadeb56c97`; the integration branch remains artifact-only and does not promote or publish.
+- The current upstream merge changes game, save, online-room and AI code; test cache identity changes with the source SHA. Do not reuse B84's native library or test result. Hardware comparisons, launcher/HUD device checks and FPS claims remain pending.
+
 Candidate branch: `integration/upstream-android-refresh` in `E:\Temp\IH-upstream-android-refresh`.
 The protected checkout `E:\VERA20K-ANDROID` remains untouched.
 
