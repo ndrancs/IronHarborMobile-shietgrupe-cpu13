@@ -23,7 +23,7 @@ import java.nio.file.Files
 import java.nio.file.Path
 
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [35], qualifiers = "w393dp-h873dp-xhdpi")
+@Config(sdk = [35], qualifiers = "w393dp-h873dp-xhdpi", manifest = "src/test/AndroidManifest.xml")
 class FleetCommandLauncherTest {
     @Test
     fun nativeCommandDeckProfilesThemesAndCoreSectionsAreReachable() {
@@ -41,9 +41,13 @@ class FleetCommandLauncherTest {
         val editor = ShadowAlertDialog.getLatestAlertDialog()
         assertNotNull(editor)
         editor?.let { dialog ->
-            findView(dialog.window?.decorView, EditText::class.java)?.setText("QA Vanilla RA2")
+            assertNotNull(findText(dialog.window?.decorView, "New deployment"))
+            val profileName = findView(dialog.window?.decorView, EditText::class.java)
+            assertNotNull(profileName)
+            profileName?.setText("QA Vanilla RA2")
             dialog.getButton(AlertDialog.BUTTON_POSITIVE).performClick()
         }
+        assertTrue(DeploymentProfiles.load(app).any { it.name == "QA Vanilla RA2" })
         assertTrue(findText(activity.window.decorView, "QA Vanilla RA2") != null)
 
         openPage(activity, "Mods")

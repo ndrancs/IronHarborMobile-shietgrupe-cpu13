@@ -11,7 +11,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [35])
+@Config(sdk = [35], manifest = "src/test/AndroidManifest.xml")
 class DeploymentProfilesTest {
     private val app = ApplicationProvider.getApplicationContext<Application>()
 
