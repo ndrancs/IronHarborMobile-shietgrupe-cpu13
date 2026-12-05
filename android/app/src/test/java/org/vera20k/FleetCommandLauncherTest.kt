@@ -17,20 +17,18 @@ import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.shadows.ShadowAlertDialog
-import org.robolectric.shadows.ShadowEnvironment
 import java.io.File
 import java.nio.file.Files
 import java.nio.file.Path
 
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [35], qualifiers = "w393dp-h873dp-xhdpi", manifest = "android/app/src/test/AndroidManifest.xml")
+@Config(sdk = [36], qualifiers = "w393dp-h873dp-xhdpi")
 class FleetCommandLauncherTest {
     @Test
     fun nativeCommandDeckProfilesThemesAndCoreSectionsAreReachable() {
         val app = ApplicationProvider.getApplicationContext<Application>()
         listOf("ironharbor_support_prompt", "ironharbor_appearance", "ironharbor_deployments")
             .forEach { app.getSharedPreferences(it, Application.MODE_PRIVATE).edit().clear().commit() }
-        ShadowEnvironment.addExternalDir("emulated/0")
         val activity = Robolectric.buildActivity(LauncherActivity::class.java).setup().get()
         dismissFirstRunSupportPrompt()
         val screenshots = screenshotDirectory()
