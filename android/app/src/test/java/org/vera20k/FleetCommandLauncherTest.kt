@@ -2,6 +2,7 @@ package org.vera20k
 
 import android.app.AlertDialog
 import android.app.Application
+import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.os.Environment
@@ -41,7 +42,20 @@ class FleetCommandLauncherTest {
         dismissFirstRunSupportPrompt()
         val screenshots = screenshotDirectory()
         capture(launcherPageBody(activity), screenshots.resolve("fleet-command-home.png"))
-        assertTrue(findDescription(activity.window.decorView, "Build version 0.4.6 B86-MIGRATION") != null)
+        val versionName = activity.packageManager
+            .getPackageInfo(activity.packageName, PackageManager.PackageInfoFlags.of(0))
+            .versionName
+        val buildLabelId = activity.resources.getIdentifier(
+            "app_build_label",
+            "string",
+            activity.packageName,
+        )
+        assertTrue(
+            findDescription(
+                activity.window.decorView,
+                "Build version $versionName ${activity.getString(buildLabelId)}",
+            ) != null,
+        )
 
         findDescription(activity.window.decorView, "Create a deployment profile")?.performClick()
         Shadows.shadowOf(Looper.getMainLooper()).idle()

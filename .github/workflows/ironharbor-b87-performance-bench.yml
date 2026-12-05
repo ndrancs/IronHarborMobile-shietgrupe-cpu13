@@ -1,6 +1,12 @@
 name: IronHarbor B87 source performance comparison
 
 on:
+  push:
+    branches: [integration/upstream-android-refresh]
+    paths:
+      - "src/sim/vera_commander/**"
+      - "tools/scale_bench.py"
+      - ".github/workflows/ironharbor-b87-performance-bench.yml"
   workflow_dispatch:
     inputs:
       ticks:
@@ -28,8 +34,8 @@ jobs:
     timeout-minutes: 240
     env:
       RETAIL_GAME_DATA_URL: ${{ secrets.RETAIL_GAME_DATA_URL }}
-      BENCH_TICKS: ${{ inputs.ticks }}
-      BENCH_RUNS: ${{ inputs.runs }}
+      BENCH_TICKS: ${{ inputs.ticks || '900' }}
+      BENCH_RUNS: ${{ inputs.runs || '3' }}
     steps:
       - name: Check out candidate and comparison history
         uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2

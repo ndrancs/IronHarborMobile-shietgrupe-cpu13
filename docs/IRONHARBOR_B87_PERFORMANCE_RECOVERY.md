@@ -100,12 +100,12 @@ source SHA. Reuse is permitted only for an exact source/toolchain/profile
 fingerprint. The ARM64 artifact is signed with the existing persistent key.
 
 The owner has also reported that the newest VERA20K performance APK feels very
-good. Before using it as a numerical comparator, record its source SHA, version,
-renderer and device workload; none was included with the B87 request. It does
-not replace B81 as the primary IronHarbor baseline.
+good. Treat B81 and that APK as two separate owner-confirmed device anchors.
+Before using the VERA20K build as a numerical comparator, record its source SHA,
+version, renderer and device workload; none was included with the B87 request.
 
-For device testing, install B81, B85, B86 and B87 (plus the exact VERA20K APK if
-available) on the same Xiaomi 2412DPC0AG. Keep refresh rate, game speed,
+For device testing, install B81, the exact VERA20K performance APK, B85, B86 and
+B87 on the same Xiaomi 2412DPC0AG. Keep refresh rate, game speed,
 map, seed, mod, player count, zoom, resolution and AI difficulty fixed. Run
 Vulkan and OpenGL ES separately, normal matches and a large Brutal-AI battle.
 For each build/workload/renderer, perform three cooled runs with advanced
