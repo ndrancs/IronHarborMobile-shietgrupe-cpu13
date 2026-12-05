@@ -62,78 +62,12 @@ use crate::app::PlatformState;
 use crate::app::diagnostics::state::DiagnosticsState;
 use crate::app::renderer_state::RendererState;
 use crate::app::strings::Strings;
-pub(crate) use control_groups::GroupPressAction;
-use control_groups::{GroupPress, handle_control_group_command, queue_control_group_assignment};
-
-/// Apply Iron Harbor's floating HUD group tap/hold using the same simulation owner as keyboard groups.
-#[cfg(any(target_os = "android", all(test, tests_app_input_d_z)))]
-pub(crate) fn handle_android_hud_control_group(
-    state: &mut AppState,
-    group_number: i32,
-    held: bool,
-) {
-    let Some(slot) = android_hud_group_slot(group_number) else {
-        return;
-    };
-    let sim = state
-        .match_state
-        .sim_runtime
-        .runtime()
-        .map(|runtime| &runtime.simulation);
-    let group = sim
-        .map(|sim| sim.projected_control_groups()[slot].clone())
-        .unwrap_or_default();
-    let rules_source = crate::app::shell_rules::RulesSource::of(
-        state.frontend.shell_route,
-        &state.frontend.screen,
-    );
-    let selected = selected_stable_ids_in_order(
-        sim,
-        crate::app::shell_rules::active_rules(
-            rules_source,
-            &state.shell_rules,
-            &state.match_state.sim_runtime,
-        ),
-        &state.match_state.input.selection_order,
-        state.match_state.input.selection_order_pending,
-    );
-    match android_hud_group_action(&group, &selected, held) {
-        Some(AndroidHudGroupAction::Assign(members)) => {
-            queue_control_group_assignment(&mut state.match_state.sim_runtime, slot, members)
-        }
-        Some(AndroidHudGroupAction::Recall) => {
-            let mut sounds = UiSounds::default();
-            handle_control_group_command(
-                &state.platform,
-                &mut state.renderer,
-                &state.diag,
-                &state.frontend,
-                &mut state.match_state,
-                rules_source,
-                &state.shell_rules,
-                &state.strings,
-                &mut sounds,
-                &state.settings,
-                slot,
-                GroupPress::Fixed(GroupPressAction::Recall),
-            );
-            play_ui_sounds(
-                crate::app::shell_rules::active_rules(
-                    rules_source,
-                    &state.shell_rules,
-                    &state.match_state.sim_runtime,
-                ),
-                state.process_assets.audio_catalog(),
-                &mut state.audio.sfx_player,
-                sounds,
-            );
-        }
-        None => {}
-    }
-}
+pub(crate) use control_groups::{
+    GroupPress, GroupPressAction, handle_control_group_command, queue_control_group_assignment,
+};
 
 #[cfg(any(target_os = "android", all(test, tests_app_input_d_z)))]
-fn android_hud_group_slot(group_number: i32) -> Option<usize> {
+pub(crate) fn android_hud_group_slot(group_number: i32) -> Option<usize> {
     match group_number {
         1..=9 => Some(group_number as usize),
         10 => Some(0),
@@ -143,13 +77,13 @@ fn android_hud_group_slot(group_number: i32) -> Option<usize> {
 
 #[derive(Debug, PartialEq, Eq)]
 #[cfg(any(target_os = "android", all(test, tests_app_input_d_z)))]
-enum AndroidHudGroupAction {
+pub(crate) enum AndroidHudGroupAction {
     Assign(Vec<u64>),
     Recall,
 }
 
 #[cfg(any(target_os = "android", all(test, tests_app_input_d_z)))]
-fn android_hud_group_action(
+pub(crate) fn android_hud_group_action(
     group: &[u64],
     selected: &[u64],
     held: bool,

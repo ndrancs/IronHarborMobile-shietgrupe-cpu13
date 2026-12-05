@@ -253,7 +253,7 @@ impl FramePassLog {
         submissions: usize,
         recording: Option<Duration>,
     ) {
-        if !crate::entry::advanced_diagnostics_enabled() {
+        if !crate::util::diagnostics::advanced_diagnostics_enabled() {
             overlay.set_startup_probe(false);
             return;
         }
@@ -320,7 +320,7 @@ pub(crate) const RENDER_PHASE_KEYS: [&str; RenderPhases::COUNT] = [
 #[cfg_attr(not(feature = "telemetry-dashboard"), allow(unused_variables))]
 fn render_phases_wanted(performance_overlay: &PerformanceOverlay, diag: &DiagnosticsState) -> bool {
     #[cfg(feature = "perf")]
-    if crate::app::diagnostics::perf_recorder::advanced_diagnostics_enabled() {
+    if crate::util::diagnostics::advanced_diagnostics_enabled() {
         return true;
     }
     #[cfg(feature = "telemetry-dashboard")]

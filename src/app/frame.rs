@@ -3053,7 +3053,7 @@ impl App {
                 .performance_overlay
                 .record_render_phases(phases);
             #[cfg(feature = "perf")]
-            if crate::app::diagnostics::perf_recorder::advanced_diagnostics_enabled() {
+            if crate::util::diagnostics::advanced_diagnostics_enabled() {
                 let wall_ms = presented_at.duration_since(draw_started).as_secs_f64() * 1000.0;
                 // The GPU read is destructive and windowed (lags a few frames);
                 // in a perf build it steals the panel's sample if both show.

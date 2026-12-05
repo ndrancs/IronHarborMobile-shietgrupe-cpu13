@@ -81,10 +81,7 @@ pub fn init_file_logger(name: &str) -> io::Result<PathBuf> {
                 .map_or(0, |duration| duration.as_nanos()),
             std::process::id()
         );
-        #[cfg(all(feature = "perf", target_os = "android"))]
-        let advanced_diagnostics = crate::app::diagnostics::perf_recorder::advanced_diagnostics_enabled();
-        #[cfg(not(all(feature = "perf", target_os = "android")))]
-        let advanced_diagnostics = false;
+        let advanced_diagnostics = crate::util::diagnostics::advanced_diagnostics_enabled();
         let _ = SESSION_MANIFEST.set(current.clone());
         let manifest = format!(
             "session_id={session_id}\nstatus=active\nstarted_unix_nanos={}\nlog_file={name}.log\nlog_archives=\nperf_csv=\nadvanced_diagnostics={advanced_diagnostics}\nrenderer=unknown\ndevice=unknown\nos=android\nmap=unknown\nmod=unknown\nbuild_version={}\nsource_sha={}\nplatform={}/{}\n",

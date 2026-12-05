@@ -24,29 +24,7 @@ use crate::app::frontend::launch::{AppLaunchMode, parse_launch_args};
 /// Android's stable build compiles this recorder in so it is available to the
 /// user, but it remains idle unless the launcher preference enables it.
 pub fn set_advanced_diagnostics_enabled(enabled: bool) {
-    #[cfg(all(feature = "perf", target_os = "android"))]
-    crate::app::diagnostics::perf_recorder::set_advanced_diagnostics_enabled(enabled);
-    #[cfg(not(all(feature = "perf", target_os = "android")))]
-    let _ = enabled;
-}
-
-/// Whether optional profiling and automatic deterministic replay capture are enabled.
-pub fn advanced_diagnostics_enabled() -> bool {
-    #[cfg(target_os = "android")]
-    {
-        #[cfg(feature = "perf")]
-        {
-            crate::app::diagnostics::perf_recorder::advanced_diagnostics_enabled()
-        }
-        #[cfg(not(feature = "perf"))]
-        {
-            false
-        }
-    }
-    #[cfg(not(target_os = "android"))]
-    {
-        true
-    }
+    crate::util::diagnostics::set_advanced_diagnostics_enabled(enabled);
 }
 
 /// Open the file logger, fall back to stderr, and install the panic hook.

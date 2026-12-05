@@ -698,7 +698,7 @@ impl GpuContext {
         // that as an internal error, which would end the game; it goes untimed.
         let internal = device.push_error_scope(wgpu::ErrorFilter::Internal);
         let validation = device.push_error_scope(wgpu::ErrorFilter::Validation);
-        let timer = if crate::entry::advanced_diagnostics_enabled() {
+        let timer = if crate::util::diagnostics::advanced_diagnostics_enabled() {
             super::gpu_timer::GpuTimer::new(&device, &queue)
         } else {
             super::gpu_timer::GpuTimer::default()

@@ -699,8 +699,8 @@ const PANIC_PINS: &[(&str, &str, usize, &str)] = &[
     (
         "util/config.rs",
         "index",
-        2,
-        "a line index from its own search, and a slice after an ASCII quote it found",
+        4,
+        "config candidates always include the working path before the fallback first element; line indices come from iter().enumerate on the same Vec, and index + 1 is at most its length",
     ),
     (
         "util/lcw.rs",

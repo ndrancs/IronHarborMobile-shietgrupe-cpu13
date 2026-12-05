@@ -589,7 +589,7 @@ impl MatchDiagnosticsState {
     ) -> Option<&mut ReplayLog> {
         self.get_or_begin_replay_with_diagnostics(
             runtime,
-            crate::entry::advanced_diagnostics_enabled(),
+            crate::util::diagnostics::advanced_diagnostics_enabled(),
         )
     }
 

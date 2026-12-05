@@ -3,6 +3,8 @@
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, Ordering};
 
+// Android activity callbacks run outside the frame loop and cannot reach an
+// AppState receiver, so this bounded bridge is intentionally process-wide.
 static QUEUE: Mutex<Vec<(i32, bool)>> = Mutex::new(Vec::new());
 static EXTERNAL_HUD: AtomicBool = AtomicBool::new(false);
 
@@ -14,14 +16,13 @@ pub(crate) fn external_hud_active() -> bool {
     EXTERNAL_HUD.load(Ordering::Acquire)
 }
 
-pub(crate) fn gestures(state: &crate::app::AppState) -> bool {
+pub(crate) fn gestures(
+    screen: crate::ui::game_screen::GameScreen,
+    in_game_menu_open: bool,
+) -> bool {
     external_hud_active()
-        && state.frontend.screen == crate::ui::game_screen::GameScreen::InGame
-        && !state
-            .match_state
-            .match_presentation
-            .in_game_menu
-            .is_open()
+        && screen == crate::ui::game_screen::GameScreen::InGame
+        && !in_game_menu_open
 }
 
 /// Queue a C1..C10 tap/hold. Returns `None` if the queue cannot accept it.

@@ -29,6 +29,7 @@ pub mod lan_network;
 pub(crate) mod bit_span;
 pub mod case_insensitive_path;
 pub mod config;
+pub mod diagnostics;
 pub mod direction;
 pub mod direction_tables;
 pub mod display_insets;

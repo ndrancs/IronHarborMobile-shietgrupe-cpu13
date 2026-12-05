@@ -41,7 +41,7 @@ class FleetCommandLauncherTest {
         dismissFirstRunSupportPrompt()
         val screenshots = screenshotDirectory()
         capture(launcherPageBody(activity), screenshots.resolve("fleet-command-home.png"))
-        assertTrue(findDescription(activity.window.decorView, "Build version 0.4.6 B85-MIGRATION") != null)
+        assertTrue(findDescription(activity.window.decorView, "Build version 0.4.6 B86-MIGRATION") != null)
 
         findDescription(activity.window.decorView, "Create a deployment profile")?.performClick()
         Shadows.shadowOf(Looper.getMainLooper()).idle()

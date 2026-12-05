@@ -206,7 +206,8 @@ const APP_STATE_TAKERS: &[(&str, usize)] = &[
     ("app/frontend/status_screen.rs", 1),
     ("app/graphics_lost.rs", 2),
     ("app/graphics_recovery.rs", 7),
-    ("app/handler.rs", 23),
+    // Includes the documented modal-key admission and Android HUD queue drain.
+    ("app/handler.rs", 24),
     ("app/headless.rs", 1),
     ("app/hidden_run.rs", 2),
     ("app/in_game.rs", 8),
@@ -655,6 +656,8 @@ const KEPT_STATICS: &[(&str, &str, usize, Why)] = &[
     ("app/diagnostics/debug_overlays.rs", "Once", 1, LOG_ONCE),
     ("app/diagnostics/tactical_capture/manifest.rs", "Atomic*", 1, SERIAL),
     ("app/input/android_back.rs", "other", 1, NO_RECEIVER),
+    ("app/input/android_hud.rs", "Atomic*", 1, NO_RECEIVER),
+    ("app/input/android_hud.rs", "Mutex", 1, NO_RECEIVER),
     ("app/input/android_mouse.rs", "Mutex", 1, NO_RECEIVER),
     ("app/input/chrome_input.rs", "Atomic*", 1, SERIAL),
     ("app/input/cursor.rs", "OnceLock", 1, PROCESS_INPUT),

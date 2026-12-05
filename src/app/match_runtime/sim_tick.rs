@@ -2740,8 +2740,7 @@ fn advance_one_simulation_frame(
     // attached; `publish_if_due` only runs with a client. Elsewhere
     // the performance panel's Most CPU row reads it while the panel shows.
     #[cfg(feature = "perf")]
-    let advanced_profiling =
-        crate::app::diagnostics::perf_recorder::advanced_diagnostics_enabled();
+    let advanced_profiling = crate::util::diagnostics::advanced_diagnostics_enabled();
     #[cfg(not(feature = "perf"))]
     let advanced_profiling = false;
     sim.set_frame_profiling(

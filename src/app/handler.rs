@@ -1,7 +1,10 @@
 //! Winit lifecycle and window-event routing for the app orchestrator.
 //!
 //! Event priority and consumption order are player-visible contracts; this
-//! module keeps the original handler body intact.
+//! module keeps the original handler body intact. The window-event route and
+//! its main-menu modal-key admission are top-level boundaries because they
+//! coordinate shell navigation, retained dialogs and match input owners; the
+//! Android HUD queue drain applies callback actions across the same owners.
 
 use super::audio_runtime::AppAudioRuntime;
 use super::diagnostics::state::DiagnosticsState;
@@ -2588,7 +2591,69 @@ fn pump_android_hud(app: &mut App) {
             continue;
         };
         if state.frontend.screen == GameScreen::InGame && !state.match_state.paused() {
-            dispatch::handle_android_hud_control_group(state, group, held);
+            let Some(slot) = dispatch::android_hud_group_slot(group) else {
+                state.platform.window.request_redraw();
+                continue;
+            };
+            let sim = state
+                .match_state
+                .sim_runtime
+                .runtime()
+                .map(|runtime| &runtime.simulation);
+            let members = sim
+                .map(|sim| sim.projected_control_groups()[slot].clone())
+                .unwrap_or_default();
+            let rules_source = crate::app::shell_rules::RulesSource::of(
+                state.frontend.shell_route,
+                &state.frontend.screen,
+            );
+            let selected = dispatch::selected_stable_ids_in_order(
+                sim,
+                crate::app::shell_rules::active_rules(
+                    rules_source,
+                    &state.shell_rules,
+                    &state.match_state.sim_runtime,
+                ),
+                &state.match_state.input.selection_order,
+                state.match_state.input.selection_order_pending,
+            );
+            let mut sounds = UiSounds::default();
+            match dispatch::android_hud_group_action(&members, &selected, held) {
+                Some(dispatch::AndroidHudGroupAction::Assign(assigned)) => {
+                    dispatch::queue_control_group_assignment(
+                        &mut state.match_state.sim_runtime,
+                        slot,
+                        assigned,
+                    );
+                }
+                Some(dispatch::AndroidHudGroupAction::Recall) => {
+                    dispatch::handle_control_group_command(
+                        &state.platform,
+                        &mut state.renderer,
+                        &state.diag,
+                        &state.frontend,
+                        &mut state.match_state,
+                        rules_source,
+                        &state.shell_rules,
+                        &state.strings,
+                        &mut sounds,
+                        &state.settings,
+                        slot,
+                        dispatch::GroupPress::Fixed(dispatch::GroupPressAction::Recall),
+                    );
+                }
+                None => {}
+            }
+            play_ui_sounds(
+                crate::app::shell_rules::active_rules(
+                    rules_source,
+                    &state.shell_rules,
+                    &state.match_state.sim_runtime,
+                ),
+                state.process_assets.audio_catalog(),
+                &mut state.audio.sfx_player,
+                sounds,
+            );
             state.platform.window.request_redraw();
         }
     }
@@ -2931,7 +2996,10 @@ impl ApplicationHandler for App {
                 if let Some(factor) = pinch
                     && let Some(state) = self.state.as_mut()
                     && (crate::app::mobile_hud::gestures(state)
-                        || crate::app::input::android_hud::gestures(state))
+                        || crate::app::input::android_hud::gestures(
+                            state.frontend.screen,
+                            state.match_state.match_presentation.in_game_menu.is_open(),
+                        ))
                     && crate::app::input::camera::cursor_over_battlefield(
                         &state.platform,
                         &state.renderer,

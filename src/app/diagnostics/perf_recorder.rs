@@ -13,7 +13,6 @@
 use std::fs::File;
 use std::io::{BufWriter, Write as _};
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicBool, Ordering};
 
 use vera20k_core::sim::frame_profile::{FramePhases, PHASE_KEYS};
 use vera20k_core::sim::movement::PathBatchStats;
@@ -28,17 +27,6 @@ const FLUSH_EVERY: u64 = 120;
 const MAX_SESSION_CSV_BYTES: u64 = 8 * 1024 * 1024;
 const MAX_PERF_HISTORY_BYTES: u64 = 20 * 1024 * 1024;
 const MAX_PERF_SESSIONS: usize = 3;
-
-/// Optional frame polling is completely idle until the launcher opts in.
-static ADVANCED_DIAGNOSTICS: AtomicBool = AtomicBool::new(!cfg!(target_os = "android"));
-
-pub(crate) fn set_advanced_diagnostics_enabled(enabled: bool) {
-    ADVANCED_DIAGNOSTICS.store(enabled, Ordering::Release);
-}
-
-pub(crate) fn advanced_diagnostics_enabled() -> bool {
-    ADVANCED_DIAGNOSTICS.load(Ordering::Acquire)
-}
 
 pub(crate) fn prune_retained_history() {
     let root = crate::util::platform_dir::get()
@@ -123,7 +111,7 @@ impl PerfRecorder {
     /// Capture the committed tick's SIM snapshot. Called at the tick's tail,
     /// where the runtime is home; the rows of the draws that follow read it.
     pub(crate) fn note_committed_tick(&mut self, simulation: &crate::sim::world::Simulation) {
-        if !ADVANCED_DIAGNOSTICS.load(Ordering::Acquire) {
+        if !crate::util::diagnostics::advanced_diagnostics_enabled() {
             return;
         }
         self.last_tick = Some(PerfTickSnapshot {
@@ -147,7 +135,7 @@ impl PerfRecorder {
     /// picture spans: a "where the frame went" diagnostic, not a billing
     /// ledger.
     pub(crate) fn record_frame(&mut self, wall_ms: f64, render: RenderPhases, gpu_ms: Option<f32>) {
-        if !ADVANCED_DIAGNOSTICS.load(Ordering::Acquire) {
+        if !crate::util::diagnostics::advanced_diagnostics_enabled() {
             return;
         }
         let (tick, binary_frame, objects, houses, sim, path) = match self.last_tick {
@@ -312,7 +300,7 @@ impl PerfRecorder {
     fn record(&mut self, sample: PerfRow) {
         #[cfg(target_os = "android")]
         if self.bytes_written >= MAX_SESSION_CSV_BYTES {
-            ADVANCED_DIAGNOSTICS.store(false, Ordering::Release);
+            crate::util::diagnostics::set_advanced_diagnostics_enabled(false);
             return;
         }
         // Build the row first: it mutably borrows self (process sampler). Only
@@ -335,7 +323,7 @@ impl PerfRecorder {
         #[cfg(target_os = "android")]
         if self.bytes_written.saturating_add(row.len() as u64) > MAX_SESSION_CSV_BYTES {
             log::warn!("perf: session reached its 8 MiB limit; disabling optional recording");
-            ADVANCED_DIAGNOSTICS.store(false, Ordering::Release);
+            crate::util::diagnostics::set_advanced_diagnostics_enabled(false);
             return;
         }
         let failed = match self.writer.as_mut() {
@@ -351,7 +339,7 @@ impl PerfRecorder {
         self.frames += 1;
         #[cfg(target_os = "android")]
         if self.bytes_written == MAX_SESSION_CSV_BYTES {
-            ADVANCED_DIAGNOSTICS.store(false, Ordering::Release);
+            crate::util::diagnostics::set_advanced_diagnostics_enabled(false);
         }
         if self.frames % FLUSH_EVERY == 0 {
             self.flush();
@@ -457,12 +445,12 @@ mod tests {
         let _guard = ADVANCED_MODE_TEST_LOCK
             .lock()
             .unwrap_or_else(|error| error.into_inner());
-        let was_enabled = advanced_diagnostics_enabled();
-        set_advanced_diagnostics_enabled(false);
-        assert!(!advanced_diagnostics_enabled());
-        set_advanced_diagnostics_enabled(true);
-        assert!(advanced_diagnostics_enabled());
-        set_advanced_diagnostics_enabled(was_enabled);
+        let was_enabled = crate::util::diagnostics::advanced_diagnostics_enabled();
+        crate::util::diagnostics::set_advanced_diagnostics_enabled(false);
+        assert!(!crate::util::diagnostics::advanced_diagnostics_enabled());
+        crate::util::diagnostics::set_advanced_diagnostics_enabled(true);
+        assert!(crate::util::diagnostics::advanced_diagnostics_enabled());
+        crate::util::diagnostics::set_advanced_diagnostics_enabled(was_enabled);
     }
 
     #[test]
@@ -470,8 +458,8 @@ mod tests {
         let _guard = ADVANCED_MODE_TEST_LOCK
             .lock()
             .unwrap_or_else(|error| error.into_inner());
-        let was_enabled = advanced_diagnostics_enabled();
-        set_advanced_diagnostics_enabled(false);
+        let was_enabled = crate::util::diagnostics::advanced_diagnostics_enabled();
+        crate::util::diagnostics::set_advanced_diagnostics_enabled(false);
 
         let mut recorder = PerfRecorder::new();
         recorder.record_frame(16.0, RenderPhases::default(), None);
@@ -480,7 +468,7 @@ mod tests {
         assert!(recorder.writer.is_none());
         assert!(!recorder.process.was_sampled());
         assert_eq!(recorder.frames, 0);
-        set_advanced_diagnostics_enabled(was_enabled);
+        crate::util::diagnostics::set_advanced_diagnostics_enabled(was_enabled);
     }
 
     #[cfg(target_os = "linux")]

@@ -414,7 +414,7 @@ impl PerformanceOverlay {
         gpu_sampling_enabled(
             self.visible,
             self.startup_probe,
-            crate::entry::advanced_diagnostics_enabled(),
+            crate::util::diagnostics::advanced_diagnostics_enabled(),
         )
     }
 
