@@ -4,6 +4,7 @@ import android.app.AlertDialog
 import android.app.Application
 import android.graphics.Bitmap
 import android.graphics.Canvas
+import android.os.Environment
 import android.view.View
 import android.view.ViewGroup
 import android.widget.EditText
@@ -16,13 +17,15 @@ import org.junit.runner.RunWith
 import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import org.robolectric.annotation.Implementation
+import org.robolectric.annotation.Implements
 import org.robolectric.shadows.ShadowAlertDialog
 import java.io.File
 import java.nio.file.Files
 import java.nio.file.Path
 
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [36], qualifiers = "w393dp-h873dp-xhdpi")
+@Config(sdk = [36], shadows = [LauncherEnvironmentShadow::class], qualifiers = "w393dp-h873dp-xhdpi")
 class FleetCommandLauncherTest {
     @Test
     fun nativeCommandDeckProfilesThemesAndCoreSectionsAreReachable() {
@@ -148,5 +151,14 @@ class FleetCommandLauncherTest {
         view.draw(Canvas(bitmap))
         File(destination.toUri()).outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
         bitmap.recycle()
+    }
+}
+
+@Implements(Environment::class)
+class LauncherEnvironmentShadow {
+    companion object {
+        @Implementation
+        @JvmStatic
+        fun isExternalStorageManager(): Boolean = false
     }
 }
