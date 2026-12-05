@@ -2997,7 +2997,7 @@ impl ApplicationHandler for App {
                     && let Some(state) = self.state.as_mut()
                     && (crate::app::mobile_hud::gestures(state)
                         || crate::app::input::android_hud::gestures(
-                            state.frontend.screen,
+                            &state.frontend.screen,
                             state.match_state.match_presentation.in_game_menu.is_open(),
                         ))
                     && crate::app::input::camera::cursor_over_battlefield(

@@ -5,16 +5,6 @@ name: Linux
 # `gh workflow run linux.yml --ref <branch>`.
 on:
   workflow_dispatch:
-  push:
-    branches: [integration/upstream-android-refresh]
-    paths:
-      - "Cargo.toml"
-      - "Cargo.lock"
-      - "src/**"
-      - "tools/**"
-      - ".github/workflows/linux.yml"
-      - ".github/workflows/test.yml"
-
 concurrency:
   group: sync-android-${{ github.ref_name }}-release-validate
   cancel-in-progress: false

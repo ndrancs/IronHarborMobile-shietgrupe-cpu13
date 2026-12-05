@@ -17,11 +17,11 @@ pub(crate) fn external_hud_active() -> bool {
 }
 
 pub(crate) fn gestures(
-    screen: crate::ui::game_screen::GameScreen,
+    screen: &crate::ui::game_screen::GameScreen,
     in_game_menu_open: bool,
 ) -> bool {
     external_hud_active()
-        && screen == crate::ui::game_screen::GameScreen::InGame
+        && screen == &crate::ui::game_screen::GameScreen::InGame
         && !in_game_menu_open
 }
 
