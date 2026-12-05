@@ -1448,12 +1448,11 @@ pub(super) fn build_ui_instances(
         // to the airstrike check at `0x006D47FB`).
         for entity in frame.line_sources() {
             if let Some(designation) = entity.place.airstrike_designation {
-                let _ = runtime;
+                let rules = &runtime.resources.rules;
                 let style = crate::app::presentation::airstrike_lines::FlareStyle {
-                    #[cfg(feature = "phobos")]
                     color: designation.color,
-                    #[cfg(feature = "phobos")]
-                    z_adjust: runtime.resources.rules.general.airstrike_line_z_adjust,
+                    z_adjust: rules.general.airstrike_line_z_adjust,
+                    phobos: rules.phobos(),
                 };
                 designations.insert(entity.stable_id(), (designation.coords, style));
             }
@@ -1670,9 +1669,6 @@ fn build_placement_preview(
         .selection_overlay
         .as_ref()
         .and_then(|overlay| overlay.placement_shape());
-    // Residual: native6D53CB suppresses auto-fill when the wall is blocked;
-    // the production list still includes those cells. The ordinary2x2 path
-    // has no filler cells and shares one current-cell presentation transport.
     // Phobos `0x47EFAE` selects the grid translucency from the rules global
     // plus the client switch, independently of the per-type preview gate.
     #[cfg(feature = "phobos")]

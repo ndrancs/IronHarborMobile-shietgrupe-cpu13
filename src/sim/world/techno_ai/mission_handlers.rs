@@ -579,6 +579,7 @@ pub(crate) fn dispatch_foot_mission(
                     sim.playfield_bounds(),
                     sim.playfield_size_height(),
                     &mut sim.substrate,
+                    &sim.bombs,
                     &sim.interner,
                     &sim.type_tech_levels,
                     &sim.terrain_objects,
@@ -806,6 +807,7 @@ pub(crate) fn dispatch_foot_mission(
                     let error = crate::sim::combat::fire_error_world::FireSubject {
                         occupancy: &sim.substrate.occupancy,
                         entities: &sim.substrate.entities,
+                        bombs: &sim.bombs,
                         voxel_anims: &sim.substrate.voxel_anims,
                         interner: &sim.interner,
                         terrain_objects: &sim.terrain_objects,
@@ -2612,13 +2614,9 @@ fn computer_capture_building(
     // VERA improvement: the infantry of a house VERA AI's commander plays
     // garrisons no building it fires on, as a player's does not, and stays
     // with its army (`[VeraAIBrain] Garrison=`, docs/en/vera-ai.md).
-    let garrisons = houses.get(&entity.owner()).is_none_or(|house| {
-        !house.plays_commander()
-            || house
-                .ai_rules(rules)
-                .vera_brain_tuning()
-                .is_some_and(|tuning| tuning.garrison)
-    });
+    let garrisons = houses
+        .get(&entity.owner())
+        .is_none_or(|house| house.garrisons_attack_targets(rules));
     (object.infiltrate
         || ((object.occupier || object.assaulter)
             && garrisons
@@ -3899,6 +3897,7 @@ fn infantry_deployed_attack_reacquire(
         super::target_scan::can_fire_at(
             &sim.substrate.occupancy,
             &sim.substrate.entities,
+            &sim.bombs,
             &sim.substrate.voxel_anims,
             &sim.interner,
             &sim.terrain_objects,

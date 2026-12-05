@@ -128,6 +128,7 @@ pub(crate) mod presentation;
 pub(crate) mod process_assets;
 mod process_exit;
 mod process_random;
+mod recent_replays;
 #[cfg(any(feature = "telemetry-dashboard", feature = "perf"))]
 pub(crate) mod process_stats;
 pub(crate) mod radar_movie;
