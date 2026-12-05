@@ -169,16 +169,24 @@ class FleetCommandLauncherTest {
     }
 
     private fun capture(view: View, destination: Path) {
-        val density = view.resources.displayMetrics.density
+        val content = view.findViewById<View>(android.R.id.content)
+        val target = (content as? ViewGroup)?.let { if (it.childCount > 0) it.getChildAt(0) else it } ?: view
+        val density = target.resources.displayMetrics.density
         val width = (393 * density).toInt()
         val height = (873 * density).toInt()
-        view.measure(
+        target.measure(
             View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY),
             View.MeasureSpec.makeMeasureSpec(height, View.MeasureSpec.EXACTLY),
         )
-        view.layout(0, 0, width, height)
+        target.layout(0, 0, width, height)
         val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
-        view.draw(Canvas(bitmap))
+        target.draw(Canvas(bitmap))
+        val sampledColors = buildSet {
+            for (y in height / 40 until height step height / 20) {
+                for (x in width / 20 until width step width / 10) add(bitmap.getPixel(x, y))
+            }
+        }
+        assertTrue("screenshot should render the launcher view tree", sampledColors.size > 8)
         File(destination.toUri()).outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
         bitmap.recycle()
     }
