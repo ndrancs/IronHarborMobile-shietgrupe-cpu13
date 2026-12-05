@@ -882,7 +882,7 @@ class LauncherActivity : Activity() {
                 val button = LinearLayout(this).apply {
                     orientation = LinearLayout.VERTICAL
                     gravity = Gravity.CENTER
-                    minHeight = dp(76)
+                    minimumHeight = dp(76)
                     setPadding(dp(5), dp(7), dp(5), dp(7))
                     background = rounded(color(R.color.launcher_surface_alt), color(R.color.launcher_border), 16)
                     contentDescription = if (label == "Play") "Launch game" else "Open $label"
