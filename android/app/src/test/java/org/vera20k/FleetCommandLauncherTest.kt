@@ -73,7 +73,7 @@ class FleetCommandLauncherTest {
 
         openPage(activity, "Settings")
         assertTrue(findText(activity.window.decorView, "Crimson Command") != null)
-        val azureThemeButton = findText(activity.window.decorView, "APPLY  /  AZURE STRIKE")
+        val azureThemeButton = findText(activity.window.decorView, "APPLY / AZURE STRIKE")
         assertNotNull(azureThemeButton)
         val themeClickHandled = azureThemeButton?.performClick() == true
         Shadows.shadowOf(Looper.getMainLooper()).idle()
