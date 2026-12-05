@@ -42,6 +42,7 @@ class FleetCommandLauncherTest {
         assertTrue(findDescription(activity.window.decorView, "Build version 0.4.5 B84-MIGRATION") != null)
 
         findDescription(activity.window.decorView, "Create a deployment profile")?.performClick()
+        Shadows.shadowOf(Looper.getMainLooper()).idle()
         val editor = ShadowAlertDialog.getLatestAlertDialog()
         assertNotNull(editor)
         var profileDialogShowing = false
@@ -106,12 +107,14 @@ class FleetCommandLauncherTest {
         val action = dialog?.window?.decorView?.let { findDescription(it, "Open $label") }
         assertNotNull("hub entry for $label", action)
         action?.performClick()
+        Shadows.shadowOf(Looper.getMainLooper()).idle()
     }
 
     private fun openHub(activity: LauncherActivity) {
         val button = findDescription(activity.window.decorView, "Open Fleet Command hub")
         assertNotNull(button)
         button?.performClick()
+        Shadows.shadowOf(Looper.getMainLooper()).idle()
     }
 
     private fun dismissFirstRunSupportPrompt() {
