@@ -9,6 +9,7 @@
 - The next candidate is B85-MIGRATION, versionCode 292, following B84 versionCode 291. CI pins the upstream SHA to `e1ab94352a39ac9df069fa20b7fd42eadeb56c97`; the integration branch remains artifact-only and does not promote or publish.
 - Extended the native launcher UI regression to cover profile edit (including independent INI/Ares/pin persistence), pin/unpin, and confirmed deletion, and updated its dynamic build-badge expectation for B85. This test change invalidates the just-started superseded CI run; a fresh consolidated run is required.
 - The current upstream merge changes game, save, online-room and AI code; test cache identity changes with the source SHA. Do not reuse B84's native library or test result. Hardware comparisons, launcher/HUD device checks and FPS claims remain pending.
+- Prepared the reproducible [device validation checklist](ironharbor-device-validation.md) for the owner's Poco X7 Pro and a low-end Android device. `adb` is unavailable in this workspace, so no device results are claimed.
 
 Candidate branch: `integration/upstream-android-refresh` in `E:\Temp\IH-upstream-android-refresh`.
 The protected checkout `E:\VERA20K-ANDROID` remains untouched.
