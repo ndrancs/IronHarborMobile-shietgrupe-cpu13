@@ -9,7 +9,6 @@ import android.os.Looper
 import android.view.View
 import android.view.ViewGroup
 import android.widget.EditText
-import android.widget.ScrollView
 import android.widget.TextView
 import androidx.test.core.app.ApplicationProvider
 import org.junit.Assert.assertNotNull
@@ -102,7 +101,8 @@ class FleetCommandLauncherTest {
             val settingsTarget = findDescription(view, "Open Settings")
             val minHeightDp = (settingsTarget?.minimumHeight ?: 0) / view.resources.displayMetrics.density
             assertTrue("command buttons keep a 48 dp touch target", minHeightDp >= 48f)
-            capture(findView(view, ScrollView::class.java) ?: view, screenshots.resolve("fleet-command-hub.png"))
+            val hubPanel = (findText(view, "COMMAND HUB")?.parent as? View) ?: view
+            capture(hubPanel, screenshots.resolve("fleet-command-hub.png"))
             findText(view, "CLOSE COMMAND HUB")?.performClick()
         }
     }
