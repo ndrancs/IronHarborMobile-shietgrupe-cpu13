@@ -276,7 +276,7 @@ fn scouting_learns_ore_and_depletion_only_inside_current_sight() {
     let field = (44, 44);
     let ore = |(x, y)| (40..48).contains(&x) && (40..48).contains(&y);
     assert!(ore_fields(&view, &[], |_| panic!("read unseen terrain")).is_empty());
-    view.sight.add_source(field, 9);
+    view.sight.add_source(field, 9, 9);
     let known = ore_fields(&view, &[], |cell| {
         assert!(view.sight.sees(cell));
         ore(cell)
@@ -287,6 +287,6 @@ fn scouting_learns_ore_and_depletion_only_inside_current_sight() {
         ore_fields(&view, &known, |_| panic!("read depleted ore under fog")),
         known
     );
-    view.sight.add_source(field, 9);
+    view.sight.add_source(field, 9, 9);
     assert!(ore_fields(&view, &known, |_| false).is_empty());
 }

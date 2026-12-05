@@ -88,6 +88,17 @@ order; it does not change decisions, commands, timers, RNG, or synchronized
 state. The focused AI regression covers retaining live orders and removing
 stale ones. The Android Actions engine gate now runs the commander test group.
 
+`View::remember` previously scanned every owned unit for every stale remembered
+enemy object to decide whether its last cell was visible. `View::read` already
+builds a 16-cell spatial index for the same owned sight sources. B87 retains the
+exact capped remembered-sight radius (including the missing-profile default of
+one cell) alongside each source and reuses that index for remembered cells.
+Because this query is capped at five cells, its existing adjacent-bucket search
+covers every possible source; fog-of-war outcomes and the satellite exception
+are unchanged. The production-path regression checks the five-cell boundary,
+building removal and destroyed-cost accounting. The Android engine gate now
+runs this view regression separately from the army group.
+
 These changes target large Brutal-AI battles; no numeric speedup is claimed
 until the release-mode benchmark runs with the authorized retail fixture. The
 existing `groups` regression tests exercise grouping, follow-up history and

@@ -169,17 +169,17 @@ pub(crate) struct Seen {
 /// Current sight for a computer house, which has no client shroud plane.
 #[derive(Default)]
 pub(super) struct Sight {
-    sources: BTreeMap<(u16, u16), Vec<((u16, u16), i32)>>,
+    sources: BTreeMap<(u16, u16), Vec<((u16, u16), i32, i32)>>,
     satellite: bool,
     hostile_gaps: Vec<crate::sim::vision::GapGeneratorSource>,
 }
 
 impl Sight {
-    pub(super) fn add_source(&mut self, cell: (u16, u16), radius: i32) {
+    pub(super) fn add_source(&mut self, cell: (u16, u16), radius: i32, remembered_radius: i32) {
         self.sources
             .entry((cell.0 / 16, cell.1 / 16))
             .or_default()
-            .push((cell, radius));
+            .push((cell, radius, remembered_radius));
     }
 
     pub(super) fn sees(&self, cell: (u16, u16)) -> bool {
@@ -191,6 +191,17 @@ impl Sight {
         {
             return true;
         }
+        self.source_sees(cell, false)
+    }
+
+    /// The shorter source radius used when the commander decides whether it
+    /// witnessed an old sighting. Keep this lookup on the same 16-cell index
+    /// as current sight instead of rescanning every own unit per memory item.
+    fn remembers_cell(&self, cell: (u16, u16)) -> bool {
+        self.source_sees(cell, true)
+    }
+
+    fn source_sees(&self, cell: (u16, u16), remembered: bool) -> bool {
         let (bx, by) = (i32::from(cell.0 / 16), i32::from(cell.1 / 16));
         for dy in -1..=1 {
             for dx in -1..=1 {
@@ -203,7 +214,10 @@ impl Sight {
                 };
                 if list
                     .iter()
-                    .any(|&(source, sight)| distance_sq(source, cell) <= sight * sight)
+                    .any(|&(source, sight, remembered_sight)| {
+                        let radius = if remembered { remembered_sight } else { sight };
+                        distance_sq(source, cell) <= radius * radius
+                    })
                 {
                     return true;
                 }
@@ -457,9 +471,11 @@ impl View {
             ..Sight::default()
         };
         for object in &own {
+            let profile = profiles.get(object.type_id);
             sight.add_source(
                 object.cell,
-                profiles.get(object.type_id).map_or(0, |p| p.sight),
+                profile.map_or(0, |p| p.sight),
+                profile.map_or(1, |p| p.sight).min(5),
             );
         }
         let seen: Vec<Seen> = enemy_objects
@@ -570,7 +586,7 @@ impl View {
         }
         let frame = self.frame;
         let enemies = &self.enemies;
-        let own = &self.own;
+        let sight = &self.sight;
         let mut forgotten = Vec::new();
         let Memory {
             objects,
@@ -591,10 +607,7 @@ impl View {
             }
             // Its cell well in sight and it not seen there: a building is
             // gone. Keep a missing mobile unit as a last sighting.
-            let in_sight = own.iter().any(|source| {
-                let reach = profiles.get(source.type_id).map_or(1, |p| p.sight).min(5);
-                distance_sq(source.cell, object.cell) <= reach * reach
-            });
+            let in_sight = sight.remembers_cell(object.cell);
             if object.building {
                 if in_sight {
                     forgotten.push((object.type_id, object.cell));
@@ -651,6 +664,57 @@ impl View {
             }
         }
         (units, defenses)
+    }
+}
+
+#[cfg(all(test, tests_sim_t_z))]
+mod tests {
+    use super::{Memory, Remembered, View};
+    use crate::rules::ruleset::RuleSet;
+    use crate::sim::arena_fixture::{clear_ground_ini, rival_arena};
+    use crate::sim::vera_commander::model::Profiles;
+
+    #[test]
+    fn remembered_building_sight_uses_the_capped_unit_radius() {
+        let rules = RuleSet::from_ini(&clear_ground_ini(
+            "[Countries]\n0=Americans\n1=Russians\n[InfantryTypes]\n0=E1\n[BuildingTypes]\n0=GAP\n\
+             [E1]\nStrength=100\nSight=12\n[GAP]\nStrength=500\nCost=1000\n",
+        ))
+        .unwrap();
+        let mut sim = rival_arena(&rules, 43);
+        sim.intern_rule_type_ids(&rules);
+        sim.resolve_type_handles(&rules);
+        let owner = sim.interner.get("Russians").unwrap();
+        sim.spawn_object("E1", "Russians", 14, 8, 0, &rules)
+            .unwrap();
+        let enemy = sim.interner.get("Americans").unwrap();
+        let building = sim.interner.get("GAP").unwrap();
+        let profiles = Profiles::new(&sim.interner, &rules);
+        let view = View::read(&sim, &rules, &profiles, owner, true).unwrap();
+        assert!(view.sight.sees((24, 8)));
+        assert!(!view.sight.remembers_cell((24, 8)));
+        let remembered = |cell| Remembered {
+            owner: enemy,
+            type_id: building,
+            cell,
+            hp: 500,
+            seen: view.frame.wrapping_add(1),
+            building: true,
+            lost: false,
+            cargo: Vec::new(),
+        };
+        let mut memory = Memory::default();
+        memory.objects.insert(1, remembered((19, 8)));
+        memory.objects.insert(2, remembered((20, 8)));
+        let mut destroyed_at = Vec::new();
+
+        let forgotten = view.remember(&sim, &profiles, &mut memory, 300, &mut destroyed_at);
+
+        assert_eq!(forgotten, [(building, (19, 8))]);
+        assert!(!memory.objects.contains_key(&1));
+        assert!(memory.objects.contains_key(&2));
+        assert_eq!(memory.destroyed, 1000);
+        assert_eq!(destroyed_at, [(19, 8)]);
     }
 }
 

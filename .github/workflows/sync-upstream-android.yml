@@ -311,6 +311,8 @@ jobs:
           index=$((index + 1))
           if python -m tools.cargo_run -- test --locked -p vera20k-core --lib -- sim::vera_commander::army::tests::; then :; else failures+=("filter-$index"); fi
           index=$((index + 1))
+          if python -m tools.cargo_run -- test --locked -p vera20k-core --lib -- sim::vera_commander::view::tests::; then :; else failures+=("filter-$index"); fi
+          index=$((index + 1))
           if python -m tools.cargo_run -- test --locked -p vera20k-core --lib --features dev-overlays,test-support -- sim::radio::contacts::tests::sparse_contacts_avoid_default_allocation_and_roundtrip; then :; else failures+=("filter-$index"); fi
           index=$((index + 1))
           if python -m tools.cargo_run -- test --locked -p vera20k-core --lib --features dev-overlays,test-support -- sim::passenger::tests::sparse_passenger_role_avoids_default_storage_and_roundtrips; then :; else failures+=("filter-$index"); fi
