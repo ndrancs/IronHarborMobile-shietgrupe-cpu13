@@ -73,10 +73,12 @@ class FleetCommandLauncherTest {
 
         openPage(activity, "Settings")
         assertTrue(findText(activity.window.decorView, "Crimson Command") != null)
-        findText(activity.window.decorView, "APPLY  /  AZURE STRIKE")?.performClick()
+        val azureThemeButton = findText(activity.window.decorView, "APPLY  /  AZURE STRIKE")
+        assertNotNull(azureThemeButton)
+        val themeClickHandled = azureThemeButton?.performClick() == true
         Shadows.shadowOf(Looper.getMainLooper()).idle()
-        assertTrue(app.getSharedPreferences("ironharbor_appearance", Application.MODE_PRIVATE)
-            .getString("theme", null) == "azure")
+        val savedTheme = app.getSharedPreferences("ironharbor_appearance", Application.MODE_PRIVATE).getString("theme", null)
+        assertTrue("theme click handled=$themeClickHandled, saved=$savedTheme", savedTheme == "azure")
         assertTrue(findText(activity.window.decorView, "TOUCH GESTURES & FLOATING HUD") != null)
         capture(activity.window.decorView, screenshots.resolve("fleet-command-settings.png"))
 
