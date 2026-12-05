@@ -127,7 +127,12 @@ pub(crate) fn track(view: &View, profiles: &Profiles, old: &[EnemyGroup]) -> Vec
         let first = top(&mut root, index);
         clusters.entry(first).or_default().push(unit);
     }
-    let seen_now: BTreeSet<u64> = units.iter().map(|unit| unit.id).collect();
+    // Tracking can run for every due Brutal commander. Keep membership in one
+    // contiguous allocation instead of a node allocation per visible unit;
+    // sort/dedup preserves the exact set semantics of the former BTreeSet.
+    let mut seen_now: Vec<u64> = units.iter().map(|unit| unit.id).collect();
+    seen_now.sort_unstable();
+    seen_now.dedup();
     let mut followed = vec![false; old.len()];
     let mut groups = Vec::new();
     for members in clusters.values() {
@@ -194,7 +199,10 @@ pub(crate) fn track(view: &View, profiles: &Profiles, old: &[EnemyGroup]) -> Vec
         if !followed[index]
             && group.seen != frame
             && frame.saturating_sub(group.seen) <= GROUP_KEEP
-            && !group.members.iter().any(|id| seen_now.contains(id))
+            && !group
+                .members
+                .iter()
+                .any(|id| seen_now.binary_search(id).is_ok())
         {
             groups.push(group.clone());
         }

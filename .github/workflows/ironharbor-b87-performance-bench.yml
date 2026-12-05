@@ -1,0 +1,119 @@
+name: IronHarbor B87 source performance comparison
+
+on:
+  workflow_dispatch:
+    inputs:
+      ticks:
+        description: Frames per 20k-unit scale-battle run
+        type: string
+        default: '900'
+        required: true
+      runs:
+        description: Repeated runs per source and worker-pool size
+        type: string
+        default: '3'
+        required: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ironharbor-b87-performance-bench-${{ github.ref_name }}
+  cancel-in-progress: false
+
+jobs:
+  compare:
+    name: Shipping simulation benchmark on one runner
+    runs-on: ubuntu-latest
+    timeout-minutes: 240
+    env:
+      RETAIL_GAME_DATA_URL: ${{ secrets.RETAIL_GAME_DATA_URL }}
+      BENCH_TICKS: ${{ inputs.ticks }}
+      BENCH_RUNS: ${{ inputs.runs }}
+    steps:
+      - name: Check out candidate and comparison history
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          ref: ${{ github.ref_name }}
+          fetch-depth: 0
+
+      - name: Set up Python
+        uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6.3.0
+        with:
+          python-version: '3.12'
+
+      - name: Set up Rust
+        uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # stable
+        with:
+          toolchain: stable
+
+      - name: Restore Rust build cache
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          shared-key: ironharbor-b87-scale-benchmark
+          cache-directories: target
+
+      - name: Set up sccache
+        uses: mozilla-actions/sccache-action@v0.0.9
+
+      - name: Enable compiler cache
+        shell: bash
+        run: |
+          echo "RUSTC_WRAPPER=sccache" >> "$GITHUB_ENV"
+          echo "SCCACHE_GHA_ENABLED=true" >> "$GITHUB_ENV"
+          echo "CARGO_INCREMENTAL=0" >> "$GITHUB_ENV"
+
+      - name: Fetch retail test data
+        run: python -m tools.ci_retail_data
+
+      - name: Compare B81, B85, B86 and this B87 source
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/ironharbor-b87-bench"
+          b87_sha="$(git rev-parse HEAD)"
+          while IFS=: read -r label sha; do
+            echo "### $label ($sha)" | tee -a "$GITHUB_STEP_SUMMARY"
+            git checkout --detach "$sha"
+            python -m tools.scale_bench sim \
+              --runs "$BENCH_RUNS" \
+              --ticks "$BENCH_TICKS" \
+              --pools all,4 \
+              --json "$RUNNER_TEMP/ironharbor-b87-bench/$label.json"
+            python - "$RUNNER_TEMP/ironharbor-b87-bench/$label.json" "$label" "$sha" <<'PY'
+          import json
+          import sys
+          from pathlib import Path
+
+          path = Path(sys.argv[1])
+          label, sha = sys.argv[2:]
+          report = json.loads(path.read_text())
+          report['comparison_label'] = label
+          report['expected_source_sha'] = sha
+          report['checked_out_source_sha'] = report.get('commit')
+          path.write_text(json.dumps(report, indent=2) + '\n')
+          if report.get('commit') != sha or report.get('dirty'):
+              raise SystemExit(f'{label}: benchmark source identity mismatch or dirty tree')
+          PY
+            {
+              echo ""
+              echo '```json'
+              cat "$RUNNER_TEMP/ironharbor-b87-bench/$label.json"
+              echo '```'
+            } >> "$GITHUB_STEP_SUMMARY"
+          done <<EOF
+          B81:4e5b53739570afddd73799d249528924a97c7270
+          B85:0f7eb52b77463c9f1f2eccd0b3ce4262939e2ef2
+          B86:3f162997d9dbd622efbe63687ce9494f71f168ea
+          B87:$b87_sha
+          EOF
+          git checkout --detach "$b87_sha"
+          sccache --show-stats || true
+
+      - name: Upload comparison reports
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: ironharbor-b87-source-performance-${{ github.sha }}
+          path: ${{ runner.temp }}/ironharbor-b87-bench/*.json
+          if-no-files-found: error
+          retention-days: 30
