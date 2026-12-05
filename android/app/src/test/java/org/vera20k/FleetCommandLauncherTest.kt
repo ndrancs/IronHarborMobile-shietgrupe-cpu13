@@ -9,6 +9,7 @@ import android.os.Looper
 import android.view.View
 import android.view.ViewGroup
 import android.widget.EditText
+import android.widget.ScrollView
 import android.widget.TextView
 import androidx.test.core.app.ApplicationProvider
 import org.junit.Assert.assertNotNull
@@ -38,7 +39,7 @@ class FleetCommandLauncherTest {
         awaitLauncherCatalog(activity)
         dismissFirstRunSupportPrompt()
         val screenshots = screenshotDirectory()
-        capture(activity.window.decorView, screenshots.resolve("fleet-command-home.png"))
+        capture(launcherPageBody(activity), screenshots.resolve("fleet-command-home.png"))
         assertTrue(findDescription(activity.window.decorView, "Build version 0.4.5 B84-MIGRATION") != null)
 
         findDescription(activity.window.decorView, "Create a deployment profile")?.performClick()
@@ -69,7 +70,7 @@ class FleetCommandLauncherTest {
         openPage(activity, "Mods")
         assertTrue(findText(activity.window.decorView, "Deployment orders") != null)
         assertTrue(findText(activity.window.decorView, "QA Vanilla RA2") != null)
-        capture(activity.window.decorView, screenshots.resolve("fleet-command-deployments.png"))
+        capture(launcherPageBody(activity), screenshots.resolve("fleet-command-deployments.png"))
 
         openPage(activity, "Settings")
         assertTrue(findText(activity.window.decorView, "Crimson Command") != null)
@@ -80,7 +81,7 @@ class FleetCommandLauncherTest {
         val savedTheme = app.getSharedPreferences("ironharbor_appearance", Application.MODE_PRIVATE).getString("theme", null)
         assertTrue("theme click handled=$themeClickHandled, saved=$savedTheme", savedTheme == "azure")
         assertTrue(findText(activity.window.decorView, "TOUCH GESTURES & FLOATING HUD") != null)
-        capture(activity.window.decorView, screenshots.resolve("fleet-command-settings.png"))
+        capture(launcherPageBody(activity), screenshots.resolve("fleet-command-settings.png"))
 
         findText(activity.window.decorView, "TOUCH GESTURES & FLOATING HUD")?.performClick()
         Shadows.shadowOf(Looper.getMainLooper()).idle()
@@ -89,7 +90,7 @@ class FleetCommandLauncherTest {
         listOf("Maps", "Music", "Diagnostics", "Files", "About").forEach { destination ->
             openPage(activity, destination)
             assertTrue("$destination page is reachable", findText(activity.window.decorView, destination) != null)
-            if (destination == "Diagnostics") capture(activity.window.decorView, screenshots.resolve("fleet-command-diagnostics.png"))
+            if (destination == "Diagnostics") capture(launcherPageBody(activity), screenshots.resolve("fleet-command-diagnostics.png"))
         }
 
         openHub(activity)
@@ -99,7 +100,7 @@ class FleetCommandLauncherTest {
             val settingsTarget = findDescription(view, "Open Settings")
             val minHeightDp = (settingsTarget?.minimumHeight ?: 0) / view.resources.displayMetrics.density
             assertTrue("command buttons keep a 48 dp touch target", minHeightDp >= 48f)
-            capture(view, screenshots.resolve("fleet-command-hub.png"))
+            capture(findView(view, ScrollView::class.java) ?: view, screenshots.resolve("fleet-command-hub.png"))
             findText(view, "CLOSE COMMAND HUB")?.performClick()
         }
     }
@@ -169,26 +170,29 @@ class FleetCommandLauncherTest {
     }
 
     private fun capture(view: View, destination: Path) {
-        val content = view.findViewById<View>(android.R.id.content)
-        val target = (content as? ViewGroup)?.let { if (it.childCount > 0) it.getChildAt(0) else it } ?: view
-        val density = target.resources.displayMetrics.density
+        val density = view.resources.displayMetrics.density
         val width = (393 * density).toInt()
         val height = (873 * density).toInt()
-        target.measure(
+        view.measure(
             View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY),
             View.MeasureSpec.makeMeasureSpec(height, View.MeasureSpec.EXACTLY),
         )
-        target.layout(0, 0, width, height)
+        view.layout(0, 0, width, height)
         val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
-        target.draw(Canvas(bitmap))
+        view.draw(Canvas(bitmap))
         val sampledColors = buildSet {
             for (y in height / 40 until height step height / 20) {
                 for (x in width / 20 until width step width / 10) add(bitmap.getPixel(x, y))
             }
         }
-        assertTrue("screenshot should render the launcher view tree", sampledColors.size > 8)
         File(destination.toUri()).outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
+        assertTrue("screenshot should render the launcher view tree", sampledColors.size > 8)
         bitmap.recycle()
+    }
+
+    private fun launcherPageBody(activity: LauncherActivity): View {
+        val field = LauncherActivity::class.java.getDeclaredField("pageBody").apply { isAccessible = true }
+        return field.get(activity) as View
     }
 }
 
