@@ -10,7 +10,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [35], manifest = "src/test/AndroidManifest.xml")
+@Config(sdk = [35], manifest = "android/app/src/test/AndroidManifest.xml")
 class AdvancedDiagnosticsSettingsTest {
     private val application = ApplicationProvider.getApplicationContext<Application>()
 

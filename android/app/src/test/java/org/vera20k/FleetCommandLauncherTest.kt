@@ -23,7 +23,7 @@ import java.nio.file.Files
 import java.nio.file.Path
 
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [35], qualifiers = "w393dp-h873dp-xhdpi", manifest = "src/test/AndroidManifest.xml")
+@Config(sdk = [35], qualifiers = "w393dp-h873dp-xhdpi", manifest = "android/app/src/test/AndroidManifest.xml")
 class FleetCommandLauncherTest {
     @Test
     fun nativeCommandDeckProfilesThemesAndCoreSectionsAreReachable() {
