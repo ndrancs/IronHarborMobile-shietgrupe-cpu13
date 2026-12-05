@@ -5,6 +5,7 @@ import android.app.Application
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.os.Environment
+import android.os.Looper
 import android.view.View
 import android.view.ViewGroup
 import android.widget.EditText
@@ -16,6 +17,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.Implementation
 import org.robolectric.annotation.Implements
@@ -33,6 +35,7 @@ class FleetCommandLauncherTest {
         listOf("ironharbor_support_prompt", "ironharbor_appearance", "ironharbor_deployments")
             .forEach { app.getSharedPreferences(it, Application.MODE_PRIVATE).edit().clear().commit() }
         val activity = Robolectric.buildActivity(LauncherActivity::class.java).setup().get()
+        awaitLauncherCatalog(activity)
         dismissFirstRunSupportPrompt()
         val screenshots = screenshotDirectory()
         capture(activity.window.decorView, screenshots.resolve("fleet-command-home.png"))
@@ -103,6 +106,15 @@ class FleetCommandLauncherTest {
     private fun dismissFirstRunSupportPrompt() {
         val dialog = ShadowAlertDialog.getLatestAlertDialog() ?: return
         findText(dialog.window?.decorView, "MAYBE LATER")?.performClick()
+    }
+
+    private fun awaitLauncherCatalog(activity: LauncherActivity) {
+        val deadline = System.nanoTime() + java.util.concurrent.TimeUnit.SECONDS.toNanos(5)
+        while (findText(activity.window.decorView, "Vanilla YR") == null && System.nanoTime() < deadline) {
+            Shadows.shadowOf(Looper.getMainLooper()).idle()
+            Thread.sleep(10)
+        }
+        assertNotNull("launcher catalog should finish loading before profile interaction", findText(activity.window.decorView, "Vanilla YR"))
     }
 
     private fun findDescription(root: View?, description: String): View? {
