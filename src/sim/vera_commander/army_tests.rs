@@ -103,6 +103,25 @@ fn engineer_at(id: u64, cell: (u16, u16)) -> Own {
     }
 }
 
+#[test]
+fn cached_orders_are_pruned_against_the_sorted_own_view() {
+    let mut state = ArmyState::default();
+    for id in 1..=5 {
+        state.orders.insert(
+            id,
+            LastOrder {
+                kind: MOVE,
+                target: id,
+                frame: 10,
+            },
+        );
+    }
+
+    retain_live_orders(&mut state, &[engineer_at(2, (2, 0)), engineer_at(4, (4, 0))]);
+
+    assert_eq!(state.orders.keys().copied().collect::<Vec<_>>(), [2, 4]);
+}
+
 fn huts_view(frame: u32, own: Vec<Own>, huts: Vec<(u64, (u16, u16))>) -> View {
     View {
         sight: Default::default(),

@@ -101,6 +101,16 @@ const ENTER: u8 = 5;
 const DEPLOY: u8 = 6;
 const FIRE_CELL: u8 = 7;
 
+/// Drop cached orders for units that left the commander's house.
+/// `View::read` collects `own` from `EntityStore::values()`, whose iteration
+/// is ascending by stable id, so binary search avoids a full unit scan for
+/// every cached order while preserving the same membership result.
+fn retain_live_orders(state: &mut ArmyState, own: &[Own]) {
+    state
+        .orders
+        .retain(|id, _| own.binary_search_by_key(id, |unit| unit.id).is_ok());
+}
+
 /// A leg of a transport's trip.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub(crate) enum Leg {
@@ -1572,9 +1582,7 @@ pub(crate) fn think(
         state.distrust = (state.distrust - DISTRUST_STEP).max(0);
         state.doubt_frame = frame;
     }
-    state
-        .orders
-        .retain(|id, _| view.own.iter().any(|object| object.id == *id));
+    retain_live_orders(state, &view.own);
     state.avoid.retain(|&(_, until)| frame < until);
     state.stalled.retain(|id| memory.objects.contains_key(id));
     state

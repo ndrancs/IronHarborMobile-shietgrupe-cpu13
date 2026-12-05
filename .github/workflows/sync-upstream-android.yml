@@ -274,7 +274,7 @@ jobs:
           sudo apt-get update
           sudo apt-get install --yes --no-install-recommends pkg-config libasound2-dev
 
-      - name: Run focused storage, renderer, mod, and input regressions
+      - name: Run focused engine regressions
         if: steps.regression-cache.outputs.cache-hit != 'true'
         shell: bash
         run: |
@@ -308,6 +308,8 @@ jobs:
           if python -m tools.cargo_run -- test --locked -p vera20k-core --lib --features dev-overlays,test-support -- sim::overlay_grid::tests::; then :; else failures+=("filter-$index"); fi
           index=$((index + 1))
           if python -m tools.cargo_run -- test --locked -p vera20k-core --lib --features dev-overlays,test-support -- sim::world::world_spawn::construction::sparse_building_facts_keep_the_original_type_facts_wire_layout; then :; else failures+=("filter-$index"); fi
+          index=$((index + 1))
+          if python -m tools.cargo_run -- test --locked -p vera20k-core --lib -- sim::vera_commander::army_tests::; then :; else failures+=("filter-$index"); fi
           index=$((index + 1))
           if python -m tools.cargo_run -- test --locked -p vera20k-core --lib --features dev-overlays,test-support -- sim::radio::contacts::tests::sparse_contacts_avoid_default_allocation_and_roundtrip; then :; else failures+=("filter-$index"); fi
           index=$((index + 1))

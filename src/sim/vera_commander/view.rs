@@ -219,6 +219,7 @@ pub(crate) struct View {
     pub frame: u32,
     pub owner: InternedId,
     pub enemies: Vec<InternedId>,
+    /// This house's entities in ascending stable id order.
     pub own: Vec<Own>,
     pub seen: Vec<Seen>,
     pub base_center: (u16, u16),

@@ -79,11 +79,25 @@ set semantics even if malformed or future view construction repeats an ID.
 All commander decision order, score calculations, command emission, timers,
 RNG use, snapshot state, hashes, multiplayer rules and playback remain unchanged.
 
-The expected improvement is fewer heap allocations and better cache locality
-during commander group retention checks, especially when several Brutal houses
-think together. No numeric speedup is claimed until a repeatable benchmark runs.
-The existing `groups` regression tests exercise grouping, follow-up history and
+`army.rs::think` also prunes remembered orders against the current own-unit
+view. The old nested scan was O(orders × own units) on every due commander
+think. `View::read` collects `own` from `EntityStore::values()` in ascending
+stable-ID order, so pruning now uses binary search in O(orders × log own units)
+without another allocation. It keeps the same orders and BTreeMap iteration
+order; it does not change decisions, commands, timers, RNG, or synchronized
+state. The focused AI regression covers retaining live orders and removing
+stale ones. The Android Actions engine gate now runs the commander test group.
+
+These changes target large Brutal-AI battles; no numeric speedup is claimed
+until the release-mode benchmark runs with the authorized retail fixture. The
+existing `groups` regression tests exercise grouping, follow-up history and
 the case where a previously unseen unit returns in another group.
+
+The GitHub benchmark workflow reached its retail-data prerequisite but the
+repository has no `RETAIL_GAME_DATA_URL` secret. Run `47490806277` therefore
+produced no benchmark numbers. The owner has been asked to configure the secret
+or identify another approved fixture source; no substitute fixture is treated
+as equivalent to the retail 20,000-unit battle.
 
 No render-resolution or FSR control is added: B86 has no complete internal
 render-target scaling path that keeps native-resolution UI independent. A fake
