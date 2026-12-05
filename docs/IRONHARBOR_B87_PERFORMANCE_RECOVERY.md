@@ -94,17 +94,20 @@ existing `groups` regression tests exercise grouping, follow-up history and
 the case where a previously unseen unit returns in another group.
 
 The GitHub benchmark workflow reached its retail-data prerequisite but the
-repository has no `RETAIL_GAME_DATA_URL` secret. Run `47490806277` therefore
-produced no benchmark numbers. The owner has been asked to configure the secret
-or identify another approved fixture source; no substitute fixture is treated
-as equivalent to the retail 20,000-unit battle. To avoid repeated setup-only
-failures, subsequent push runs require a `[b87-bench]` commit marker; after the
-secret is configured, update the workflow file in a marker commit to run it.
+repository has no `RETAIL_GAME_DATA_URL` secret. Runs `47490806277` and
+`47492594492` therefore produced no benchmark numbers. The owner has been asked
+to configure the secret or identify another approved fixture source; no
+substitute fixture is treated as equivalent to the retail 20,000-unit battle.
+To avoid repeated setup-only failures, subsequent push runs require a
+`[b87-bench]` commit marker; after the secret is configured, update the
+workflow file in a marker commit to run it.
 
-No render-resolution or FSR control is added: B86 has no complete internal
-render-target scaling path that keeps native-resolution UI independent. A fake
-setting would misrepresent actual GPU work. FSR 1 remains deferred until a real
-scaled scene target can be validated on device.
+No render-resolution or FSR control is added to B87 yet. An older uncommitted
+experiment does lower the tactical color and depth targets, but it also leaves
+some in-game interface artwork and overlays in the reduced composition. It
+therefore does not meet the native-resolution UI requirement, and it has no
+device validation. FSR 1 remains deferred until a complete scaled-scene path
+preserves UI and is measured on device.
 
 ## Validation and device comparison
 
@@ -117,8 +120,10 @@ fingerprint. The ARM64 artifact is signed with the existing persistent key.
 
 The owner has also reported that the newest VERA20K performance APK feels very
 good. Treat B81 and that APK as two separate owner-confirmed device anchors.
-Before using the VERA20K build as a numerical comparator, record its source SHA,
-version, renderer and device workload; none was included with the B87 request.
+The [public VERA20K v0.4.5 release](https://github.com/YuriPlanet/vera20k/releases/tag/v0.4.5)
+contains desktop packages but no Android APK. Before using the owner-tested
+Android build as a numerical comparator, record its source SHA, version,
+renderer and device workload; those details were not included with the request.
 
 For device testing, install B81, the exact VERA20K performance APK, B85, B86 and
 B87 on the same Xiaomi 2412DPC0AG. Keep refresh rate, game speed,
