@@ -124,6 +124,10 @@ The [public VERA20K v0.4.5 release](https://github.com/YuriPlanet/vera20k/releas
 contains desktop packages but no Android APK. Before using the owner-tested
 Android build as a numerical comparator, record its source SHA, version,
 renderer and device workload; those details were not included with the request.
+The latest fork prerelease explicitly labeled `perf` is B80 from Actions run
+`47181130759` (source `498ea572cc97e30f7380f80eab0450bb25f4b19a`). It is a
+candidate comparator, but the owner has not confirmed that this is the APK they
+tested.
 
 For device testing, install B81, the exact VERA20K performance APK, B85, B86 and
 B87 on the same Xiaomi 2412DPC0AG. Keep refresh rate, game speed,
