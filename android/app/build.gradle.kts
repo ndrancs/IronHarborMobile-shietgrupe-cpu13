@@ -93,6 +93,10 @@ android {
         targetCompatibility = JavaVersion.VERSION_17
     }
 
+    testOptions {
+        unitTests.isIncludeAndroidResources = true
+    }
+
     packaging {
         // Keep the .so uncompressed and mapped from the APK
         // (extractNativeLibs="false" in the manifest).
