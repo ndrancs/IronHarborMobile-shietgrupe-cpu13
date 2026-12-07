@@ -6,12 +6,9 @@ import java.io.FileOutputStream
 import java.io.IOException
 import java.io.InputStream
 import java.nio.charset.StandardCharsets
-import java.nio.file.FileVisitResult
 import java.nio.file.Files
 import java.nio.file.Path
-import java.nio.file.SimpleFileVisitor
 import java.nio.file.StandardCopyOption
-import java.nio.file.attribute.BasicFileAttributes
 import java.util.concurrent.atomic.AtomicReference
 import java.util.zip.ZipException
 import java.util.zip.ZipInputStream
@@ -124,7 +121,7 @@ internal class AssetImportJob private constructor() : AutoCloseable {
                 installedGame
             }
         } finally {
-            if (!published) deleteTree(current)
+            if (!published) ManagedFiles.deleteTree(current)
         }
     }
 
@@ -140,7 +137,7 @@ internal class AssetImportJob private constructor() : AutoCloseable {
             .filter { it.isDirectory && it.name.startsWith(STAGING_PREFIX) }
         for (leftover in leftovers) {
             try {
-                deleteTree(leftover.toPath())
+                ManagedFiles.deleteTree(leftover.toPath())
             } catch (_: IOException) {
                 // What stays costs only space, and the free-space check says so.
             }
@@ -256,17 +253,7 @@ internal class AssetImportJob private constructor() : AutoCloseable {
         @JvmStatic
         @Throws(IOException::class)
         fun child(directory: File, name: String): File {
-            if (name.isEmpty() || name == "." || name == ".." ||
-                name.indexOf('/') >= 0 || name.indexOf('\\') >= 0 || name.indexOf('\u0000') >= 0 ||
-                File(name).isAbsolute
-            ) {
-                throw IOException("Invalid file name in the chosen folder")
-            }
-            val child = File(directory, name).canonicalFile
-            if (directory.canonicalFile != child.parentFile) {
-                throw IOException("File escapes the import folder")
-            }
-            return child
+            return ManagedFiles.child(directory, name)
         }
 
         /**
@@ -325,29 +312,5 @@ internal class AssetImportJob private constructor() : AutoCloseable {
             throw IOException("that ZIP has no " + closest.joinToString(" or "))
         }
 
-        @Throws(IOException::class)
-        private fun deleteTree(root: Path) {
-            Files.walkFileTree(
-                root,
-                object : SimpleFileVisitor<Path>() {
-                    override fun visitFile(
-                        file: Path,
-                        attributes: BasicFileAttributes,
-                    ): FileVisitResult {
-                        Files.delete(file)
-                        return FileVisitResult.CONTINUE
-                    }
-
-                    override fun postVisitDirectory(
-                        directory: Path,
-                        error: IOException?,
-                    ): FileVisitResult {
-                        if (error != null) throw error
-                        Files.delete(directory)
-                        return FileVisitResult.CONTINUE
-                    }
-                },
-            )
-        }
     }
 }

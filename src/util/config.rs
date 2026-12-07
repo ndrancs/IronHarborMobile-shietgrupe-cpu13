@@ -615,6 +615,110 @@ pub fn set_paths_key(contents: &str, key: &str, value: &str) -> String {
     text
 }
 
+/// Set the engine-supported INI profile while preserving unrelated config.
+pub fn set_ini_profile(contents: &str, profile: crate::util::ini_roots::IniProfile) -> String {
+    let name = match profile {
+        crate::util::ini_roots::IniProfile::Yr => "yr",
+        crate::util::ini_roots::IniProfile::Auto => "auto",
+        crate::util::ini_roots::IniProfile::Ra2 => "ra2",
+        crate::util::ini_roots::IniProfile::Mo => "mo",
+        crate::util::ini_roots::IniProfile::Custom => "custom",
+    };
+    let contents = set_config_string_key(contents, "ini", "profile", name);
+    if profile == crate::util::ini_roots::IniProfile::Custom {
+        edit_custom_ini_keys(&contents, true)
+    } else {
+        edit_custom_ini_keys(&contents, false)
+    }
+}
+
+fn edit_custom_ini_keys(contents: &str, activate: bool) -> String {
+    let newline = if contents.contains("\r\n") { "\r\n" } else { "\n" };
+    let mut section = "";
+    let mut lines = Vec::new();
+    for line in contents.lines() {
+        let trimmed = line.trim();
+        if trimmed.starts_with('[') {
+            section = section_name(trimmed).unwrap_or_default();
+            lines.push(line.to_owned());
+            continue;
+        }
+        if section == "ini" {
+            let commented = trimmed.strip_prefix('#').map(str::trim);
+            let candidate = if activate { commented.unwrap_or(trimmed) } else { trimmed };
+            let key = candidate.split_once('=').map(|(key, _)| key.trim());
+            if matches!(key, Some("rules" | "art" | "ai")) {
+                if activate && commented.is_some() {
+                    lines.push(candidate.to_owned());
+                    continue;
+                }
+                if !activate && !trimmed.starts_with('#') {
+                    lines.push(format!("# {line}"));
+                    continue;
+                }
+            }
+        }
+        lines.push(line.to_owned());
+    }
+    let mut text = lines.join(newline);
+    if contents.ends_with('\n') || !contents.is_empty() {
+        text.push_str(newline);
+    }
+    text
+}
+
+fn set_config_string_key(contents: &str, target_section: &str, key: &str, value: &str) -> String {
+    let contents = contents.strip_prefix('\u{feff}').unwrap_or(contents);
+    let newline = if contents.contains("\r\n") { "\r\n" } else { "\n" };
+    let mut lines: Vec<String> = contents.lines().map(str::to_owned).collect();
+    let mut section = "";
+    let mut header = None;
+    let mut assigned = None;
+    let mut example = None;
+    for (index, line) in lines.iter().enumerate() {
+        let trimmed = line.trim();
+        if trimmed.starts_with('[') {
+            section = section_name(trimmed).unwrap_or_default();
+            if section == target_section && header.is_none() {
+                header = Some(index);
+            }
+            continue;
+        }
+        if section != target_section {
+            continue;
+        }
+        let candidate = trimmed.strip_prefix('#').map(str::trim).unwrap_or(trimmed);
+        if candidate.split_once('=').is_some_and(|(name, _)| name.trim() == key) {
+            if trimmed.starts_with('#') {
+                example.get_or_insert(index);
+            } else {
+                assigned = Some(index);
+            }
+        }
+    }
+    let replacement = format!("{key} = {}", basic_string(value));
+    if let Some(index) = assigned.or(example) {
+        lines[index] = replacement;
+    } else if let Some(index) = header {
+        let insert_at = lines[index + 1..]
+            .iter()
+            .position(|line| line.trim().starts_with('['))
+            .map_or(lines.len(), |offset| index + 1 + offset);
+        lines.insert(insert_at, replacement);
+    } else {
+        if !lines.is_empty() && !lines.last().is_some_and(String::is_empty) {
+            lines.push(String::new());
+        }
+        lines.push(format!("[{target_section}]"));
+        lines.push(replacement);
+    }
+    let mut text = lines.join(newline);
+    if contents.ends_with('\n') || !contents.is_empty() {
+        text.push_str(newline);
+    }
+    text
+}
+
 /// The name in a `[section]` header line, or None when it is unterminated.
 fn section_name(line: &str) -> Option<&str> {
     let header = line.split('#').next().unwrap_or_default().trim_end();
@@ -742,29 +846,52 @@ impl std::fmt::Display for ConfigFileError {
     }
 }
 
-/// Where [`GameConfig::load_from`] looks for config.toml, in order: the
-/// working directory, then beside the executable. Android looks in the app's
-/// own data directory in place of the executable's: a launcher's run
-/// directory is the working directory for one match and its config.toml wins,
-/// and a run directory without one plays the app's own imported game folder.
+/// Where [`GameConfig::load_from`] looks for config.toml. Desktop checks the
+/// working directory, then beside the executable. Android keeps a prepared
+/// run's local file first; interactive launches prefer `Config/config.toml`
+/// in SharedDataRoot, then its root-level legacy file, and never probes
+/// `app_process`'s system directory.
 fn config_candidates(working_dir: &Path, executable: &Path) -> Result<Vec<PathBuf>> {
-    let mut candidates = vec![working_dir.join(CONFIG_FILE_NAME)];
-    // Android's executable is the system's app_process, in a folder an app
-    // may not read: reading a missing config.toml there returns permission
-    // denied instead of not found, stopping startup on a fresh install
-    // (`load_from`).
     #[cfg(target_os = "android")]
-    {
-        let _ = executable;
-        if let Some(data_dir) = crate::util::platform_dir::get() {
-            let own = data_dir.join(CONFIG_FILE_NAME);
-            if !candidates.contains(&own) {
-                candidates.push(own);
+    let app_data_dir = crate::util::platform_dir::get();
+    #[cfg(not(target_os = "android"))]
+    let app_data_dir: Option<PathBuf> = None;
+    config_candidates_for(working_dir, executable, app_data_dir.as_deref())
+}
+
+fn config_candidates_for(
+    working_dir: &Path,
+    executable: &Path,
+    app_data_dir: Option<&Path>,
+) -> Result<Vec<PathBuf>> {
+    let working = working_dir.join(CONFIG_FILE_NAME);
+    let mut candidates = Vec::with_capacity(4);
+    if let Some(data_dir) = app_data_dir {
+        if working_dir != data_dir {
+            candidates.push(working.clone());
+        }
+        for path in [
+            data_dir.join("Config").join(CONFIG_FILE_NAME),
+            data_dir.join(CONFIG_FILE_NAME),
+        ] {
+            if !candidates.contains(&path) {
+                candidates.push(path);
             }
         }
     }
+    if !candidates.contains(&working) {
+        candidates.push(working);
+    }
     #[cfg(not(target_os = "android"))]
-    candidates.push(retail_asset_root_from_executable(executable)?.join(CONFIG_FILE_NAME));
+    {
+        let root = retail_asset_root_from_executable(executable)?;
+        let executable_config = root.join(CONFIG_FILE_NAME);
+        if !candidates.contains(&executable_config) {
+            candidates.push(executable_config);
+        }
+    }
+    #[cfg(target_os = "android")]
+    let _ = executable;
     Ok(candidates)
 }
 

@@ -27,6 +27,7 @@ use jni::objects::{JObject, JString};
 use jni::sys::jstring;
 use winit::platform::android::EventLoopBuilderExtAndroid;
 
+mod ironharbor_jni;
 mod touch_hud;
 
 /// Run `f` with the activity this process belongs to.
@@ -1130,7 +1131,12 @@ fn android_main(app: AndroidApp) {
     // both the working directory and the settings folder, so logs, config.toml,
     // VERA.INI, saves and replays all persist there.
     let data_dir = app.internal_data_path();
-    match app.internal_data_path() {
+    let effective_data_dir = data_dir.as_ref().and_then(|internal| {
+        ironharbor_jni::android_user_data_root(internal)
+            .ok()
+            .flatten()
+    }).or_else(|| data_dir.clone());
+    match effective_data_dir {
         Some(dir) => {
             if let Err(error) = vera20k::entry::adopt_android_data_dir(&dir) {
                 eprintln!("cannot use the app data directory: {error:#}");
