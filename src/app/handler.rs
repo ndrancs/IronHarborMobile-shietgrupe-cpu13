@@ -2581,6 +2581,19 @@ fn pump_android_pointer(app: &mut App, event_loop: &ActiveEventLoop) {
     }
 }
 
+#[cfg(target_os = "android")]
+fn pump_android_hud(app: &mut App) {
+    for (group, held) in crate::app::android_hud::take_control_groups() {
+        let Some(state) = app.state.as_mut() else {
+            continue;
+        };
+        if state.frontend.screen == GameScreen::InGame && !state.match_state.paused() {
+            dispatch::handle_android_hud_control_group(state, group, held);
+            state.platform.window.request_redraw();
+        }
+    }
+}
+
 impl ApplicationHandler for App {
     fn new_events(&mut self, _event_loop: &ActiveEventLoop, _cause: winit::event::StartCause) {
         if let Some(job) = self.pending_initialization.as_mut() {
@@ -2592,6 +2605,8 @@ impl ApplicationHandler for App {
         // not a frame behind the system one.
         #[cfg(target_os = "android")]
         pump_android_pointer(self, _event_loop);
+        #[cfg(target_os = "android")]
+        pump_android_hud(self);
     }
 
     /// The activity's pointer and BACK wakes. `new_events` does not run for a
@@ -2600,6 +2615,7 @@ impl ApplicationHandler for App {
     #[cfg(target_os = "android")]
     fn user_event(&mut self, event_loop: &ActiveEventLoop, (): ()) {
         pump_android_pointer(self, event_loop);
+        pump_android_hud(self);
         if let Some(state) = self.state.as_ref() {
             state.platform.window.request_redraw();
         }
@@ -2914,7 +2930,8 @@ impl ApplicationHandler for App {
                 #[cfg(target_os = "android")]
                 if let Some(factor) = pinch
                     && let Some(state) = self.state.as_mut()
-                    && crate::app::mobile_hud::gestures(state)
+                    && (crate::app::mobile_hud::gestures(state)
+                        || crate::app::input::android_hud::gestures(state))
                     && crate::app::input::camera::cursor_over_battlefield(
                         &state.platform,
                         &state.renderer,

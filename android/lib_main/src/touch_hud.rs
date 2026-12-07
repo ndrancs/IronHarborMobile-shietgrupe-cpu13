@@ -1,5 +1,5 @@
 use jni::objects::{JObject, JString};
-use jni::sys::{jintArray, jstring};
+use jni::sys::{jboolean, jint, jintArray, jstring};
 use jni::{JNIEnv, NativeMethod};
 use vera20k::touch_hud::{self, Picture};
 
@@ -9,7 +9,7 @@ pub(crate) fn install() -> bool {
             env.register_native_methods(
                 class,
                 &[
-                    method("nativeHudReady", "()V", ready as *mut _),
+                    method("nativeHudReady", "(Z)V", ready as *mut _),
                     method("nativeHudState", "()Ljava/lang/String;", state as *mut _),
                     method(
                         "nativeHudCommand",
@@ -21,6 +21,7 @@ pub(crate) fn install() -> bool {
                         "(Ljava/lang/String;)[I",
                         picture as *mut _,
                     ),
+                    method("nativeHudControlGroup", "(IZ)Z", control_group as *mut _),
                 ],
             )
         });
@@ -35,6 +36,21 @@ pub(crate) fn install() -> bool {
     .unwrap_or(false)
 }
 
+extern "system" fn control_group(
+    _env: JNIEnv,
+    _activity: JObject,
+    group: jint,
+    held: jboolean,
+) -> jboolean {
+    let Some(wake) = vera20k::app::android_hud::push_control_group(group, held != 0) else {
+        return 0;
+    };
+    if wake && let Some(proxy) = super::POINTER_WAKE.get() {
+        let _ = proxy.send_event(());
+    }
+    1
+}
+
 fn method(name: &str, sig: &str, fn_ptr: *mut std::ffi::c_void) -> NativeMethod {
     NativeMethod {
         name: name.into(),
@@ -43,8 +59,10 @@ fn method(name: &str, sig: &str, fn_ptr: *mut std::ffi::c_void) -> NativeMethod 
     }
 }
 
-extern "system" fn ready(_env: JNIEnv, _activity: JObject) {
-    touch_hud::set_active(true);
+extern "system" fn ready(_env: JNIEnv, _activity: JObject, engine_hud: jboolean) {
+    let engine_hud = engine_hud != 0;
+    touch_hud::set_active(engine_hud);
+    vera20k::app::android_hud::set_external_hud(!engine_hud);
 }
 
 extern "system" fn state(env: JNIEnv, _activity: JObject) -> jstring {

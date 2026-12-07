@@ -4,6 +4,8 @@
 
 #[cfg(any(target_os = "android", test))]
 pub mod android_back;
+#[cfg(target_os = "android")]
+pub mod android_hud;
 #[cfg(any(target_os = "android", test))]
 pub mod android_mouse;
 #[cfg(any(target_os = "android", test))]

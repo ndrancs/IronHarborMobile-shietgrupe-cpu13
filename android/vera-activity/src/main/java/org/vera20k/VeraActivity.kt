@@ -216,6 +216,82 @@ class VeraActivity : GameActivity() {
         )
         pruneModShortcuts()
         clearPickedModParts()
+        configureSurfaceResolutionScaling()
+    }
+
+    private fun configureSurfaceResolutionScaling() {
+        val scalePercent = intent.getIntExtra("org.vera20k.extra.RENDER_SCALE_PERCENT", 100)
+        val customW = intent.getIntExtra("org.vera20k.extra.RENDER_CUSTOM_WIDTH", 0)
+        val customH = intent.getIntExtra("org.vera20k.extra.RENDER_CUSTOM_HEIGHT", 0)
+        val useCustom = scalePercent == 0 && customW >= 640 && customH >= 360
+        val usePercent = scalePercent in 40..99
+        if (!useCustom && !usePercent) return
+
+        val surfaceView = mSurfaceView ?: return
+        var appliedW = 0
+        var appliedH = 0
+        surfaceView.addOnLayoutChangeListener { view, _, _, _, _, _, _, _, _ ->
+            val vw = view.width
+            val vh = view.height
+            if (vw <= 0 || vh <= 0) return@addOnLayoutChangeListener
+            val targetW: Int
+            val targetH: Int
+            if (useCustom) {
+                targetW = (customW.coerceIn(640, vw.coerceAtLeast(640)) and 1.inv()).coerceAtLeast(640)
+                targetH = (customH.coerceIn(360, vh.coerceAtLeast(360)) and 1.inv()).coerceAtLeast(360)
+            } else {
+                targetW = ((vw * scalePercent / 100.0).toInt() and 1.inv()).coerceAtLeast(640).coerceAtMost(vw)
+                targetH = ((vh * scalePercent / 100.0).toInt() and 1.inv()).coerceAtLeast(360).coerceAtMost(vh)
+            }
+            if (targetW > 0 && targetH > 0 && (targetW != appliedW || targetH != appliedH)) {
+                appliedW = targetW
+                appliedH = targetH
+                surfaceView.holder.setFixedSize(targetW, targetH)
+            }
+        }
+        surfaceView.setOnTouchListener { view, event ->
+            val vw = view.width
+            val vh = view.height
+            if (vw <= 0 || vh <= 0 || appliedW <= 0 || appliedH <= 0 ||
+                (appliedW == vw && appliedH == vh)
+            ) {
+                return@setOnTouchListener view.onTouchEvent(event)
+            }
+            val sx = appliedW.toFloat() / vw.toFloat()
+            val sy = appliedH.toFloat() / vh.toFloat()
+            val count = event.pointerCount
+            val props = Array(count) { i ->
+                MotionEvent.PointerProperties().also { event.getPointerProperties(i, it) }
+            }
+            val coords = Array(count) { i ->
+                MotionEvent.PointerCoords().also {
+                    event.getPointerCoords(i, it)
+                    it.x *= sx
+                    it.y *= sy
+                }
+            }
+            val scaled = MotionEvent.obtain(
+                event.downTime,
+                event.eventTime,
+                event.action,
+                count,
+                props,
+                coords,
+                event.metaState,
+                event.buttonState,
+                event.xPrecision * sx,
+                event.yPrecision * sy,
+                event.deviceId,
+                event.edgeFlags,
+                event.source,
+                event.flags,
+            )
+            try {
+                view.onTouchEvent(scaled)
+            } finally {
+                scaled.recycle()
+            }
+        }
     }
 
     private fun updateDisplayInsets(insets: WindowInsets) {
@@ -713,6 +789,7 @@ class VeraActivity : GameActivity() {
 
     override fun onPause() {
         touchHudForeground = false
+        hudHardwarePointerCapture.reset()
         touchHud?.setForeground(false)
         externalHud?.setForeground(false)
         stylusInput.pause()
@@ -720,10 +797,35 @@ class VeraActivity : GameActivity() {
         super.onPause()
     }
 
+    private val hudHardwarePointerCapture = HudHardwarePointerCapture()
+
     override fun dispatchTouchEvent(event: MotionEvent?): Boolean {
-        if (event != null && stylusInput.isHardwarePointer(event)) {
-            if (touchHud?.ownsHardwarePress(event) == true || externalHud?.ownsHardwarePress(event) == true) return super.dispatchTouchEvent(event)
-            stylusInput.forward(event)
+        if (event == null) return super.dispatchTouchEvent(null)
+
+        val action = event.actionMasked
+        val deviceId = event.deviceId
+        if (action == MotionEvent.ACTION_DOWN && hudHardwarePointerCapture.ownsDevice(deviceId)) {
+            // A fresh down after a lost terminal event starts a new Android stream.
+            hudHardwarePointerCapture.reset()
+        }
+        val capturedPointerId = hudHardwarePointerCapture.activePointerId
+        if (capturedPointerId != null && hudHardwarePointerCapture.ownsDevice(deviceId)) {
+            super.dispatchTouchEvent(event)
+            if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) {
+                hudHardwarePointerCapture.finish(deviceId)
+            }
+            return true
+        }
+
+        if (stylusInput.isHardwarePointer(event)) {
+            val hudOwnsDown = action == MotionEvent.ACTION_DOWN &&
+                (touchHud?.ownsHardwarePress(event) == true || externalHud?.ownsHardwarePress(event) == true)
+            if (hudOwnsDown) {
+                hudHardwarePointerCapture.begin(deviceId, event.getPointerId(event.actionIndex))
+                super.dispatchTouchEvent(event)
+            } else {
+                stylusInput.forward(event)
+            }
             return true
         }
         return super.dispatchTouchEvent(event)
@@ -734,6 +836,25 @@ class VeraActivity : GameActivity() {
 
     /** The embedding app's HUD (`GameHud`), when its manifest names a factory; then the built-in one is not installed. */
     private var externalHud: GameHud? = null
+
+    /** Open the live HUD layout editor if the active external HUD supports it. */
+    fun openTouchHudEditor() = runOnUiThread {
+        externalHud?.openLayoutEditor()
+    }
+
+    /** Reload external HUD settings immediately without restarting the match. */
+    fun reloadTouchHud() = runOnUiThread {
+        externalHud?.reloadSettings()
+    }
+
+    /** Toggle the Android soft keyboard on explicit user demand (e.g. HUD KB button or IronHarbor Settings). */
+    fun toggleManualKeyboard() = runOnUiThread {
+        val view = mSurfaceView ?: window.decorView
+        val imm = getSystemService(InputMethodManager::class.java) ?: return@runOnUiThread
+        view.requestFocus()
+        @Suppress("DEPRECATION")
+        imm.toggleSoftInput(InputMethodManager.SHOW_FORCED, 0)
+    }
 
     /** The embedding app's HUD factory, from the `org.vera20k.HUD_FACTORY` meta-data of this activity; null when none. */
     private fun externalHudFactory(): GameHudFactory? {
@@ -746,15 +867,21 @@ class VeraActivity : GameActivity() {
         return try {
             Class.forName(name).getDeclaredConstructor().newInstance() as GameHudFactory
         } catch (e: Exception) {
-            android.util.Log.e("Vera20k", "HUD factory $name cannot be created; the built-in HUD is used", e)
-            null
+            android.util.Log.e("Vera20k", "Configured HUD factory $name cannot be created", e)
+            throw IllegalStateException("Configured Iron Harbor HUD factory cannot be created", e)
         }
     }
 
     /** Called by the game thread after it registers the HUD's JNI methods. */
     fun installTouchHud() = runOnUiThread {
         if (isDestroyed || touchHud != null || externalHud != null) return@runOnUiThread
-        val factory = externalHudFactory()
+        val factory = try {
+            externalHudFactory()
+        } catch (e: Exception) {
+            android.widget.Toast.makeText(this, "Iron Harbor touch controls failed to load.", android.widget.Toast.LENGTH_LONG).show()
+            android.util.Log.e("Vera20k", "Configured external HUD is unavailable", e)
+            return@runOnUiThread
+        }
         val external = factory?.let {
             try {
                 it.create(this, object : GameHudBridge {
@@ -763,21 +890,22 @@ class VeraActivity : GameActivity() {
                     override fun picture(id: String) = nativeHudPicture(id)
                 })
             } catch (e: Exception) {
-                android.util.Log.e("Vera20k", "The app's HUD cannot be created; the built-in HUD is used", e)
-                null
+                android.util.Log.e("Vera20k", "Configured external HUD cannot be created", e)
+                android.widget.Toast.makeText(this, "Iron Harbor touch controls failed to load.", android.widget.Toast.LENGTH_LONG).show()
+                return@runOnUiThread
             }
         }
         if (external != null) {
             attachHud(external.view)
             externalHud = external
-            nativeHudReady()
+            nativeHudReady(external.usesEngineTouchHud())
             external.setForeground(touchHudForeground)
             return@runOnUiThread
         }
         val hud = TouchHud(this, ::nativeHudState, ::nativeHudCommand, ::nativeHudPicture)
         attachHud(hud)
         touchHud = hud
-        nativeHudReady()
+        nativeHudReady(true)
         hud.setForeground(touchHudForeground)
     }
 
@@ -789,10 +917,15 @@ class VeraActivity : GameActivity() {
         window.addContentView(view, android.widget.FrameLayout.LayoutParams(-1, -1))
     }
 
-    private external fun nativeHudReady()
+    private external fun nativeHudReady(engineTouchHud: Boolean)
     private external fun nativeHudState(): String?
     private external fun nativeHudCommand(json: String)
     private external fun nativeHudPicture(id: String): IntArray?
+
+    /** Queues the Iron Harbor HUD's control-group edge in the simulation input owner. */
+    fun sendHudControlGroup(group: Int, held: Boolean): Boolean = nativeHudControlGroup(group, held)
+
+    private external fun nativeHudControlGroup(group: Int, held: Boolean): Boolean
 
     override fun dispatchGenericMotionEvent(event: MotionEvent?): Boolean {
         if (event != null && stylusInput.isHardwarePointer(event)) {

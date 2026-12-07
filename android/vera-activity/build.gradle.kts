@@ -20,10 +20,10 @@ dependencies {
     // match the GameActivity glue `android-activity` 0.6 compiles in
     // (GAMEACTIVITY_PACKED_VERSION 2.0.2); a mismatch fails at class load or at
     // the first native call, not at build time.
-    implementation("androidx.games:games-activity:2.0.2")
+    api("androidx.games:games-activity:2.0.2")
     // GameActivity extends AppCompatActivity, so the activity needs an AppCompat
     // theme and this library on the classpath.
-    implementation("androidx.appcompat:appcompat:1.7.0")
+    api("androidx.appcompat:appcompat:1.7.0")
     // WOL sign-in uses the system credential provider; it needs no View, so it
     // works on the GameActivity surface.
     implementation("androidx.credentials:credentials:1.5.0")
