@@ -1,14 +1,17 @@
-//! The perf build's per-frame CSV recorder.
+//! The optional per-frame CSV recorder.
 //!
-//! Compiled only with the `perf` feature. It writes one row per rendered
+//! It writes one row per rendered
 //! frame to `perf/perf-<unix_nanos>-<pid>.csv` under the process data folder
 //! (or the working directory), with every SIM phase, render phase, path batch
 //! counter, process counter and the GPU mean. All of these are derived timing
 //! owned outside the simulation; nothing here is hashed or affects gameplay.
 //!
-//! This is a tool, not a game feature: the `perf` build records for the whole
-//! run with no runtime toggle. The two timing ledgers it reads are forced on
-//! by the `perf` cfg (`sim_tick.rs`, `render/mod.rs`).
+//! This is a tool, not a game feature: desktop `perf` builds record by default;
+//! Android builds require the launcher's explicit opt-in, including standard
+//! builds. A disabled
+//! Android recorder returns before sampling or formatting a frame, and the
+//! simulation profiling clock remains off until recording or another diagnostic
+//! requests it.
 
 use std::fs::File;
 use std::io::{BufWriter, Write as _};
@@ -79,6 +82,7 @@ struct PerfRow {
 }
 
 pub(crate) struct PerfRecorder {
+    enabled: bool,
     writer: Option<BufWriter<File>>,
     /// The CSV is created at the first recorded frame, not at construction, so
     /// a state that never presents a match frame (a unit test, a menu-only
@@ -100,8 +104,19 @@ impl Default for PerfRecorder {
 }
 
 impl PerfRecorder {
+    pub(crate) fn is_enabled(&self) -> bool {
+        self.enabled
+    }
+
     pub(crate) fn new() -> Self {
+        #[cfg(target_os = "android")]
+        let enabled = android_recording_requested(crate::util::platform_dir::get());
+        #[cfg(not(target_os = "android"))]
+        let enabled = cfg!(feature = "perf");
+        #[cfg(target_os = "android")]
+        clear_current_session_marker();
         Self {
+            enabled,
             writer: None,
             opened: false,
             frames: 0,
@@ -113,6 +128,9 @@ impl PerfRecorder {
     /// Capture the committed tick's SIM snapshot. Called at the tick's tail,
     /// where the runtime is home; the rows of the draws that follow read it.
     pub(crate) fn note_committed_tick(&mut self, simulation: &crate::sim::world::Simulation) {
+        if !self.enabled {
+            return;
+        }
         let particle_counts = simulation.particle_systems().counts();
         self.last_tick = Some(PerfTickSnapshot {
             tick: simulation.session().tick(),
@@ -144,6 +162,9 @@ impl PerfRecorder {
         render_stats: RenderPerfStats,
         gpu_ms: Option<f32>,
     ) {
+        if !self.enabled {
+            return;
+        }
         let (
             tick,
             binary_frame,
@@ -207,6 +228,9 @@ impl PerfRecorder {
                 if let Err(error) = file.write_all(Self::header().as_bytes()) {
                     log::warn!("perf: cannot write header to {}: {error}", path.display());
                     return None;
+                }
+                if let Err(error) = publish_current_session_marker(&path) {
+                    log::warn!("perf: cannot publish current-session marker: {error}");
                 }
                 log::info!("perf: recording to {}", path.display());
                 Some(file)
@@ -382,6 +406,38 @@ impl Drop for PerfRecorder {
     }
 }
 
+const ENABLED_MARKER: &str = "perf-csv.enabled";
+const CURRENT_SESSION_MARKER: &str = "current-session.txt";
+
+#[cfg(any(target_os = "android", test))]
+fn android_recording_enabled(data_dir: &std::path::Path) -> bool {
+    std::fs::read_to_string(data_dir.join(ENABLED_MARKER))
+        .is_ok_and(|value| value.trim() == "enabled")
+}
+
+#[cfg(any(target_os = "android", test))]
+fn android_recording_requested(data_dir: Option<&std::path::Path>) -> bool {
+    data_dir.is_some_and(android_recording_enabled)
+}
+
+fn publish_current_session_marker(csv_path: &std::path::Path) -> std::io::Result<()> {
+    let Some(directory) = csv_path.parent() else {
+        return Err(std::io::Error::other("performance CSV has no parent directory"));
+    };
+    let marker = directory.join(CURRENT_SESSION_MARKER);
+    let temporary = directory.join(".current-session.tmp");
+    let file_name = csv_path.file_name().unwrap_or_default().to_string_lossy();
+    std::fs::write(&temporary, format!("{file_name}\n"))?;
+    std::fs::rename(temporary, marker)
+}
+
+#[cfg(target_os = "android")]
+fn clear_current_session_marker() {
+    if let Some(directory) = crate::util::platform_dir::get() {
+        let _ = std::fs::remove_file(directory.join("perf").join(CURRENT_SESSION_MARKER));
+    }
+}
+
 #[cfg(all(test, tests_app))]
 mod tests {
     use super::*;
@@ -440,6 +496,92 @@ mod tests {
         assert!(recorder.writer.is_none());
     }
 
+    #[test]
+    fn disabled_recording_skips_frame_sampling_and_file_creation() {
+        let mut recorder = PerfRecorder {
+            enabled: false,
+            writer: None,
+            opened: false,
+            frames: 0,
+            process: ProcessStatsSampler::default(),
+            last_tick: None,
+        };
+
+        recorder.record_frame(16.0, RenderPhases::default(), RenderPerfStats::default(), None);
+
+        assert!(!recorder.opened);
+        assert!(recorder.writer.is_none());
+        assert_eq!(recorder.frames, 0);
+    }
+
+    #[test]
+    fn simulation_profiling_stays_off_until_a_diagnostic_is_requested() {
+        use crate::app::diagnostics::state::should_profile_simulation_frame;
+        assert!(!should_profile_simulation_frame(false, false, false));
+        assert!(should_profile_simulation_frame(false, true, false));
+        assert!(should_profile_simulation_frame(true, false, false));
+        assert!(should_profile_simulation_frame(false, false, true));
+    }
+
+    #[test]
+    fn android_csv_recording_is_off_until_the_setting_is_enabled() {
+        let root = std::env::temp_dir().join(format!(
+            "vera20k-perf-setting-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap_or_default()
+                .as_nanos()
+        ));
+        std::fs::create_dir_all(&root).unwrap();
+        assert!(!android_recording_enabled(&root));
+        std::fs::write(root.join(ENABLED_MARKER), "disabled\n").unwrap();
+        assert!(!android_recording_enabled(&root));
+        std::fs::write(root.join(ENABLED_MARKER), "enabled\n").unwrap();
+        assert!(android_recording_enabled(&root));
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn android_csv_opt_in_is_available_to_standard_builds() {
+        let root = std::env::temp_dir().join(format!(
+            "vera20k-standard-perf-setting-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap_or_default()
+                .as_nanos()
+        ));
+        std::fs::create_dir_all(&root).unwrap();
+        assert!(!android_recording_requested(None));
+        assert!(!android_recording_requested(Some(&root)));
+        std::fs::write(root.join(ENABLED_MARKER), "enabled\n").unwrap();
+        assert!(android_recording_requested(Some(&root)));
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn session_marker_names_only_the_csv_opened_by_this_recorder() {
+        let root = std::env::temp_dir().join(format!(
+            "vera20k-perf-session-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap_or_default()
+                .as_nanos()
+        ));
+        std::fs::create_dir_all(&root).unwrap();
+        let csv = root.join("perf-123-456.csv");
+
+        publish_current_session_marker(&csv).unwrap();
+
+        assert_eq!(
+            std::fs::read_to_string(root.join(CURRENT_SESSION_MARKER)).unwrap(),
+            "perf-123-456.csv\n"
+        );
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
     fn perf_row(with_sim: bool) -> PerfRow {
         let sim = if with_sim {
             let mut phases = FramePhases::default();
@@ -478,6 +620,7 @@ mod tests {
     #[test]
     fn a_snapshot_row_has_populated_sim_cells_and_one_without_does_not() {
         let mut recorder = PerfRecorder {
+            enabled: true,
             writer: None,
             opened: true,
             frames: 0,

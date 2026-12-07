@@ -324,7 +324,7 @@ object IronHarborSettingsDialog {
     @JvmStatic
     fun saveDiagnosticsZip(activity: android.app.Activity, sharedRoot: File) {
         Thread {
-            val result = DiagnosticLogArchive.createZipAndSave(activity, sharedRoot)
+            val result = runCatching { DiagnosticLogArchive.createZipAndSave(activity, sharedRoot) }
             activity.runOnUiThread {
                 result.fold(
                     onSuccess = { saved ->
@@ -341,7 +341,7 @@ object IronHarborSettingsDialog {
     @JvmStatic
     fun shareDiagnosticsZip(activity: android.app.Activity, sharedRoot: File) {
         Thread {
-            val result = DiagnosticLogArchive.createZip(activity, sharedRoot)
+            val result = runCatching { DiagnosticLogArchive.createZip(activity, sharedRoot).file }
             activity.runOnUiThread {
                 result.fold(
                     onSuccess = { zip ->
