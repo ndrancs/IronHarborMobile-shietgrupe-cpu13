@@ -611,6 +611,7 @@ impl LauncherOptionsLayout {
                 (HAS_SET_WINDOW_SIZE, LauncherButton::SetWindowSize),
                 (keyboard, LauncherButton::InGameKeyboard),
                 (true, LauncherButton::InGameSound),
+                (cfg!(target_os = "android"), LauncherButton::IronHarborSettings),
             ];
             let shown = row
                 .into_iter()
@@ -954,6 +955,7 @@ impl OptionsDialogState {
                 return Cow::Owned(format!("{width}x{height}"));
             }
             LauncherButton::InGameSound => return Cow::Borrowed(&self.in_game_sound_label),
+            LauncherButton::IronHarborSettings => return Cow::Borrowed("IronHarbor Settings"),
         })
     }
 
@@ -1163,6 +1165,11 @@ impl OptionsDialogState {
             // Its help starts with "in a match", so the greyed button
             // says why as well.
             LauncherButton::EditLayout => "VERA:EditLayoutHelp",
+            LauncherButton::IronHarborSettings => {
+                return Cow::Borrowed(
+                    "Open IronHarbor touch, HUD, storage, graphics, and diagnostics settings",
+                );
+            }
             LauncherButton::Exit(LauncherParentResult::Mods) => {
                 crate::ui::mods_shell::BUTTON_HELP_KEY
             }
@@ -1422,6 +1429,9 @@ impl OptionsDialogState {
             LauncherButton::SetWindowSize => LauncherOptionsEvent::SetWindowSizeRequested,
             LauncherButton::InGameKeyboard => LauncherOptionsEvent::InGameKeyboardRequested,
             LauncherButton::InGameSound => LauncherOptionsEvent::InGameSoundRequested,
+            LauncherButton::IronHarborSettings => {
+                LauncherOptionsEvent::IronHarborSettingsRequested
+            }
         };
         self.pending_events.push(event);
     }

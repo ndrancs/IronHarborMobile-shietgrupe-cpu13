@@ -43,6 +43,7 @@ pub mod forked;
 pub mod import_status;
 pub mod ini_roots;
 pub mod ini_writer;
+pub mod ironharbor_settings;
 pub mod ra2_launch;
 pub mod lcw;
 pub mod legacy_crt_rng;

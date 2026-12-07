@@ -281,6 +281,8 @@ pub(crate) enum LauncherButton {
     /// The in-game menu's Sound, which opens gamemd's Sound Controls (`0xB8`)
     /// and its song list.
     InGameSound,
+    /// Android IronHarbor Settings child dialog under Experimental and in-game Game Controls.
+    IronHarborSettings,
 }
 
 impl LauncherButton {
@@ -294,6 +296,7 @@ impl LauncherButton {
                 | Self::SetWindowSize
                 | Self::InGameKeyboard
                 | Self::InGameSound
+                | Self::IronHarborSettings
         )
     }
 }
@@ -1493,6 +1496,8 @@ pub(crate) enum LauncherOptionsEvent {
     /// Edit Layout, which the in-game menu routes the same way: it closes and
     /// the layout edit mode starts.
     EditLayoutRequested,
+    /// Android IronHarbor Settings dialog requested from Experimental or in-game Game Controls.
+    IronHarborSettingsRequested,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

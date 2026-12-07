@@ -179,6 +179,11 @@ pub(super) fn controls(
                     RectPx::new(right, top + 105, 140, 24),
                 );
             }
+            #[cfg(target_os = "android")]
+            row(
+                Control::Button(LauncherButton::IronHarborSettings),
+                RectPx::new(right, top + 105, 140, 24),
+            );
         }
         Category::Extensions => {
             let upper = 50;

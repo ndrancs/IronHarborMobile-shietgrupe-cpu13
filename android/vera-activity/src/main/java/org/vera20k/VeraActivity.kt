@@ -163,6 +163,7 @@ class VeraActivity : GameActivity() {
             EditorInfo.IME_ACTION_DONE,
             EditorInfo.IME_FLAG_NO_FULLSCREEN,
         )
+        ironHarborStartupHook?.invoke(this)
         super.onCreate(savedInstanceState)
         // BACK always goes to the game: a match takes it as the Escape key (the
         // pause menu's key), a shell page as its own Back, and a score page as
@@ -314,7 +315,19 @@ class VeraActivity : GameActivity() {
         displayInsetTop = top
     }
 
-    private companion object {
+    companion object {
+        @Volatile
+        var ironHarborSettingsOpener: ((VeraActivity) -> Unit)? = null
+
+        @Volatile
+        var ironHarborStartupHook: ((VeraActivity) -> Unit)? = null
+
+        @Volatile
+        var ironHarborResumeHook: ((VeraActivity) -> Unit)? = null
+
+        @Volatile
+        var resolutionConfigProvider: ((VeraActivity) -> IntArray)? = null
+
         init {
             // GameActivity calls initializeNativeCode from onCreate, so the
             // game's library has to be loaded first. NativeActivity loaded it
@@ -836,6 +849,11 @@ class VeraActivity : GameActivity() {
 
     /** The embedding app's HUD (`GameHud`), when its manifest names a factory; then the built-in one is not installed. */
     private var externalHud: GameHud? = null
+
+    /** Called by Rust via JNI (`ironharbor_settings::open`) when IronHarbor Settings is clicked. */
+    fun openIronHarborSettings() = runOnUiThread {
+        ironHarborSettingsOpener?.invoke(this)
+    }
 
     /** Open the live HUD layout editor if the active external HUD supports it. */
     fun openTouchHudEditor() = runOnUiThread {

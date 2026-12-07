@@ -68,6 +68,12 @@ fn mappic_start() -> bool {
     .unwrap_or(false)
 }
 
+fn open_ironharbor_settings() {
+    with_activity(|env, activity| {
+        let _ = env.call_method(activity, "openIronHarborSettings", "()V", &[]);
+    });
+}
+
 /// Display-inset hook for `vera20k::util::display_insets`.
 ///
 /// The activity measures the cutout and the top-left rounded corner from the
@@ -1130,6 +1136,7 @@ fn android_main(app: AndroidApp) {
     // private folder to the engine before anything opens a file: it becomes
     // both the working directory and the settings folder, so logs, config.toml,
     // VERA.INI, saves and replays all persist there.
+    vera20k::util::ironharbor_settings::install(open_ironharbor_settings);
     let data_dir = app.internal_data_path();
     let effective_data_dir = data_dir.as_ref().and_then(|internal| {
         ironharbor_jni::android_user_data_root(internal)
