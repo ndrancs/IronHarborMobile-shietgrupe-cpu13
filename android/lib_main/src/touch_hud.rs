@@ -42,7 +42,7 @@ extern "system" fn control_group(
     group: jint,
     held: jboolean,
 ) -> jboolean {
-    let Some(wake) = vera20k::app::android_hud::push_control_group(group, held != 0) else {
+    let Some(wake) = vera20k::app::input::android_hud::push_control_group(group, held != 0) else {
         return 0;
     };
     if wake && let Some(proxy) = super::POINTER_WAKE.get() {
@@ -62,7 +62,7 @@ fn method(name: &str, sig: &str, fn_ptr: *mut std::ffi::c_void) -> NativeMethod 
 extern "system" fn ready(_env: JNIEnv, _activity: JObject, engine_hud: jboolean) {
     let engine_hud = engine_hud != 0;
     touch_hud::set_active(engine_hud);
-    vera20k::app::android_hud::set_external_hud(!engine_hud);
+    vera20k::app::input::android_hud::set_external_hud(!engine_hud);
 }
 
 extern "system" fn state(env: JNIEnv, _activity: JObject) -> jstring {

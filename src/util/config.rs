@@ -417,7 +417,7 @@ impl GameConfig {
         }
     }
 
-    fn parse_from(contents: &str, path: &Path) -> Result<Self> {
+    pub fn parse_from(contents: &str, path: &Path) -> Result<Self> {
         let mut config = Self::parse(contents).context(ConfigFileError {
             path: path.to_owned(),
             parse: true,

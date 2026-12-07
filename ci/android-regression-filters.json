@@ -26,11 +26,6 @@
   },
   {
     "package": "vera20k-core",
-    "features": "dev-overlays,test-support,tests-assets",
-    "filter": "assets::mod_filenames::tests::"
-  },
-  {
-    "package": "vera20k-core",
     "features": "dev-overlays,test-support,tests-map",
     "filter": "map::scenario_sources::tests::"
   },

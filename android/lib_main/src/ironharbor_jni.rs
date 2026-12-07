@@ -60,7 +60,7 @@ pub extern "system" fn Java_org_vera20k_IronHarborBridge_nativeSetGameRoot(
                 vera20k::util::ini_roots::IniProfile::Ra2,
             );
         }
-        let _ = vera20k::util::config::GameConfig::parse_text_at(&contents, &config_path)?;
+        let _ = vera20k::util::config::GameConfig::parse_from(&contents, &config_path)?;
         Ok(contents)
     })()
     .unwrap_or_else(|e| format!("ERROR: {e:#}"));
@@ -193,7 +193,7 @@ pub extern "system" fn Java_org_vera20k_IronHarborBridge_nativeGetIniProfile(
         if text.is_empty() {
             return Ok("yr".to_owned());
         }
-        let cfg = vera20k::util::config::GameConfig::parse_text_at(&text, &config_path)?;
+        let cfg = vera20k::util::config::GameConfig::parse_from(&text, &config_path)?;
         Ok(match cfg.ini.profile {
             vera20k::util::ini_roots::IniProfile::Yr => "yr",
             vera20k::util::ini_roots::IniProfile::Auto => "auto",

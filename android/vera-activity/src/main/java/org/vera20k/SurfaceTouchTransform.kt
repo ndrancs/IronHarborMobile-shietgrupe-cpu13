@@ -2,7 +2,7 @@ package org.vera20k
 
 import android.view.MotionEvent
 
-internal data class TargetSurfaceSize(
+data class TargetSurfaceSize(
     val width: Int,
     val height: Int,
     val isScaled: Boolean,
@@ -12,7 +12,7 @@ internal data class TargetSurfaceSize(
  * Single authoritative transform between Android window/view touch coordinates
  * and fixed-size surface buffer coordinates (`holder.setFixedSize`).
  */
-internal object SurfaceTouchTransform {
+object SurfaceTouchTransform {
     const val MIN_CUSTOM_WIDTH = 640
     const val MIN_CUSTOM_HEIGHT = 360
 
