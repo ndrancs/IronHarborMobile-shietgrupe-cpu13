@@ -2583,7 +2583,7 @@ fn pump_android_pointer(app: &mut App, event_loop: &ActiveEventLoop) {
 
 #[cfg(target_os = "android")]
 fn pump_android_hud(app: &mut App) {
-    for (group, held) in crate::app::android_hud::take_control_groups() {
+    for (group, held) in crate::app::input::android_hud::take_control_groups() {
         let Some(state) = app.state.as_mut() else {
             continue;
         };

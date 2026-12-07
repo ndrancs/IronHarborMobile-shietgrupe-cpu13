@@ -25,14 +25,14 @@ object IronHarborBridge {
     fun sharedDataRoot(context: Context): File {
         val shared = SharedDataStorage(context).directRootPath()
         val resolved = shared ?: context.filesDir
-        LauncherDataRootPointer.write(context.filesDir, resolved)
+        LauncherDataRootPointer.publish(context.filesDir, resolved)
         return resolved
     }
 
     @JvmStatic
     fun savedGameRoot(context: Context): String {
         val fromStorage = SharedDataStorage(context).gameSourcePath()
-        if (!fromStorage.isNullOrBlank()) return fromStorage
+        if (fromStorage != null) return fromStorage.absolutePath
         return context.applicationContext
             .getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
             .getString(KEY_GAME_ROOT, "")
@@ -61,7 +61,7 @@ object IronHarborBridge {
         }
         val configFile = File(File(dataRoot, "Config"), "config.toml").apply { parentFile?.mkdirs() }
         configFile.writeText(configOut)
-        SharedDataStorage(context).setGameSourcePath(directory.absolutePath)
+        SharedDataStorage(context).setGameSourcePath(directory)
         context.applicationContext
             .getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
             .edit()

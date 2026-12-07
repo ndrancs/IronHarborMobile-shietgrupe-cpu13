@@ -290,8 +290,7 @@ object IronHarborSettingsDialog {
             setTextColor(0xFFF1F2F3.toInt())
             isChecked = PerformanceCsvSettings.isEnabled(activity)
             setOnCheckedChangeListener { _, checked ->
-                PerformanceCsvSettings.setEnabled(activity, checked)
-                PerformanceCsvSettings.sync(activity, sharedRoot)
+                PerformanceCsvSettings.setEnabled(activity, sharedRoot, checked)
             }
         }
         root.addView(perfBox)

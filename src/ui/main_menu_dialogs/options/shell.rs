@@ -1166,9 +1166,7 @@ impl OptionsDialogState {
             // says why as well.
             LauncherButton::EditLayout => "VERA:EditLayoutHelp",
             LauncherButton::IronHarborSettings => {
-                return Cow::Borrowed(
-                    "Open IronHarbor touch, HUD, storage, graphics, and diagnostics settings",
-                );
+                "Open IronHarbor touch, HUD, storage, graphics, and diagnostics settings"
             }
             LauncherButton::Exit(LauncherParentResult::Mods) => {
                 crate::ui::mods_shell::BUTTON_HELP_KEY
