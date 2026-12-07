@@ -311,15 +311,19 @@ class VeraActivity : GameActivity() {
     }
 
     companion object {
+        @JvmField
         @Volatile
         var ironHarborSettingsOpener: ((VeraActivity) -> Unit)? = null
 
+        @JvmField
         @Volatile
         var ironHarborStartupHook: ((VeraActivity) -> Unit)? = null
 
+        @JvmField
         @Volatile
         var ironHarborResumeHook: ((VeraActivity) -> Unit)? = null
 
+        @JvmField
         @Volatile
         var resolutionConfigProvider: ((VeraActivity) -> IntArray)? = null
 
