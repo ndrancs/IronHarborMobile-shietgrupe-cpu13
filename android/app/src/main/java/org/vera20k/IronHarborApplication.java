@@ -32,6 +32,8 @@ public final class IronHarborApplication extends Application {
             };
 
             VeraActivity.ironHarborStartupHook = activity -> {
+                java.io.File sharedRoot = IronHarborBridge.sharedDataRoot(activity);
+                PerformanceCsvSettings.sync(activity, sharedRoot);
                 if (RendererCrashGuard.readState(activity).getActive()) {
                     IronHarborBridge.setRenderer(activity, "opengl");
                 }
@@ -40,6 +42,7 @@ public final class IronHarborApplication extends Application {
 
             VeraActivity.ironHarborResumeHook = activity -> {
                 activeActivity = new WeakReference<>(activity);
+                IronHarborBridge.sharedDataRoot(activity);
                 SessionDiagnostics.onLauncherResumed(activity);
                 CrashRecoveryDialog.showIfPending(activity);
                 return Unit.INSTANCE;

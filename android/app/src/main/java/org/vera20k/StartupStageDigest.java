@@ -315,6 +315,16 @@ final class StartupStageDigest {
                 out.append("Interrupted / in-progress stage when trace ended: ")
                         .append(inProgressStage).append('\n');
             }
+            List<String> failed = new ArrayList<>();
+            for (StageRecord record : stages) {
+                if (!"ok".equals(record.status)) {
+                    failed.add(record.stage + " (" + record.status + ")");
+                }
+            }
+            if (!failed.isEmpty()) {
+                out.append("Failed engine stages: ")
+                        .append(String.join(", ", failed)).append('\n');
+            }
             out.append("Clean native exit marker: ")
                     .append(cleanExit ? "yes (status=" + exitStatus + " " + exitElapsed + ")" : "no")
                     .append('\n');

@@ -194,7 +194,9 @@ final class StartupDiagnostics {
                 .append("App UID: ").append(Process.myUid()).append('\n')
                 .append("This file is overwritten on the next automatic capture. Logs are limited to this app UID.\n");
         report.append('\n').append(DeviceProfile.describe(context));
-        File stageFile = StartupStageDigest.findStageFile(context.getFilesDir());
+        File stageFile = StartupStageDigest.findStageFile(
+                new SharedDataStorage(context).directRootPath(),
+                context.getFilesDir());
         if (stageFile != null) {
             report.append("\n--- NATIVE ENGINE STARTUP STAGES ---\n")
                     .append(StartupStageDigest.read(stageFile).formatSummary());

@@ -524,10 +524,18 @@ impl App {
                 crate::app::mods::begin(&config.paths, mod_switch, capture_dimensions.is_some())
             })
             .unwrap_or_default();
-        let base_ini = game_config
+        let raw_ini = game_config
             .as_ref()
             .map(|config| config.ini.clone())
             .unwrap_or_default();
+        let base_ini = if mods.active.is_none() {
+            crate::app::mods::sanitize_vanilla_ini(
+                &raw_ini,
+                game_config.as_ref().map(|config| config.paths.ra2_dir()),
+            )
+        } else {
+            raw_ini
+        };
         let (resources, ares_setting, kratos_setting) = mods.select_resources(
             &base_ini,
             startup_options.media_archive_mode,
@@ -1297,9 +1305,12 @@ impl App {
                     &mut skirmish_shell_state,
                     scenario_catalog.shell_maps(),
                 );
+                let catalog_ok = startup_asset_manager.is_some()
+                    && startup_rules.is_some()
+                    && main_menu_shell_error.is_none();
                 android_timer.finish(
                     "rules_and_map_catalog_loading",
-                    true,
+                    catalog_ok,
                     format_args!(
                         "maps={} modes={}",
                         scenario_catalog.shell_maps().len(),
@@ -1796,7 +1807,22 @@ impl App {
                     &state.process_assets,
                     external_launch,
                 );
-                android_timer.finish("engine_initialization", true, format_args!("ready"));
+                let startup_ready = state.frontend.main_menu_shell_error.is_none()
+                    && state.shell_rules.rules().is_some();
+                if startup_ready {
+                    android_timer.finish("engine_initialization", true, format_args!("ready"));
+                } else {
+                    let reason = state
+                        .frontend
+                        .main_menu_shell_error
+                        .as_deref()
+                        .unwrap_or("rules unavailable");
+                    android_timer.finish(
+                        "engine_initialization",
+                        false,
+                        format_args!("error_screen: {reason}"),
+                    );
+                }
                 Ok(InitializationStep::Ready(Box::new(state), Vec::new()))
             })
         })

@@ -14,7 +14,13 @@ pub(crate) fn android_user_data_root(
     let path = PathBuf::from(value.trim());
     anyhow::ensure!(path.is_absolute(), "saved shared data path is not absolute");
     anyhow::ensure!(path.is_dir(), "saved shared data directory is unavailable");
-    Ok(Some(std::fs::canonicalize(path)?))
+    let canonical = std::fs::canonicalize(path)?;
+    if let Ok(internal_canon) = std::fs::canonicalize(internal_dir)
+        && canonical == internal_canon
+    {
+        return Ok(None);
+    }
+    Ok(Some(canonical))
 }
 
 fn read_config_text(data_dir: &Path) -> (PathBuf, String) {
@@ -59,6 +65,17 @@ pub extern "system" fn Java_org_vera20k_IronHarborBridge_nativeSetGameRoot(
                 &contents,
                 vera20k::util::ini_roots::IniProfile::Ra2,
             );
+        } else if vera20k::util::case_insensitive_path::find(game_dir, "rulesmo.ini").is_none() {
+            let parsed = vera20k::util::config::GameConfig::parse_from(&contents, &config_path)?;
+            if matches!(
+                parsed.ini.profile,
+                vera20k::util::ini_roots::IniProfile::Mo | vera20k::util::ini_roots::IniProfile::Ra2
+            ) {
+                contents = vera20k::util::config::set_ini_profile(
+                    &contents,
+                    vera20k::util::ini_roots::IniProfile::Yr,
+                );
+            }
         }
         let _ = vera20k::util::config::GameConfig::parse_from(&contents, &config_path)?;
         Ok(contents)

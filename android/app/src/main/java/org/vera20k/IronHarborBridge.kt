@@ -24,9 +24,12 @@ object IronHarborBridge {
     @JvmStatic
     fun sharedDataRoot(context: Context): File {
         val shared = SharedDataStorage(context).directRootPath()
-        val resolved = shared ?: context.filesDir
-        LauncherDataRootPointer.publish(context.filesDir, resolved)
-        return resolved
+        if (shared != null) {
+            LauncherDataRootPointer.publish(context.filesDir, shared)
+            return shared
+        }
+        LauncherDataRootPointer.clear(context.filesDir)
+        return context.filesDir
     }
 
     @JvmStatic

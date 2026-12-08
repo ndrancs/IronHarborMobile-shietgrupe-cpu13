@@ -468,6 +468,38 @@ pub(crate) fn resources_for(
     Ok((resources, setting, kratos))
 }
 
+/// Prevent a stale global Mental Omega INI profile from breaking Vanilla
+/// startup when `rulesmo.ini` is not present in the base game directory.
+pub(crate) fn sanitize_vanilla_ini(
+    base: &crate::util::ini_roots::IniRootConfig,
+    game_dir: Option<&std::path::Path>,
+) -> crate::util::ini_roots::IniRootConfig {
+    if base.profile != crate::util::ini_roots::IniProfile::Mo {
+        return base.clone();
+    }
+    let has_mo_rules = game_dir
+        .is_some_and(|dir| crate::util::case_insensitive_path::find(dir, "rulesmo.ini").is_some());
+    if has_mo_rules {
+        return base.clone();
+    }
+    let fallback = match game_dir {
+        Some(dir)
+            if crate::util::case_insensitive_path::find(dir, "ra2.mix").is_some()
+                && crate::util::case_insensitive_path::find(dir, "ra2md.mix").is_none() =>
+        {
+            crate::util::ini_roots::IniProfile::Ra2
+        }
+        _ => crate::util::ini_roots::IniProfile::Yr,
+    };
+    log::warn!(
+        "Vanilla launch ignored stale Mental Omega INI profile (rulesmo.ini absent); using {fallback:?}"
+    );
+    crate::util::ini_roots::IniRootConfig {
+        profile: fallback,
+        ..base.clone()
+    }
+}
+
 /// One line of the Mods screen: a folder in `Mods`, or the original game.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Listed {
@@ -1185,6 +1217,23 @@ mod tests {
         assert!(launch_mod(&paths, None).unwrap_err().contains("rules"));
         let refused = begin(&paths, None, false);
         assert!(refused.active.is_none() && refused.notice.is_some());
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn vanilla_ignores_stale_mo_profile_without_rulesmo() {
+        use crate::util::ini_roots::{IniProfile, IniRootConfig};
+        let root = std::env::temp_dir().join(format!("vera20k-vanilla-ini-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(&root).unwrap();
+        std::fs::write(root.join("ra2md.mix"), b"").unwrap();
+        let mo = IniRootConfig {
+            profile: IniProfile::Mo,
+            ..IniRootConfig::default()
+        };
+        assert_eq!(sanitize_vanilla_ini(&mo, Some(&root)).profile, IniProfile::Yr);
+        std::fs::write(root.join("rulesmo.ini"), b"[General]\n").unwrap();
+        assert_eq!(sanitize_vanilla_ini(&mo, Some(&root)).profile, IniProfile::Mo);
         std::fs::remove_dir_all(root).unwrap();
     }
 }
