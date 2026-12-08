@@ -105,6 +105,7 @@ internal class TouchHudOverlay(private val activity: VeraActivity) {
 
     fun setForeground(resumed: Boolean) {
         foreground = resumed
+        overlay.isEnabled = resumed
         if (!resumed) releaseHeldInputs()
         setVisibility()
     }
@@ -114,8 +115,6 @@ internal class TouchHudOverlay(private val activity: VeraActivity) {
         matchVisible = visible
         if (!visible) releaseHeldInputs()
         setVisibility()
-    }
-        overlay.isEnabled = resumed
     }
 
     fun ownsHardwarePress(event: MotionEvent): Boolean {

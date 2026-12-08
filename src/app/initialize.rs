@@ -531,7 +531,7 @@ impl App {
         let base_ini = if mods.active.is_none() {
             crate::app::mods::sanitize_vanilla_ini(
                 &raw_ini,
-                game_config.as_ref().map(|config| config.paths.ra2_dir()),
+                game_config.as_ref().map(|config| config.paths.ra2_dir.as_path()),
             )
         } else {
             raw_ini

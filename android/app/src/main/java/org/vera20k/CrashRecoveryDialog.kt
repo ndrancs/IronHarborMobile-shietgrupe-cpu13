@@ -52,6 +52,6 @@ internal object CrashRecoveryDialog {
         }
     }
 
-    private fun safeSharedRoot(activity: VeraActivity): File? =
-        runCatching { SharedDataStorage(activity).directRootPath() }.getOrNull()
+    private fun safeSharedRoot(activity: VeraActivity): File =
+        runCatching { SharedDataStorage(activity).directRootPath() }.getOrNull() ?: activity.filesDir
 }

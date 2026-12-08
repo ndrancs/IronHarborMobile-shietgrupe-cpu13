@@ -314,9 +314,9 @@ fn wide_boxes(
 pub(super) fn experimental_controls(include_android: bool, row: &mut impl FnMut(Control, RectPx)) {
     let x = 134;
     let right = 344;
-    let mut occupied_bottom = 0;
+    let occupied_bottom = std::cell::Cell::new(0);
     let mut track = |control: Control, rect: RectPx| {
-        occupied_bottom = occupied_bottom.max(rect.y + rect.h);
+        occupied_bottom.set(occupied_bottom.get().max(rect.y + rect.h));
         row(control, rect);
     };
     // Enhancements' heading place, with its rows 28 pixels under it.
@@ -366,7 +366,7 @@ pub(super) fn experimental_controls(include_android: bool, row: &mut impl FnMut(
     if include_android {
         track(
             Control::Button(LauncherButton::IronHarborSettings),
-            RectPx::new(x, occupied_bottom + 16, 180, 24),
+            RectPx::new(x, occupied_bottom.get() + 16, 180, 24),
         );
     }
 }
