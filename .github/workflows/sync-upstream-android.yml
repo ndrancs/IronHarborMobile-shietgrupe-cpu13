@@ -1135,8 +1135,8 @@ jobs:
           fi
 
 
-      - name: Publish verified development APK as prerelease
-        if: success() && needs.prepare.outputs.promote == 'true' && needs.prepare.outputs.build_type != 'release'
+      - name: Publish verified APK to rolling nightly prerelease
+        if: success() && needs.prepare.outputs.build_type != 'release'
         env:
           GH_TOKEN: ${{ secrets.ANDROID_RELEASE_GITHUB_TOKEN || github.token }}
           BUILD_TYPE: ${{ needs.prepare.outputs.build_type }}
@@ -1149,41 +1149,51 @@ jobs:
           version_code="$(sed -n 's/^val veraVersionCode = \([0-9][0-9]*\)$/\1/p' android/app/build.gradle.kts)"
           apk="dist/IronHarborMobile ${build_label}.${BUILD_TYPE}.apk"
           test -s "$apk"
-          tag="android-${build_label,,}-${BUILD_TYPE}-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+          apk_name="$(basename "$apk")"
+          tag="nightly"
+          title="IronHarbor Nightly (${build_label} ${BUILD_TYPE})"
           notes="$RUNNER_TEMP/development-release-notes.md"
           if [[ "$BUILD_TYPE" == perf ]]; then
-            build_description="Performance diagnostic build; not a stable release."
+            build_description="Performance diagnostic build (rolling \`nightly\` pre-release); not a stable release."
           else
-            build_description="Debug validation build; not a stable release."
+            build_description="Debug validation build (rolling \`nightly\` pre-release); not a stable release."
           fi
           cat > "$notes" <<EOF
           ## Build type
 
           $build_description
 
-          ## What's new since B79
-
-          - Whole-zoom camera scrolling reuses the retained ground image; fractional zoom and HD tile/overlay invalidation keep their existing redraw behavior.
-          - Ares unit-existence scans use the entity-category index, and voxel recoil state is stored inline without a per-recoil heap allocation.
-          - INI/MIX hashing streams Westwood padding and folds MIX filename bytes without allocating a temporary uppercase copy.
-          - Performance CSV output opens on the first recorded frame and retains its reusable row buffer.
-          - Animation and discovery follow-up drains retain their owned buffers while preserving nested anim-first order.
-          - B79 diagnostics, memory work and all protected Iron Harbor mobile functionality remain included.
-
           ## Build metadata
 
-          - Version: $build_label; versionCode: $version_code.
-          - Fork revision: $SOURCE_SHA.
-          - Upstream revision: $UPSTREAM_SHA.
-          - Workflow run: $GITHUB_RUN_ID.
+          - Branch: \`${GITHUB_REF_NAME}\`
+          - Version: \`${build_label}\` (\`versionCode: ${version_code}\`, \`${BUILD_TYPE}\`)
+          - Fork revision: \`${SOURCE_SHA}\`
+          - Upstream revision: \`${UPSTREAM_SHA}\`
+          - Workflow run: https://github.com/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}
 
           The APK passed this workflow's regression, ARM64 compilation, signing, identity and alignment checks. Physical-device gameplay and performance results are not implied.
           EOF
-          gh release create "$tag" "$apk" dist/SHA256SUMS.txt dist/build-manifest.txt \
-            --repo "$GITHUB_REPOSITORY" --target "$SOURCE_SHA" \
-            --title "IronHarbor ${build_label} ${BUILD_TYPE} (CI ${GITHUB_RUN_ID})" \
-            --notes-file "$notes" \
-            --prerelease --latest=false
+          if gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            while IFS= read -r asset; do
+              if [[ "$asset" == *.apk && "$asset" != "$apk_name" ]]; then
+                gh release delete-asset "$tag" "$asset" --repo "$GITHUB_REPOSITORY" --yes
+              fi
+            done < <(gh release view "$tag" --repo "$GITHUB_REPOSITORY" --json assets --jq '.assets[].name')
+            git push origin "+${SOURCE_SHA}:refs/tags/${tag}"
+            gh release upload "$tag" "$apk" dist/SHA256SUMS.txt dist/build-manifest.txt \
+              --repo "$GITHUB_REPOSITORY" --clobber
+            gh release edit "$tag" \
+              --repo "$GITHUB_REPOSITORY" \
+              --title "$title" \
+              --notes-file "$notes" \
+              --prerelease --latest=false
+          else
+            gh release create "$tag" "$apk" dist/SHA256SUMS.txt dist/build-manifest.txt \
+              --repo "$GITHUB_REPOSITORY" --target "$SOURCE_SHA" \
+              --title "$title" \
+              --notes-file "$notes" \
+              --prerelease --latest=false
+          fi
           echo "APK release: https://github.com/$GITHUB_REPOSITORY/releases/tag/$tag" >> "$GITHUB_STEP_SUMMARY"
 
       - name: Publish verified B81 release
