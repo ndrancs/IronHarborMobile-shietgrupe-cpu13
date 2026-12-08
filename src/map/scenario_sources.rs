@@ -104,38 +104,59 @@ fn skirmish_scenario_records_in(
     let mut records = Vec::new();
 
     if let (Some(client), Some(root)) = (assets.client_install(), assets.mod_dir()) {
-        // A client catalog owns this folder's scenarios. The retail PKT is
-        // unrelated and can list maps with the wrong rules for this game.
-        let modes = crate::skirmish_modes::skirmish_modes_from_assets(assets)?;
-        for map in &client.maps {
-            if !modes.iter().any(|mode| {
-                map.game_modes
-                    .iter()
-                    .any(|name| name.eq_ignore_ascii_case(&mode.map_filter))
-            }) {
-                continue;
-            }
-            let Some(ini) = read_map_ini_for_metadata(&root.join(&map.file_name)) else {
-                continue;
-            };
-            let mut record = SkirmishScenarioRecord::concrete_from_ini(
-                records.len(),
-                SkirmishScenarioSource::ClientCatalog,
-                &map.file_name,
-                &ini,
+        if client.maps.is_empty() {
+            log::warn!(
+                "Client catalog at {} produced 0 maps; falling back to native/loose mod map discovery",
+                root.display()
             );
-            if let Some(name) = &map.display_name {
-                record.display_name.clone_from(name);
+        } else {
+            // A client catalog owns this folder's scenarios. The retail PKT is
+            // unrelated and can list maps with the wrong rules for this game.
+            let mut unreadable = 0usize;
+            for map in &client.maps {
+                let Some(ini) = read_map_ini_for_metadata(&root.join(&map.file_name)) else {
+                    unreadable += 1;
+                    continue;
+                };
+                let mut record = SkirmishScenarioRecord::concrete_from_ini(
+                    records.len(),
+                    SkirmishScenarioSource::ClientCatalog,
+                    &map.file_name,
+                    &ini,
+                );
+                if let Some(name) = &map.display_name {
+                    record.display_name.clone_from(name);
+                }
+                // Preserve the map's own [Basic] GameMode= when the client
+                // catalog only carries launcher category labels; only copy
+                // client game_modes when the header has none and the client
+                // labels match native MPModes filters.
+                if record.game_modes.is_empty()
+                    && let Ok(native_modes) = crate::skirmish_modes::skirmish_modes_from_assets(assets)
+                    && map.game_modes.iter().any(|client_mode| {
+                        native_modes
+                            .iter()
+                            .any(|m| m.map_filter.eq_ignore_ascii_case(client_mode))
+                    })
+                {
+                    record.game_modes.clone_from(&map.game_modes);
+                }
+                record.min_players = map.min_players;
+                record.max_players = map.max_players;
+                if let Some(max_players) = map.max_players {
+                    record.player_capacity = record.player_capacity.min(i32::from(max_players));
+                }
+                records.push(record);
             }
-            record.game_modes.clone_from(&map.game_modes);
-            record.min_players = map.min_players;
-            record.max_players = map.max_players;
-            if let Some(max_players) = map.max_players {
-                record.player_capacity = record.player_capacity.min(i32::from(max_players));
-            }
-            records.push(record);
+            log::info!(
+                "Client catalog {}: accepted {} maps from {} catalog entries ({} unreadable/missing)",
+                root.display(),
+                records.len(),
+                client.maps.len(),
+                unreadable
+            );
+            return Ok(records);
         }
-        return Ok(records);
     }
 
     if let Some(pkt) = assets
@@ -791,5 +812,48 @@ mod tests {
         );
 
         assert_eq!(records[0].display_name.chars().count(), 43);
+    }
+
+    #[test]
+    fn client_catalog_with_non_native_mode_labels_lists_isolated_maps() {
+        let dir = crate::map::source::test_support::TestDirectory::new("scenario-client-isolated");
+        dir.write("ra2.mix", b"");
+        dir.write("StockMap.mpr", "[Basic]\nName=Stock Map\nOfficial=yes\n[Map]\nSize=0,0,50,50\nLocalSize=2,4,46,42\n[Waypoints]\n0=100\n1=200\n");
+        let mod_dir = dir.path().join("Mods/SampleMod");
+        std::fs::create_dir_all(mod_dir.join("Resources")).unwrap();
+        std::fs::create_dir_all(mod_dir.join("INI")).unwrap();
+        std::fs::create_dir_all(mod_dir.join("Maps")).unwrap();
+        std::fs::write(
+            mod_dir.join("Resources/ClientDefinitions.ini"),
+            "[Settings]\nMPMapsPath=INI/MPMaps.ini\nMapFileExtension=map\n",
+        )
+        .unwrap();
+        std::fs::write(
+            mod_dir.join("Maps/ModArena.map"),
+            "[Basic]\nName=Mod Arena\nGameMode=standard\n[Map]\nSize=0,0,50,50\nLocalSize=2,4,46,42\n[Waypoints]\n0=100\n1=200\n",
+        )
+        .unwrap();
+        std::fs::write(
+            mod_dir.join("INI/MPMaps.ini"),
+            "[GameModes]\n0=RedResurrection\n[MultiMaps]\n0=Maps/ModArena\n[Maps/ModArena]\nDescription=Mod Arena\nGameModes=RedResurrection\nMinPlayers=2\nMaxPlayers=4\n",
+        )
+        .unwrap();
+        let stock_mpmodes =
+            crate::test_fixture::text("tests/fixtures/ini/mpmodesmd_stock_contract.ini");
+        std::fs::write(mod_dir.join("MPModesMD.ini"), stock_mpmodes).unwrap();
+
+        let resources = crate::assets::asset_manager::mod_resources(
+            &mod_dir,
+            &crate::util::mod_definition::ModDefinition::default(),
+            &crate::util::ini_roots::IniRootConfig::default(),
+        )
+        .unwrap();
+        let mut assets = AssetManager::with_resource_config(&resources).unwrap();
+        assets.add_loose_dir(dir.path()).unwrap();
+
+        let records = skirmish_scenario_records_in(dir.path(), &mut assets, None, None).unwrap();
+        assert_eq!(records.len(), 1);
+        assert_eq!(records[0].display_name, "Mod Arena");
+        assert_eq!(records[0].game_modes, vec!["standard"]);
     }
 }

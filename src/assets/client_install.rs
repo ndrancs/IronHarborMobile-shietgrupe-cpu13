@@ -229,11 +229,13 @@ impl ClientInstall {
 
         let mut modes = Vec::new();
         let mut mode_names = BTreeSet::new();
+        let mut rejected_modes = 0usize;
         for (_, name) in catalog.entries("GameModes") {
-            if name.is_empty()
-                || unsupported(&catalog, name, true)
-                || !mode_names.insert(name.to_ascii_lowercase())
-            {
+            if name.is_empty() || !mode_names.insert(name.to_ascii_lowercase()) {
+                continue;
+            }
+            if unsupported(&catalog, name, true) {
+                rejected_modes += 1;
                 continue;
             }
             let Some(mode) = read_mode(root, &catalog, name, paths)? else {
@@ -241,17 +243,62 @@ impl ClientInstall {
             };
             modes.push(mode);
         }
+        if modes.is_empty() && rejected_modes > 0 {
+            let mut compat_names = BTreeSet::new();
+            for (_, name) in catalog.entries("GameModes") {
+                if name.is_empty() || !compat_names.insert(name.to_ascii_lowercase()) {
+                    continue;
+                }
+                if unsupported_compat_mode(&catalog, name) {
+                    continue;
+                }
+                let Some(mode) = read_mode(root, &catalog, name, paths)? else {
+                    continue;
+                };
+                modes.push(mode);
+            }
+            if !modes.is_empty() {
+                log::info!(
+                    "Client catalog {}: accepted {} GameModes in compatibility fallback ({} had launcher-only metadata)",
+                    catalog_name.unwrap_or("INI/MPMaps.ini"),
+                    modes.len(),
+                    rejected_modes
+                );
+            }
+        }
         let mode_names: BTreeMap<_, _> = modes
             .iter()
             .map(|mode| (mode.name.to_ascii_lowercase(), mode.name.as_str()))
             .collect();
         let mut maps = Vec::new();
+        let mut rejected_unsupported = 0usize;
+        let mut rejected_missing = 0usize;
+        let mut rejected_modes_mismatch = 0usize;
+        let mut rejected_players = 0usize;
         for (_, name) in catalog.entries("MultiMaps") {
-            if name.is_empty() || unsupported(&catalog, name, false) {
+            if name.is_empty() {
                 continue;
             }
-            let map_path = resolve_file_indexed(root, &format!("{name}.{extension}"), paths)?;
-            let Some(map_path) = map_path else { continue };
+            if unsupported(&catalog, name, false) {
+                rejected_unsupported += 1;
+                continue;
+            }
+            let mut map_path = resolve_file_indexed(root, &format!("{name}.{extension}"), paths)?;
+            if map_path.is_none() {
+                for fallback_ext in ["yrm", "mpr"] {
+                    if !extension.eq_ignore_ascii_case(fallback_ext)
+                        && let Some(found) =
+                            resolve_file_indexed(root, &format!("{name}.{fallback_ext}"), paths)?
+                    {
+                        map_path = Some(found);
+                        break;
+                    }
+                }
+            }
+            let Some(map_path) = map_path else {
+                rejected_missing += 1;
+                continue;
+            };
             let memberships = catalog.value(name, "GameModes").unwrap_or("Default");
             let game_modes: Vec<String> = memberships
                 .split(',')
@@ -266,6 +313,7 @@ impl ClientInstall {
                 .map(|name| (*name).to_owned())
                 .collect();
             if game_modes.is_empty() {
+                rejected_modes_mismatch += 1;
                 continue;
             }
             let (Ok(min_players), Ok(max_players)) = (
@@ -280,6 +328,7 @@ impl ClientInstall {
                     &["ClientMaxPlayer", "MaxPlayers", "MaxPlayer"],
                 ),
             ) else {
+                rejected_players += 1;
                 continue;
             };
             if min_players
@@ -288,6 +337,7 @@ impl ClientInstall {
                 || catalog.enabled(name, "EnforceMinPlayers")
                     && min_players.is_none_or(|min| min > 2)
             {
+                rejected_players += 1;
                 continue;
             }
             maps.push(ClientMap {
@@ -301,6 +351,17 @@ impl ClientInstall {
                 max_players,
             });
         }
+        log::info!(
+            "Client catalog {}: modes={} (rejected={}), maps={} (rejected: unsupported={}, missing={}, mode_mismatch={}, players={})",
+            catalog_name.unwrap_or("INI/MPMaps.ini"),
+            modes.len(),
+            rejected_modes,
+            maps.len(),
+            rejected_unsupported,
+            rejected_missing,
+            rejected_modes_mismatch,
+            rejected_players
+        );
         self.maps = maps;
         self.modes = modes;
         Ok(true)
@@ -484,6 +545,17 @@ fn unsupported(ini: &ClientIni, section: &str, mode: bool) -> bool {
         || !ini
             .entries(&format!("{section}ForcedSpawnIniOptions"))
             .is_empty())
+}
+
+fn unsupported_compat_mode(ini: &ClientIni, section: &str) -> bool {
+    let has = |key| {
+        ini.value(section, key)
+            .is_some_and(|value| !value.is_empty())
+    };
+    has("CoopDifficultyLevel")
+        || ["IsCoopMission", "UseDifficultyDropDown"]
+            .iter()
+            .any(|key| ini.enabled(section, key))
 }
 
 fn player_count(ini: &ClientIni, section: &str, keys: &[&str]) -> Result<Option<u8>, ()> {
@@ -1007,5 +1079,32 @@ mod tests {
             "expected <= 6 directory listings for 64 maps, got {}",
             paths.directory_read_count()
         );
+    }
+
+    #[test]
+    fn compat_fallback_keeps_modes_with_launcher_metadata() {
+        let dir = TestDirectory::new("client-compat-mode-fallback");
+        std::fs::create_dir_all(dir.path().join("Resources")).unwrap();
+        std::fs::create_dir_all(dir.path().join("INI")).unwrap();
+        std::fs::create_dir_all(dir.path().join("Maps")).unwrap();
+        std::fs::write(
+            dir.path().join("Resources/ClientDefinitions.ini"),
+            "[Settings]\nMPMapsPath=INI/MPMaps.ini\nMapFileExtension=map\n",
+        )
+        .unwrap();
+        std::fs::write(dir.path().join("Maps/Arena.map"), "[Basic]\nName=Arena\n").unwrap();
+        std::fs::write(
+            dir.path().join("INI/MPMaps.ini"),
+            "[GameModes]\n0=Standard\n[Standard]\nUIName=Standard\nCredits=10000\nForcedOptions=0\n[MultiMaps]\n0=Maps/Arena\n[Maps/Arena]\nDescription=Arena\nGameModes=Standard\nMinPlayers=2\nMaxPlayers=8\n",
+        )
+        .unwrap();
+
+        let mut paths = case_insensitive_path::Index::default();
+        let root = canonical(dir.path()).unwrap();
+        let (install, _) = ClientInstall::read_with_path_index(&root, &mut paths).unwrap();
+        let install = install.expect("catalog should load via compat fallback");
+        assert_eq!(install.modes.len(), 1);
+        assert_eq!(install.maps.len(), 1);
+        assert_eq!(install.maps[0].display_name.as_deref(), Some("Arena"));
     }
 }

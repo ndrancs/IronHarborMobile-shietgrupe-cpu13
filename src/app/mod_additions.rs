@@ -130,6 +130,19 @@ impl MapAdditions {
             mode.map_filter.as_str()
         };
         if !supports_mode(mode_name) {
+            let uses_native_mode_filters = client.maps.iter().any(|entry| {
+                entry
+                    .game_modes
+                    .iter()
+                    .any(|name| name.eq_ignore_ascii_case(mode_name))
+            });
+            if !uses_native_mode_filters {
+                log::info!(
+                    "Client catalog for {map} uses launcher GameModes {:?} rather than native filter {mode_name}; skipping client map-code injection",
+                    map.game_modes
+                );
+                return Ok(None);
+            }
             return Err(format!(
                 "This map does not support the {mode_name} mode. Choose another map or mode."
             ));
@@ -314,5 +327,43 @@ mod tests {
             assert!(read.is_none(), "{game_file}");
             std::fs::remove_file(dir.path().join(game_file)).unwrap();
         }
+    }
+
+    #[test]
+    fn client_mode_skips_map_code_when_catalog_uses_launcher_mode_labels() {
+        let dir = TestDirectory::new("client-mode-non-native");
+        dir.write("ra2.mix", b"");
+        let mod_dir = dir.path().join("Mods/SampleMod");
+        std::fs::create_dir_all(mod_dir.join("Resources")).unwrap();
+        std::fs::create_dir_all(mod_dir.join("INI")).unwrap();
+        std::fs::create_dir_all(mod_dir.join("Maps")).unwrap();
+        std::fs::write(
+            mod_dir.join("Resources/ClientDefinitions.ini"),
+            "[Settings]\nMPMapsPath=INI/MPMaps.ini\nMapFileExtension=map\n",
+        )
+        .unwrap();
+        std::fs::write(mod_dir.join("Maps/Arena.map"), "[Basic]\nName=Arena\n").unwrap();
+        std::fs::write(
+            mod_dir.join("INI/MPMaps.ini"),
+            "[GameModes]\n0=RA2XX\n[MultiMaps]\n0=Maps/Arena\n[Maps/Arena]\nDescription=Arena\nGameModes=RA2XX\n",
+        )
+        .unwrap();
+        let resources = crate::assets::asset_manager::mod_resources(
+            &mod_dir,
+            &crate::util::mod_definition::ModDefinition::default(),
+            &crate::util::ini_roots::IniRootConfig::default(),
+        )
+        .unwrap();
+        let assets = AssetManager::with_resource_config(&resources).unwrap();
+        let launch_mode = crate::skirmish_launch::SkirmishLaunchMode {
+            id: 0,
+            class: crate::skirmish_modes::MpModeClass::Battle,
+            override_file: String::new(),
+            map_filter: "standard".to_owned(),
+            ..Default::default()
+        };
+        let additions = MapAdditions::client_mode(&assets, "Maps/Arena.map", &launch_mode)
+            .expect("launcher category labels must not block native mode launch");
+        assert!(additions.is_none());
     }
 }

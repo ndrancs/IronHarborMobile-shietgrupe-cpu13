@@ -372,10 +372,7 @@ pub fn skirmish_modes_from_selected_ini(
             .ok()
     });
     if let Some(client) = assets.client_install() {
-        modes.retain_mut(|mode| {
-            // The native mode supplies gameplay policy. The client list
-            // tells us which of those modes can use its supplied maps.
-            mode.random_maps_allowed = false;
+        let has_client_mode_match = modes.iter().any(|mode| {
             mode.class.policy().lists_in_skirmish
                 && client.maps.iter().any(|map| {
                     map.game_modes
@@ -383,6 +380,30 @@ pub fn skirmish_modes_from_selected_ini(
                         .any(|name| name.eq_ignore_ascii_case(&mode.map_filter))
                 })
         });
+        modes.retain_mut(|mode| {
+            // The native mode supplies gameplay policy. When the client list
+            // uses matching native filter names, keep only supported modes;
+            // when it uses launcher category labels (e.g. Default, RA2XX), keep
+            // the native skirmish roster intact.
+            mode.random_maps_allowed = false;
+            if has_client_mode_match {
+                mode.class.policy().lists_in_skirmish
+                    && client.maps.iter().any(|map| {
+                        map.game_modes
+                            .iter()
+                            .any(|name| name.eq_ignore_ascii_case(&mode.map_filter))
+                    })
+            } else {
+                mode.class.policy().lists_in_skirmish
+            }
+        });
+        if !has_client_mode_match {
+            log::info!(
+                "CnCNet client catalog uses non-native GameModes labels ({} client maps); retaining {} native skirmish modes from {source}",
+                client.maps.len(),
+                modes.len()
+            );
+        }
     }
 
     if modes.is_empty() {
@@ -570,5 +591,44 @@ mod tests {
         assert!(!by_class(MpModeClass::FreeForAll).wonline_clan_tournament_allowed);
         assert!(by_class(MpModeClass::FreeForAll).wonline_tournament_allowed);
         assert!(!by_class(MpModeClass::Cooperative).wonline_tournament_allowed);
+    }
+
+    #[test]
+    fn client_catalog_with_non_native_mode_labels_retains_native_modes() {
+        let dir = crate::map::source::test_support::TestDirectory::new("skirmish-modes-client");
+        dir.write("ra2.mix", b"");
+        let mod_dir = dir.path().join("Mods/SampleMod");
+        std::fs::create_dir_all(mod_dir.join("Resources")).unwrap();
+        std::fs::create_dir_all(mod_dir.join("INI")).unwrap();
+        std::fs::create_dir_all(mod_dir.join("Maps")).unwrap();
+        std::fs::write(
+            mod_dir.join("Resources/ClientDefinitions.ini"),
+            "[Settings]\nMPMapsPath=INI/MPMaps.ini\nMapFileExtension=map\n",
+        )
+        .unwrap();
+        std::fs::write(mod_dir.join("Maps/Arena.map"), "[Basic]\nName=Arena\n").unwrap();
+        std::fs::write(
+            mod_dir.join("INI/MPMaps.ini"),
+            "[GameModes]\n0=RA2XX\n[MultiMaps]\n0=Maps/Arena\n[Maps/Arena]\nDescription=Arena\nGameModes=RA2XX\n",
+        )
+        .unwrap();
+        let stock_mpmodes =
+            crate::test_fixture::text("tests/fixtures/ini/mpmodesmd_stock_contract.ini");
+        std::fs::write(mod_dir.join("MPModesMD.ini"), stock_mpmodes).unwrap();
+
+        let resources = crate::assets::asset_manager::mod_resources(
+            &mod_dir,
+            &crate::util::mod_definition::ModDefinition::default(),
+            &crate::util::ini_roots::IniRootConfig::default(),
+        )
+        .unwrap();
+        let mut assets = AssetManager::with_resource_config(&resources).unwrap();
+        assets.add_loose_dir(dir.path()).unwrap();
+        assert!(assets.client_install().is_some());
+        let modes = skirmish_modes_from_assets(&assets).expect("native modes should be retained");
+        assert!(
+            modes.iter().any(|m| m.map_filter.eq_ignore_ascii_case("standard")),
+            "expected standard skirmish mode to remain available: {modes:?}"
+        );
     }
 }
