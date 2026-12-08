@@ -2886,8 +2886,13 @@ impl<Room: RoomIniSources> AssetStore<Room> {
                     );
                     return files;
                 }
+                let Ok(entry) = entry else {
+                    continue;
+                };
                 let path = entry.path();
-                if crate::util::file_system::is_symlink(&path) {
+                if std::fs::symlink_metadata(&path)
+                    .is_ok_and(|meta| meta.file_type().is_symlink())
+                {
                     continue;
                 }
                 if crate::util::file_system::is_dir(&path) {
