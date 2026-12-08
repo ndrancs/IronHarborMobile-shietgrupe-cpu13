@@ -70,7 +70,8 @@ final class DiagnosticLogArchive {
                 report.toString(),
                 logcat,
                 startupDiag,
-                SessionDiagnostics.sessionDirectory(context.getFilesDir()));
+                SessionDiagnostics.sessionDirectory(context.getFilesDir()),
+                context.getFilesDir());
     }
 
     static File createZipAndSave(Context context, File dataDir) throws IOException {
@@ -125,6 +126,17 @@ final class DiagnosticLogArchive {
             String androidLogcat,
             String startupDiagnostics,
             File sessionLogsDir) throws IOException {
+        return create(filesDir, cacheDir, report, androidLogcat, startupDiagnostics, sessionLogsDir, null);
+    }
+
+    static ExportBundle create(
+            File filesDir,
+            File cacheDir,
+            String report,
+            String androidLogcat,
+            String startupDiagnostics,
+            File sessionLogsDir,
+            File fallbackFilesDir) throws IOException {
         File exportDirectory = new File(cacheDir, EXPORT_DIRECTORY).getCanonicalFile();
         if (!exportDirectory.isDirectory() && !exportDirectory.mkdirs()) {
             throw new IOException("Could not create diagnostic export directory");
@@ -132,6 +144,9 @@ final class DiagnosticLogArchive {
 
         List<File> children = regularLogChildren(filesDir);
         File perfCsv = currentSessionPerfCsv(new File(filesDir, "perf"));
+        if (perfCsv == null && fallbackFilesDir != null && !fallbackFilesDir.equals(filesDir)) {
+            perfCsv = currentSessionPerfCsv(new File(fallbackFilesDir, "perf"));
+        }
         List<File> logs = new ArrayList<>();
         children.stream()
                 .filter(file -> isEngineLogFile(file.getName()) || file.getName().equals("launcher-preflight-latest.txt"))

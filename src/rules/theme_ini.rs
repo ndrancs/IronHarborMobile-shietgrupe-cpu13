@@ -154,40 +154,51 @@ fn scan_catalog_availability(
     opus_sounds: &mut BTreeSet<String>,
 ) {
     for entry in entries {
-        // The browser build reads each track for its length alone: a
-        // borrowed lookup would keep every theme in wasm memory, which never
-        // shrinks, while the player streams its own share when it plays.
+        entry.available = false;
+        entry.duration_seconds = 0;
+        if entry.sound.is_empty() {
+            continue;
+        }
+        let opus_name = opus_file::override_name(&entry.sound);
         #[cfg(all(feature = "wasm", target_arch = "wasm32", target_os = "unknown"))]
-        let opus_file = (!entry.sound.is_empty())
-            .then(|| assets.get_shared(&opus_file::override_name(&entry.sound)))
-            .flatten();
+        let opus_file = assets.get_shared(&opus_name);
         #[cfg(all(feature = "wasm", target_arch = "wasm32", target_os = "unknown"))]
         let opus_found = opus_file.as_deref();
         #[cfg(not(all(feature = "wasm", target_arch = "wasm32", target_os = "unknown")))]
-        let opus_found = (!entry.sound.is_empty())
-            .then(|| assets.get_ref(&opus_file::override_name(&entry.sound)))
-            .flatten();
+        let opus_found = assets.get_ref(&opus_name);
         if let Some(opus) = opus_found {
             entry.available = true;
             entry.duration_seconds = opus_file::duration_seconds(opus).unwrap_or(0);
             opus_sounds.insert(entry.sound.to_ascii_lowercase());
             continue;
         }
-        #[cfg(all(feature = "wasm", target_arch = "wasm32", target_os = "unknown"))]
-        let wav_file = (!entry.sound.is_empty())
-            .then(|| assets.get_shared(&format!("{}.wav", entry.sound)))
-            .flatten();
-        #[cfg(all(feature = "wasm", target_arch = "wasm32", target_os = "unknown"))]
-        let wav = wav_file.as_deref();
-        #[cfg(not(all(feature = "wasm", target_arch = "wasm32", target_os = "unknown")))]
-        let wav = (!entry.sound.is_empty())
-            .then(|| assets.get_ref(&format!("{}.wav", entry.sound)))
-            .flatten();
-        entry.available = wav.is_some();
-        entry.duration_seconds = wav
-            .and_then(crate::assets::wav_file::WavFile::parse)
-            .and_then(|wav| wav.native_duration_seconds())
-            .unwrap_or(0);
+        if assets.has_nested_mod_music_asset(&opus_name) {
+            entry.available = true;
+            opus_sounds.insert(entry.sound.to_ascii_lowercase());
+            continue;
+        }
+        for extension in ["wav", "aud"] {
+            let filename = format!("{}.{extension}", entry.sound);
+            #[cfg(all(feature = "wasm", target_arch = "wasm32", target_os = "unknown"))]
+            let file_shared = assets.get_shared(&filename);
+            #[cfg(all(feature = "wasm", target_arch = "wasm32", target_os = "unknown"))]
+            let file = file_shared.as_deref();
+            #[cfg(not(all(feature = "wasm", target_arch = "wasm32", target_os = "unknown")))]
+            let file = assets.get_ref(&filename);
+            if let Some(file) = file {
+                entry.available = true;
+                if extension == "wav" {
+                    entry.duration_seconds = crate::assets::wav_file::WavFile::parse(file)
+                        .and_then(|wav| wav.native_duration_seconds())
+                        .unwrap_or(0);
+                }
+                break;
+            }
+            if assets.has_nested_mod_music_asset(&filename) {
+                entry.available = true;
+                break;
+            }
+        }
     }
 }
 

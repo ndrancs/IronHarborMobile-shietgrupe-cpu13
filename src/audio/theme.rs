@@ -1128,13 +1128,13 @@ fn prepare_track(
 ) -> Option<PreparedTrack> {
     if !opus.is_empty()
         && opus.contains(&track_name.to_ascii_lowercase())
-        && let Some(file) = assets.get_shared(&opus_file::override_name(track_name))
+        && let Some(file) = assets.get_music_shared(&opus_file::override_name(track_name))
         && let Some(track) = PreparedTrack::opus(track_name, &file)
     {
         return Some(track);
     }
     for filename in [format!("{track_name}.wav"), format!("{track_name}.aud")] {
-        let Some(file) = assets.get_shared(&filename) else {
+        let Some(file) = assets.get_music_shared(&filename) else {
             continue;
         };
         if let Some(track) = prepare_bytes(track_name, &file) {
@@ -1798,5 +1798,49 @@ mod tests {
             assert_eq!(current, case["launcher"].as_i64().unwrap() as i32);
             assert_eq!(current, case["sound"].as_i64().unwrap() as i32);
         }
+    }
+
+    #[test]
+    fn selected_mod_discovers_and_plays_nested_theme_audio_without_copying_it() {
+        let dir = crate::map::source::test_support::TestDirectory::new("nested-theme-mod");
+        dir.write("ra2.mix", b"");
+        let mod_dir = dir.path().join("Mods/MusicMod");
+        let sound_dir = mod_dir.join("Audio").join("Themes");
+        std::fs::create_dir_all(&sound_dir).unwrap();
+        std::fs::write(
+            mod_dir.join("thememd.ini"),
+            "[Themes]\n1=NestedTrack\n[NestedTrack]\nSound=NestedTrack\n",
+        )
+        .unwrap();
+        let mut wav = b"RIFF".to_vec();
+        wav.extend_from_slice(&40_u32.to_le_bytes());
+        wav.extend_from_slice(b"WAVEfmt ");
+        wav.extend_from_slice(&16_u32.to_le_bytes());
+        wav.extend_from_slice(&1_u16.to_le_bytes());
+        wav.extend_from_slice(&2_u16.to_le_bytes());
+        wav.extend_from_slice(&22_050_u32.to_le_bytes());
+        wav.extend_from_slice(&88_200_u32.to_le_bytes());
+        wav.extend_from_slice(&4_u16.to_le_bytes());
+        wav.extend_from_slice(&16_u16.to_le_bytes());
+        wav.extend_from_slice(b"data");
+        wav.extend_from_slice(&4_u32.to_le_bytes());
+        wav.extend_from_slice(&[0; 4]);
+        std::fs::write(sound_dir.join("NestedTrack.wav"), wav).unwrap();
+
+        let resources = crate::assets::asset_manager::mod_resources(
+            &mod_dir,
+            &crate::util::mod_definition::ModDefinition::default(),
+            &crate::util::ini_roots::IniRootConfig::default(),
+        )
+        .unwrap();
+        let mut assets = AssetManager::with_resource_config(&resources).unwrap();
+        assets.add_loose_dir(dir.path()).unwrap();
+        let catalog = ThemeCatalog::select(&assets);
+        assert_eq!(catalog.entries().len(), 1);
+        assert!(catalog.entries()[0].available);
+        let mut playback =
+            prepare_track("NestedTrack", &assets, catalog.opus_sounds()).expect("playable");
+        assert_eq!(playback.sample_rate, 22_050);
+        assert!(playback.next().is_some());
     }
 }

@@ -40,7 +40,7 @@ pub(crate) struct RenderPerfStats {
 }
 
 /// Flush the buffered CSV every this many frames, besides `Drop`.
-const FLUSH_EVERY: u64 = 120;
+const FLUSH_EVERY: u64 = 30;
 
 /// The SIM-side part of one perf row, captured at the tick's tail where the
 /// live runtime is guaranteed home. Kept by the [`PerfRecorder`] so the

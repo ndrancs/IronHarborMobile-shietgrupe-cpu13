@@ -48,6 +48,7 @@ pub(crate) struct PerformanceOverlay {
     /// match frames of a GPU that draws from the system's memory
     /// (`presentation::render::FramePassLog`), panel or no panel.
     startup_probe: bool,
+    perf_recording_active: bool,
     /// Whether the panel also draws its Threads and Ticks rows.
     thread_rows: bool,
     /// One white texel, tinted into the row boxes and the core bars.
@@ -244,6 +245,7 @@ impl PerformanceOverlay {
         Self {
             visible: false,
             startup_probe: false,
+            perf_recording_active: false,
             thread_rows: false,
             white: batch.create_texture(gpu, &[255; 4], 1, 1),
             camera_buffer,
@@ -288,6 +290,11 @@ impl PerformanceOverlay {
     /// Keep the GPU timer running for the frame owner's startup probe.
     pub(crate) fn set_startup_probe(&mut self, on: bool) {
         self.startup_probe = on;
+    }
+
+    /// Keep the GPU timer running while opt-in CSV performance recording is enabled.
+    pub(crate) fn set_perf_recording_active(&mut self, active: bool) {
+        self.perf_recording_active = active;
     }
 
     pub(crate) fn is_visible(&self) -> bool {
@@ -350,7 +357,7 @@ impl PerformanceOverlay {
         // Keep measuring while hidden, so the first shown frame has a rate.
         frame.timer.sample(now);
         gpu.timer()
-            .set_active(self.visible || self.startup_probe || cfg!(feature = "perf"));
+            .set_active(self.visible || self.startup_probe || self.perf_recording_active);
         if !self.visible {
             frame.stats = PanelStats::default();
             frame.message_top = 0;

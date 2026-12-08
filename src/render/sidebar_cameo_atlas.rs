@@ -561,10 +561,6 @@ pub(crate) fn decode_native_pcx(bytes: &[u8]) -> Option<NativePcxImage> {
 }
 
 fn render_native_pcx(image: &PcxFile) -> Option<NativePcxImage> {
-    #[cfg(not(feature = "phobos"))]
-    if !image.is_indexed() {
-        return None;
-    }
     let mut rgba = image.to_rgba(None);
     crate::render::native_surface_format::ACTIVE_RETAIL_RGB565_PRESENTATION
         .apply_packed_color_key_rgba8(&mut rgba, [255, 0, 255]);
@@ -1518,5 +1514,24 @@ mod tests {
                 .all(|pixel| pixel == [90, 80, 70, 255])
         );
         assert!(super::render_picture_cameo("GI", "odd.png", &assets).is_none());
+    }
+
+    #[test]
+    fn decode_native_pcx_supports_24bit_rgb_cameos() {
+        // Minimal 2x1 24-bit (3 planes * 8 bpp) uncompressed PCX.
+        let mut pcx = vec![0u8; 128 + 6];
+        pcx[0] = 10; // ZSoft manufacturer
+        pcx[1] = 5; // version 5
+        pcx[2] = 0; // uncompressed
+        pcx[3] = 8; // 8 bits per plane
+        pcx[8..10].copy_from_slice(&1u16.to_le_bytes()); // x_max = 1 (width 2)
+        pcx[10..12].copy_from_slice(&0u16.to_le_bytes()); // y_max = 0 (height 1)
+        pcx[65] = 3; // 3 color planes (24-bit RGB)
+        pcx[66..68].copy_from_slice(&2u16.to_le_bytes()); // bytes_per_line = 2
+        // Row 0: R=[10, 20], G=[30, 40], B=[50, 60]
+        pcx[128..134].copy_from_slice(&[10, 20, 30, 40, 50, 60]);
+        let decoded = super::decode_native_pcx(&pcx).expect("24-bit RGB PCX cameo should decode");
+        assert_eq!((decoded.width, decoded.height), (2, 1));
+        assert_eq!(decoded.rgba, vec![10, 30, 50, 255, 20, 40, 60, 255]);
     }
 }

@@ -487,6 +487,9 @@ pub struct AssetStore<Room> {
     /// Payloads are owned snapshots at first lookup (including failed reads).
     /// Mutable profile/seed/preview consumers read the filesystem directly.
     loose_files: HashMap<String, LooseAsset>,
+    /// Selected-mod loose soundtrack files below its root. Built only after a
+    /// declared theme asset misses the normal VFS, without copying tracks.
+    nested_mod_music_files: OnceLock<HashMap<String, LooseAsset>>,
     /// Selected at AudioSystem::Init, before later bulk/theater mounts.
     audio_pairs: Vec<SelectedAudioPair>,
     /// Frozen root-file policy shared by Rules, Art, AI and tooling.
@@ -534,6 +537,10 @@ pub struct AssetStore<Room> {
 #[cfg(any(test, feature = "test-support"))]
 impl<Room> Clone for AssetStore<Room> {
     fn clone(&self) -> Self {
+        let nested_mod_music_files = OnceLock::new();
+        if let Some(files) = self.nested_mod_music_files.get() {
+            let _ = nested_mod_music_files.set(files.clone());
+        }
         Self {
             archives: self.archives.clone(),
             deferred_md_archives: self.deferred_md_archives.clone(),
@@ -547,6 +554,7 @@ impl<Room> Clone for AssetStore<Room> {
             ),
             room_inis: self.room_inis.clone(),
             loose_files: self.loose_files.clone(),
+            nested_mod_music_files,
             audio_pairs: self.audio_pairs.clone(),
             ini_roots: self.ini_roots.clone(),
             archive_names: self.archive_names.clone(),
@@ -713,15 +721,15 @@ pub fn mod_resources_for_media(
     if definition.declares_loading() {
         return Ok(resources);
     }
+    let has_file = |name| {
+        crate::util::case_insensitive_path::find(dir, name)
+            .is_some_and(crate::util::file_system::is_file)
+    };
     let (client, dlls) = ClientInstall::read_with_resource_dlls(dir)?;
+    // The Windows launcher uses this pair to inject the extension. Its
+    // presence selects VERA's own Ares reader, with no executable load.
+    resources.requires_ares = has_file("ares.dll") && has_file("ares.dll.inj");
     if let Some(client) = client {
-        let has_file = |name| {
-            crate::util::case_insensitive_path::find(dir, name)
-                .is_some_and(crate::util::file_system::is_file)
-        };
-        // The Windows launcher uses this pair to inject the extension. Its
-        // presence selects VERA's own Ares reader, with no executable load.
-        resources.requires_ares = has_file("ares.dll") && has_file("ares.dll.inj");
         resources.client_install = Some(Arc::new(client));
     } else if base.profile != IniProfile::Custom
         && super::numbered_mod_resources::uses_classic_ra2(dir)?
@@ -964,6 +972,7 @@ impl<Room: RoomIniSources> AssetStore<Room> {
             mix_file_cache: Mutex::new(HashMap::new()),
             room_inis: None,
             loose_files,
+            nested_mod_music_files: OnceLock::new(),
             audio_pairs: Vec::new(),
             ini_roots: Default::default(),
             archive_names: Default::default(),
@@ -1503,6 +1512,30 @@ impl<Room: RoomIniSources> AssetStore<Room> {
         }
         let (named, entry_id) = self.lookup_asset_entry(name)?;
         named.archive.get_shared_by_id(entry_id)
+    }
+
+    /// A theme song as a share of its storage, falling back to nested
+    /// subdirectories of the selected mod without copying files.
+    pub fn get_music_shared(&self, name: &str) -> Option<SharedBytes> {
+        self.get_shared(name).or_else(|| {
+            self.nested_mod_music_asset(name)
+                .filter(|loose| !loose.case_collision)
+                .and_then(LooseAsset::shared)
+        })
+    }
+
+    /// Whether a nested selected-mod music file exists on disk without reading it.
+    pub(crate) fn has_nested_mod_music_asset(&self, name: &str) -> bool {
+        self.nested_mod_music_asset(name)
+            .is_some_and(|asset| !asset.case_collision)
+    }
+
+    fn nested_mod_music_asset(&self, name: &str) -> Option<&LooseAsset> {
+        let root = self.mod_dir()?;
+        let key = name.to_ascii_lowercase();
+        self.nested_mod_music_files
+            .get_or_init(|| Self::index_nested_mod_music(root))
+            .get(&key)
     }
 
     /// The browser build's: [`Self::get_shared`]'s file as a
@@ -2823,6 +2856,83 @@ impl<Room: RoomIniSources> AssetStore<Room> {
         Ok(files)
     }
 
+    fn index_nested_mod_music(mod_dir: &Path) -> HashMap<String, LooseAsset> {
+        const MAX_DIRECTORIES: usize = 4096;
+        const MAX_ENTRIES: usize = 100_000;
+        const MAX_DEPTH: usize = 32;
+
+        let Ok(root) = std::fs::canonicalize(mod_dir) else {
+            return HashMap::new();
+        };
+        let mut files = HashMap::new();
+        let mut directories = vec![(root.clone(), 0_usize)];
+        let mut visited = HashSet::new();
+        let mut entries_seen = 0_usize;
+
+        while let Some((directory, depth)) = directories.pop() {
+            if !visited.insert(directory.clone()) || visited.len() > MAX_DIRECTORIES {
+                continue;
+            }
+            let Ok(entries) = crate::util::file_system::read_dir(&directory) else {
+                continue;
+            };
+            for entry in entries {
+                entries_seen += 1;
+                if entries_seen > MAX_ENTRIES {
+                    log::warn!(
+                        "Stopped scanning nested mod music in {} after {} entries",
+                        mod_dir.display(),
+                        MAX_ENTRIES
+                    );
+                    return files;
+                }
+                let path = entry.path();
+                if crate::util::file_system::is_symlink(&path) {
+                    continue;
+                }
+                if crate::util::file_system::is_dir(&path) {
+                    if depth < MAX_DEPTH
+                        && let Ok(canonical) = std::fs::canonicalize(&path)
+                    {
+                        directories.push((canonical, depth + 1));
+                    }
+                    continue;
+                }
+                if depth == 0 || !retail_enumerated_file(&path) {
+                    continue;
+                }
+                let Some(file_name) = path.file_name().and_then(OsStr::to_str) else {
+                    continue;
+                };
+                if !is_theme_music_file(file_name) {
+                    continue;
+                }
+                let key = file_name.to_ascii_lowercase();
+                let collision = files
+                    .get(&key)
+                    .is_some_and(|kept: &LooseAsset| kept.path <= path);
+                if collision {
+                    if let Some(kept) = files.get_mut(&key) {
+                        kept.case_collision = true;
+                    }
+                    continue;
+                }
+                let case_collision = files.contains_key(&key);
+                files.insert(
+                    key,
+                    LooseAsset {
+                        path: path.clone(),
+                        source_name: format!("nested-mod-music:{}", path.display()),
+                        bytes: OnceLock::new(),
+                        installation_copy: None,
+                        case_collision,
+                    },
+                );
+            }
+        }
+        files
+    }
+
     fn loose_asset(&self, name: &str) -> Option<&LooseAsset> {
         if self.pinned(name).is_some() {
             return None;
@@ -2880,6 +2990,17 @@ fn archive_name_matches(stored_name: &str, requested_name: &str) -> bool {
     archive_lookup_keys(stored_name)
         .iter()
         .any(|key| key.eq_ignore_ascii_case(requested_name))
+}
+
+fn is_theme_music_file(name: &str) -> bool {
+    Path::new(name)
+        .extension()
+        .and_then(OsStr::to_str)
+        .is_some_and(|extension| {
+            ["opus", "wav", "aud"]
+                .iter()
+                .any(|supported| extension.eq_ignore_ascii_case(supported))
+        })
 }
 
 fn loose_lookup_key(name: &str) -> Option<String> {
@@ -3277,6 +3398,7 @@ mod tests {
             mix_file_cache: Mutex::new(HashMap::new()),
             room_inis: None,
             loose_files: HashMap::new(),
+            nested_mod_music_files: OnceLock::new(),
             audio_pairs: Vec::new(),
             ini_roots: Default::default(),
             archive_names: Default::default(),
@@ -3321,6 +3443,7 @@ mod tests {
             mix_file_cache: Mutex::new(HashMap::new()),
             room_inis: None,
             loose_files: HashMap::new(),
+            nested_mod_music_files: OnceLock::new(),
             audio_pairs: Vec::new(),
             ini_roots: Default::default(),
             archive_names: Default::default(),

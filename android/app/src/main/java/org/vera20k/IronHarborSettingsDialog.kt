@@ -340,6 +340,11 @@ object IronHarborSettingsDialog {
             isChecked = PerformanceCsvSettings.isEnabled(activity)
             setOnCheckedChangeListener { _, checked ->
                 PerformanceCsvSettings.setEnabled(activity, sharedRoot, checked)
+                Toast.makeText(
+                    activity,
+                    "Performance CSV ${if (checked) "enabled" else "disabled"}. Applies on next launch.",
+                    Toast.LENGTH_SHORT,
+                ).show()
             }
         }
         root.addView(perfBox)

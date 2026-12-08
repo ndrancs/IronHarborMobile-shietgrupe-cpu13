@@ -2767,6 +2767,11 @@ impl App {
                 }
             }
         }
+        #[cfg(feature = "perf")]
+        state
+            .renderer
+            .performance_overlay
+            .set_perf_recording_active(state.diag.perf_recorder.is_enabled());
         state.renderer.performance_overlay.encode(
             &state.renderer.gpu,
             &state.renderer.batch_renderer,

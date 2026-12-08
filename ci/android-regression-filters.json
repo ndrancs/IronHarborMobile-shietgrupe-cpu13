@@ -230,6 +230,21 @@
     "filter": "sim::combat::fire_error_world::tests::npatch_a_crashing_firer_or_target_is_illegal"
   },
   {
+    "package": "vera20k-core",
+    "features": "dev-overlays,test-support,tests-scenario",
+    "filter": "skirmish_modes::tests::"
+  },
+  {
+    "package": "vera20k",
+    "features": "tests-app",
+    "filter": "app::mod_additions::tests::"
+  },
+  {
+    "package": "vera20k",
+    "features": "",
+    "filter": "render::sidebar_cameo_atlas::tests::"
+  },
+  {
     "package": "vera20k",
     "features": "",
     "filter": "app::spawn_probe::tests::"
