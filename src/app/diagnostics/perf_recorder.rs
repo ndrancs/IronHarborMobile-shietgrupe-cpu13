@@ -238,10 +238,17 @@ impl PerfRecorder {
             .clone()
             .or_else(|| crate::util::platform_dir::diagnostics_session_dir().map(PathBuf::from));
         let (dir, name) = if let Some(session) = session {
-            (
-                session,
-                format!("performance-{:03}.csv", self.segment_index),
-            )
+            // Never overwrite a segment an earlier recorder in this session wrote.
+            let mut index = self.segment_index.max(1);
+            loop {
+                let candidate = format!("performance-{index:03}.csv");
+                if !session.join(&candidate).exists() {
+                    break;
+                }
+                index += 1;
+            }
+            self.segment_index = index;
+            (session, format!("performance-{index:03}.csv"))
         } else {
             let mut dir = crate::util::platform_dir::get()
                 .map(PathBuf::from)
@@ -498,6 +505,9 @@ fn publish_current_session_marker(csv_path: &std::path::Path) -> std::io::Result
 fn clear_current_session_marker() {
     if let Some(directory) = crate::util::platform_dir::get() {
         let _ = std::fs::remove_file(directory.join("perf").join(CURRENT_SESSION_MARKER));
+    }
+    if let Some(session) = crate::util::platform_dir::diagnostics_session_dir() {
+        let _ = std::fs::remove_file(session.join(CURRENT_SESSION_MARKER));
     }
 }
 
