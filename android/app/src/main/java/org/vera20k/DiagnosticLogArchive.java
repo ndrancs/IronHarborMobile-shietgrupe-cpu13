@@ -362,7 +362,9 @@ final class DiagnosticLogArchive {
         StringBuilder json = new StringBuilder(1024);
         json.append("{\n");
         json.append("  \"schema\": 1,\n");
-        json.append("  \"generated_utc\": \"").append(Instant.now()).append("\",\n");
+        json.append("  \"generated_utc\": \"")
+                .append(Instant.now().truncatedTo(java.time.temporal.ChronoUnit.SECONDS))
+                .append("\",\n");
         json.append("  \"crash_report_included\": ").append(panicReport != null || !crashReports.isEmpty()).append(",\n");
         json.append("  \"startup_diagnostics_included\": ").append(hasText(startupDiagnostics)).append(",\n");
         json.append("  \"perf_csv_included\": ").append(perfCsv != null).append(",\n");

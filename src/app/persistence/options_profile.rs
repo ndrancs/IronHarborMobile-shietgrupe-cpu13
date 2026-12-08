@@ -2534,6 +2534,19 @@ ScoreVolume=0.3\nIsScoreShuffle=yes\nSoundLatency=4\nInGameMusic=no\n[VERA]\nZoo
     }
 
     #[test]
+    fn launcher_graphics_api_update_preserves_unrelated_profile_values() {
+        let saved = set_launcher_graphics_api_in(
+            b"[Options]\nGameSpeed=4\n[VERA]\nGraphicsAPI=auto\nVSync=no\n",
+            GraphicsApi::Vulkan,
+        );
+        let ini = IniFile::from_bytes(&saved).unwrap();
+        assert_eq!(ini.section("Options").unwrap().read_int("GameSpeed", 0), 4);
+        let vera = ini.section(VERA_SECTION).unwrap();
+        assert_eq!(vera.read_string("GraphicsAPI", "auto", 64), "vulkan");
+        assert!(!vera.read_bool("VSync", true));
+    }
+
+    #[test]
     fn vsync_starts_on_and_an_unticked_box_round_trips() {
         let startup = RetailStartupOptions::default();
         let unset = load_snapshot(&startup, b"[VERA]\n").retained_profile;

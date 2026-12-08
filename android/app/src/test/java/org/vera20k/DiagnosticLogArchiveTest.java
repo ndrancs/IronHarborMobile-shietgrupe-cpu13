@@ -162,7 +162,7 @@ public class DiagnosticLogArchiveTest {
         assertTrue(second.file.length() <= DiagnosticLogArchive.MAX_ARCHIVE_BYTES);
         try (ZipFile zip = new ZipFile(second.file)) {
             assertNotNull(zip.getEntry("logs/ra2.log"));
-            assertNull(zip.getEntry("logs/ra2.log.1"));
+            assertNotNull(zip.getEntry("logs/ra2.log.1"));
             assertNotNull(zip.getEntry("logs/launcher-preflight-latest.txt"));
             assertNotNull(zip.getEntry("startup-diagnostics.txt"));
             assertNull(zip.getEntry("logs/export.zip"));

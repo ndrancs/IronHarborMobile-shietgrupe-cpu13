@@ -961,6 +961,14 @@ mod tests {
     use super::*;
 
     #[test]
+    fn enosys_lock_error_is_recognized_as_unsupported_for_fallback() {
+        let enosys = std::io::Error::from_raw_os_error(38);
+        assert!(is_lock_unsupported(&enosys));
+        let unsupported = std::io::Error::from(std::io::ErrorKind::Unsupported);
+        assert!(is_lock_unsupported(&unsupported));
+    }
+
+    #[test]
     fn a_mod_id_is_made_once_and_survives_a_rename() {
         let root = std::env::temp_dir().join(format!("vera20k-mod-id-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&root);

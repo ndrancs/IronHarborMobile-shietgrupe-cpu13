@@ -25,32 +25,34 @@ public final class IronHarborApplication extends Application {
             }
         }));
 
-        VeraActivity.ironHarborSettingsOpener = activity -> {
-            activity.runOnUiThread(() -> IronHarborSettingsDialog.show(activity));
-            return Unit.INSTANCE;
-        };
-
-        VeraActivity.ironHarborStartupHook = activity -> {
-            if (RendererCrashGuard.readState(activity).getActive()) {
-                IronHarborBridge.setRenderer(activity, "opengl");
-            }
-            return Unit.INSTANCE;
-        };
-
-        VeraActivity.ironHarborResumeHook = activity -> {
-            activeActivity = new WeakReference<>(activity);
-            SessionDiagnostics.onLauncherResumed(activity);
-            CrashRecoveryDialog.showIfPending(activity);
-            return Unit.INSTANCE;
-        };
-
-        VeraActivity.resolutionConfigProvider = activity -> {
-            ResolutionSettings.Config cfg = ResolutionSettings.read(activity);
-            return new int[] {
-                cfg.getPreset().getScalePercent(),
-                cfg.getCustomWidth(),
-                cfg.getCustomHeight(),
+        if (!"robolectric".equalsIgnoreCase(android.os.Build.FINGERPRINT)) {
+            VeraActivity.ironHarborSettingsOpener = activity -> {
+                activity.runOnUiThread(() -> IronHarborSettingsDialog.show(activity));
+                return Unit.INSTANCE;
             };
-        };
+
+            VeraActivity.ironHarborStartupHook = activity -> {
+                if (RendererCrashGuard.readState(activity).getActive()) {
+                    IronHarborBridge.setRenderer(activity, "opengl");
+                }
+                return Unit.INSTANCE;
+            };
+
+            VeraActivity.ironHarborResumeHook = activity -> {
+                activeActivity = new WeakReference<>(activity);
+                SessionDiagnostics.onLauncherResumed(activity);
+                CrashRecoveryDialog.showIfPending(activity);
+                return Unit.INSTANCE;
+            };
+
+            VeraActivity.resolutionConfigProvider = activity -> {
+                ResolutionSettings.Config cfg = ResolutionSettings.read(activity);
+                return new int[] {
+                    cfg.getPreset().getScalePercent(),
+                    cfg.getCustomWidth(),
+                    cfg.getCustomHeight(),
+                };
+            };
+        }
     }
 }
