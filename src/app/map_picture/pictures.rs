@@ -18,6 +18,10 @@ use crate::util::time::{Duration, Instant};
 
 /// A run longer than this is stopped; the run itself gives up sooner.
 const RUN_TIMEOUT: Duration = Duration::from_secs(180);
+/// Android: how long a helper has to take its request before an ended
+/// process counts as a failed run.
+#[cfg(target_os = "android")]
+const STARTUP_GRACE: Duration = Duration::from_secs(12);
 const POLL_INTERVAL: Duration = Duration::from_millis(100);
 /// How long a quitting game waits for its run to end: on Windows a running
 /// copy keeps the executable from being replaced by an update.
@@ -246,7 +250,12 @@ impl MapPictures {
         // a helper done with its request and no PNG means it could not.
         if let Some((request, started)) = &self.pending {
             // The end first: a helper that has ended wrote its PNG before.
-            let ended = super::helper_done_with_request();
+            // A helper that died before taking its request leaves the request
+            // file behind, so past a short start-up grace an ended process
+            // counts as done too instead of holding the preview for the whole
+            // timeout.
+            let ended = super::helper_done_with_request()
+                || (started.elapsed() >= STARTUP_GRACE && super::helper_ended());
             let drawn = request.output.exists();
             if !drawn && !ended && started.elapsed() < RUN_TIMEOUT {
                 return (Some(Instant::now() + POLL_INTERVAL), false);
@@ -258,12 +267,15 @@ impl MapPictures {
                 log::info!("The helper drew the picture of {}", request.map);
             } else {
                 log::warn!(
-                    "The helper did not draw the map picture {} (logs/map-picture.log has why)",
+                    "The helper did not draw the map picture {} (map-picture.log has why)",
                     request.sha256
                 );
+                let _ = std::fs::remove_file(super::HELPER_REQUEST);
                 self.failed.insert(request.sha256);
             }
-            return (Some(Instant::now() + POLL_INTERVAL), drawn);
+            // A failure changes what the screen shows too: the waiting
+            // placeholder gives way to the map's own preview.
+            return (Some(Instant::now() + POLL_INTERVAL), true);
         }
         // Let the page's entrance animation finish before spawning a second
         // process and its GPU: starting mid-slide visibly stutters it.
@@ -297,7 +309,7 @@ impl MapPictures {
             Err(error) => {
                 log::warn!("Could not start the picture helper: {error:#}");
                 self.failed.insert(request.sha256);
-                (None, false)
+                (None, true)
             }
         }
     }

@@ -492,12 +492,15 @@ pub(super) fn ensure_map_preview_texture(
         );
         return;
     }
-    // Until that picture comes the menus show black where the map's own,
-    // smaller preview would, and that preview only once the picture cannot be
-    // drawn. A co-op score page, where no picture is drawn, shows the preview.
+    // Until that picture comes the map's own embedded preview stays up when it
+    // has one (the picture replaces it in the same place, and a failed run
+    // never leaves the box black); black waits only where there is no preview
+    // of the map's own. A co-op score page, where no picture is drawn, shows
+    // the preview.
     if hd_setting
         && !selected_is_random_sentinel
         && menus_draw
+        && decoded.is_none()
         && drawing_picture(maps, selected_map_idx)
     {
         // A map without a preview of its own is drawn over `[Header]`'s

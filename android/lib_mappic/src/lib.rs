@@ -109,7 +109,10 @@ pub extern "system" fn Java_org_vera20k_MapPictureService_nativeRun(
         eprintln!("The map-picture service has no files directory");
         return JNI_FALSE;
     };
-    if let Err(error) = vera20k::entry::adopt_android_data_dir(Path::new(&files_dir)) {
+    // The game process works in the shared data root the launcher chose; the
+    // helper must read and write the same request, lock, mods and previews.
+    let data_dir = shared_data_root(Path::new(&files_dir)).unwrap_or_else(|| files_dir.clone().into());
+    if let Err(error) = vera20k::entry::adopt_android_data_dir(&data_dir) {
         eprintln!("The map-picture service cannot use its folder: {error:#}");
         return JNI_FALSE;
     }
@@ -164,6 +167,22 @@ pub extern "system" fn Java_org_vera20k_MapPictureService_nativeRun(
 }
 
 /// The service's private folder, through `Context.getFilesDir()`.
+/// The shared data root `launcher-data-root.txt` names, when it is an existing
+/// absolute directory other than the private files directory. Mirrors the
+/// game process's `android_user_data_root`.
+fn shared_data_root(internal_dir: &Path) -> Option<std::path::PathBuf> {
+    let text = std::fs::read_to_string(internal_dir.join("launcher-data-root.txt")).ok()?;
+    let path = std::path::PathBuf::from(text.trim());
+    if !path.is_absolute() || !path.is_dir() {
+        return None;
+    }
+    let canonical = std::fs::canonicalize(path).ok()?;
+    if std::fs::canonicalize(internal_dir).is_ok_and(|internal| internal == canonical) {
+        return None;
+    }
+    Some(canonical)
+}
+
 fn files_dir(env: &mut JNIEnv, service: &JObject) -> Option<String> {
     let file = env
         .call_method(service, "getFilesDir", "()Ljava/io/File;", &[])

@@ -395,9 +395,36 @@ fn generation_folder(pictures: &Path, ra2_dir: &Path, mod_dir: Option<&Path>) ->
     pictures.join(name)
 }
 
+/// Whether packed RGB cannot be a drawn map: no pixels, a length that is not
+/// `width * height * 3`, or one colour everywhere (all black included, as a
+/// GPU readback that drew nothing returns). Brightness never decides: a dark
+/// map still varies from pixel to pixel.
+pub(crate) fn is_degenerate_rgb(width: u32, height: u32, rgb: &[u8]) -> bool {
+    let expected = u64::from(width) * u64::from(height) * 3;
+    if width == 0 || height == 0 || rgb.len() as u64 != expected {
+        return true;
+    }
+    let first = &rgb[..3];
+    rgb.chunks_exact(3).all(|pixel| pixel == first)
+}
+
+/// [`is_degenerate_rgb`] for packed RGBA.
+pub(crate) fn is_degenerate_rgba(width: u32, height: u32, rgba: &[u8]) -> bool {
+    let expected = u64::from(width) * u64::from(height) * 4;
+    if width == 0 || height == 0 || rgba.len() as u64 != expected {
+        return true;
+    }
+    let first = &rgba[..3];
+    rgba.chunks_exact(4).all(|pixel| &pixel[..3] == first)
+}
+
 /// Write packed RGB as a PNG, whole or not at all.
 fn write_png(path: &Path, width: u32, height: u32, rgb: &[u8]) -> Result<()> {
     use image::ImageEncoder;
+    ensure!(
+        !is_degenerate_rgb(width, height, rgb),
+        "the {width}x{height} picture is empty or one flat colour; not keeping it"
+    );
     let mut png = Vec::new();
     image::codecs::png::PngEncoder::new(&mut png).write_image(
         rgb,
@@ -424,6 +451,12 @@ fn read_png(path: &Path) -> Option<crate::map::preview::DecodedPreview> {
         .inspect_err(|error| log::warn!("Unreadable map picture {}: {error}", path.display()))
         .ok()?
         .into_rgba8();
+    if is_degenerate_rgba(image.width(), image.height(), image.as_raw()) {
+        // A blank picture kept by an earlier run would stay blank for good.
+        log::warn!("Dropping the blank map picture {}", path.display());
+        let _ = std::fs::remove_file(path);
+        return None;
+    }
     Some(crate::map::preview::DecodedPreview {
         width: image.width(),
         height: image.height(),
@@ -554,5 +587,27 @@ mod tests {
         assert!(!older.exists(), "another version's pictures stayed");
         assert!(not_ours.exists());
         std::fs::remove_dir_all(&pictures).unwrap();
+    }
+}
+
+#[cfg(test)]
+mod degenerate_picture_tests {
+    use super::{is_degenerate_rgb, is_degenerate_rgba};
+
+    #[test]
+    fn pure_black_and_flat_pictures_are_degenerate() {
+        assert!(is_degenerate_rgb(2, 2, &[0; 12]));
+        assert!(is_degenerate_rgb(2, 2, &[9; 12]));
+        assert!(is_degenerate_rgb(0, 2, &[]));
+        assert!(is_degenerate_rgb(2, 2, &[1; 11]));
+        assert!(is_degenerate_rgba(2, 1, &[0, 0, 0, 255, 0, 0, 0, 255]));
+    }
+
+    #[test]
+    fn a_dark_picture_with_detail_is_kept() {
+        let mut rgb = vec![1u8; 12];
+        rgb[11] = 2;
+        assert!(!is_degenerate_rgb(2, 2, &rgb));
+        assert!(!is_degenerate_rgba(2, 1, &[0, 0, 0, 255, 0, 1, 0, 255]));
     }
 }

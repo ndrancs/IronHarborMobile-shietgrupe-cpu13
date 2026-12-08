@@ -113,6 +113,8 @@ fn skirmish_scenario_records_in(
             // A client catalog owns this folder's scenarios. The retail PKT is
             // unrelated and can list maps with the wrong rules for this game.
             let mut unreadable = 0usize;
+            // Read once: every map without its own [Basic] GameMode= asks.
+            let native_modes = crate::skirmish_modes::skirmish_modes_from_assets(assets).ok();
             for map in &client.maps {
                 let Some(ini) = read_map_ini_for_metadata(&root.join(&map.file_name)) else {
                     unreadable += 1;
@@ -132,7 +134,7 @@ fn skirmish_scenario_records_in(
                 // client game_modes when the header has none and the client
                 // labels match native MPModes filters.
                 if record.game_modes.is_empty()
-                    && let Ok(native_modes) = crate::skirmish_modes::skirmish_modes_from_assets(assets)
+                    && let Some(native_modes) = &native_modes
                     && map.game_modes.iter().any(|client_mode| {
                         native_modes
                             .iter()

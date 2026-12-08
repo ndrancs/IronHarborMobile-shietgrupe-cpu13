@@ -83,9 +83,12 @@ pub(crate) fn poll_pictures(
     settings: &crate::app::persistence::options_profile::RetailOptionsProfile,
 ) -> Option<Instant> {
     let menus_shown = menus_draw_pictures(frontend);
-    let (next, drawn) = maps.poll_pictures(platform, settings, menus_shown);
-    if drawn {
+    let (next, changed) = maps.poll_pictures(platform, settings, menus_shown);
+    if changed {
+        // A drawn picture replaces the waiting placeholder, and so does a
+        // failed run (the map's own preview shows again).
         shell_art.map_picture_drawn();
+        platform.window.request_redraw();
     }
     next
 }

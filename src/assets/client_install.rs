@@ -230,20 +230,25 @@ impl ClientInstall {
         let mut modes = Vec::new();
         let mut mode_names = BTreeSet::new();
         let mut rejected_modes = 0usize;
+        let mut rejected_missing_code = 0usize;
+        let mut modes_total = 0usize;
         for (_, name) in catalog.entries("GameModes") {
             if name.is_empty() || !mode_names.insert(name.to_ascii_lowercase()) {
                 continue;
             }
+            modes_total += 1;
             if unsupported(&catalog, name, true) {
                 rejected_modes += 1;
                 continue;
             }
-            let Some(mode) = read_mode(root, &catalog, name, paths)? else {
+            let Some(mode) = read_mode(root, &catalog, name, paths, true)? else {
+                rejected_missing_code += 1;
                 continue;
             };
             modes.push(mode);
         }
-        if modes.is_empty() && rejected_modes > 0 {
+        let mut compat_fallback = false;
+        if modes.is_empty() && (rejected_modes > 0 || rejected_missing_code > 0) {
             let mut compat_names = BTreeSet::new();
             for (_, name) in catalog.entries("GameModes") {
                 if name.is_empty() || !compat_names.insert(name.to_ascii_lowercase()) {
@@ -252,25 +257,44 @@ impl ClientInstall {
                 if unsupported_compat_mode(&catalog, name) {
                     continue;
                 }
-                let Some(mode) = read_mode(root, &catalog, name, paths)? else {
+                // The client reads a map-code file it cannot find as an empty
+                // one, so the mode stays and simply carries no map code.
+                let Some(mode) = read_mode(root, &catalog, name, paths, false)? else {
                     continue;
                 };
                 modes.push(mode);
             }
             if !modes.is_empty() {
+                compat_fallback = true;
                 log::info!(
-                    "Client catalog {}: accepted {} GameModes in compatibility fallback ({} had launcher-only metadata)",
+                    "Client catalog {}: accepted {} GameModes in compatibility fallback ({} had launcher-only metadata, {} had no readable map code)",
                     catalog_name.unwrap_or("INI/MPMaps.ini"),
                     modes.len(),
-                    rejected_modes
+                    rejected_modes,
+                    rejected_missing_code
                 );
             }
         }
-        let mode_names: BTreeMap<_, _> = modes
-            .iter()
-            .map(|mode| (mode.name.to_ascii_lowercase(), mode.name.as_str()))
-            .collect();
+        // A map names a mode by its section key, its `Name=` or its `UIName=`.
+        let mut mode_names: BTreeMap<String, String> = BTreeMap::new();
+        for mode in &modes {
+            for key in [
+                Some(mode.name.as_str()),
+                catalog.value(&mode.name, "Name"),
+                catalog.value(&mode.name, "UIName"),
+            ]
+            .into_iter()
+            .flatten()
+            .map(str::trim)
+            .filter(|key| !key.is_empty())
+            {
+                mode_names
+                    .entry(key.to_ascii_lowercase())
+                    .or_insert_with(|| mode.name.clone());
+            }
+        }
         let mut maps = Vec::new();
+        let mut unmatched_modes: BTreeSet<String> = BTreeSet::new();
         let mut rejected_unsupported = 0usize;
         let mut rejected_missing = 0usize;
         let mut rejected_modes_mismatch = 0usize;
@@ -300,18 +324,19 @@ impl ClientInstall {
                 continue;
             };
             let memberships = catalog.value(name, "GameModes").unwrap_or("Default");
-            let game_modes: Vec<String> = memberships
-                .split(',')
-                .map(str::trim)
-                .flat_map(|name| {
-                    catalog
-                        .value("GameModeAliases", name)
-                        .unwrap_or(name)
-                        .split(',')
-                })
-                .filter_map(|name| mode_names.get(&name.trim().to_ascii_lowercase()))
-                .map(|name| (*name).to_owned())
-                .collect();
+            let mut game_modes: Vec<String> = Vec::new();
+            for token in expand_mode_aliases(&catalog, memberships) {
+                match mode_names.get(&token.to_ascii_lowercase()) {
+                    Some(mode) => {
+                        if !game_modes.contains(mode) {
+                            game_modes.push(mode.clone());
+                        }
+                    }
+                    None => {
+                        unmatched_modes.insert(token);
+                    }
+                }
+            }
             if game_modes.is_empty() {
                 rejected_modes_mismatch += 1;
                 continue;
@@ -352,16 +377,26 @@ impl ClientInstall {
             });
         }
         log::info!(
-            "Client catalog {}: modes={} (rejected={}), maps={} (rejected: unsupported={}, missing={}, mode_mismatch={}, players={})",
+            "Client catalog {}: modes={}/{} (rejected: unsupported={}, missing_code={}, compat_fallback={}), maps={} (rejected: unsupported={}, missing={}, mode_mismatch={}, players={})",
             catalog_name.unwrap_or("INI/MPMaps.ini"),
             modes.len(),
+            modes_total,
             rejected_modes,
+            rejected_missing_code,
+            compat_fallback,
             maps.len(),
             rejected_unsupported,
             rejected_missing,
             rejected_modes_mismatch,
             rejected_players
         );
+        if rejected_modes_mismatch > 0 {
+            log::info!(
+                "Client catalog {}: map GameModes tokens matching no accepted mode (first 5): {:?}",
+                catalog_name.unwrap_or("INI/MPMaps.ini"),
+                unmatched_modes.iter().take(5).collect::<Vec<_>>()
+            );
+        }
         self.maps = maps;
         self.modes = modes;
         Ok(true)
@@ -449,32 +484,25 @@ fn read_theme(
     }
 }
 
-// Missing explicitly named code omits the mode. A missing implicit default
-// remains None, as the client's IniFile constructor reads it as an empty file.
+// Missing explicitly named code omits the mode when `require_map_code`; the
+// compatibility pass keeps it without a code, as the client's IniFile
+// constructor reads a missing file as an empty one. A missing implicit default
+// remains None either way.
 fn read_mode(
     root: &Path,
     ini: &ClientIni,
     name: &str,
     paths: &mut case_insensitive_path::Index,
+    require_map_code: bool,
 ) -> Result<Option<ClientMode>, String> {
     let map_code = if let Some(legacy) = ini
         .value(name, "CustomIniPath")
         .filter(|value| !value.is_empty())
     {
-        match resolve_file_indexed(root, legacy, paths)? {
+        match probe_map_code(root, legacy, paths)? {
             Some(path) => Some(path),
-            None => {
-                let parts = path_parts(legacy)?;
-                if parts.len() != 2 || !parts[0].eq_ignore_ascii_case("INI") {
-                    return Ok(None);
-                }
-                let Some(path) =
-                    resolve_file_indexed(root, &format!("INI/Map Code/{}", parts[1]), paths)?
-                else {
-                    return Ok(None);
-                };
-                Some(path)
-            }
+            None if require_map_code => return Ok(None),
+            None => None,
         }
     } else {
         let explicit = ini
@@ -484,8 +512,12 @@ fn read_mode(
         let code_name = explicit.unwrap_or(&default);
         // Validate before prefixing, so an absolute path cannot become relative.
         path_parts(code_name)?;
-        let code = resolve_file_indexed(root, &format!("INI/Map Code/{code_name}"), paths)?;
-        if explicit.is_some() && code.is_none() {
+        let code = match resolve_file_indexed(root, &format!("INI/Map Code/{code_name}"), paths)? {
+            Some(path) => Some(path),
+            None if explicit.is_some() => probe_map_code(root, code_name, paths)?,
+            None => None,
+        };
+        if explicit.is_some() && code.is_none() && require_map_code {
             return Ok(None);
         }
         code
@@ -494,6 +526,61 @@ fn read_mode(
         name: name.to_owned(),
         map_code,
     }))
+}
+
+/// A map-code INI named by `CustomIniPath` or `MapCodeIniName`: the path as
+/// written, then its file name in the folders clients keep map codes in.
+fn probe_map_code(
+    root: &Path,
+    named: &str,
+    paths: &mut case_insensitive_path::Index,
+) -> Result<Option<PathBuf>, String> {
+    let parts = path_parts(named)?;
+    let Some(file) = parts.last().copied() else {
+        return Ok(None);
+    };
+    if let Some(path) = resolve_file_indexed(root, named, paths)? {
+        return Ok(Some(path));
+    }
+    for folder in ["INI/Map Code", "INI/MapCode", "INI/Game Options", "INI"] {
+        if let Some(path) = resolve_file_indexed(root, &format!("{folder}/{file}"), paths)? {
+            return Ok(Some(path));
+        }
+    }
+    Ok(None)
+}
+
+/// The names a map's `GameModes=` list stands for, `[GameModeAliases]` entries
+/// expanded repeatedly (an alias may name another) to a bounded depth.
+fn expand_mode_aliases(ini: &ClientIni, memberships: &str) -> Vec<String> {
+    let mut names: Vec<String> = memberships
+        .split(',')
+        .map(|name| name.trim().to_owned())
+        .filter(|name| !name.is_empty())
+        .collect();
+    for _ in 0..4 {
+        let mut changed = false;
+        let mut next: Vec<String> = Vec::new();
+        for name in names {
+            match ini.value("GameModeAliases", &name) {
+                Some(alias) if !alias.trim().eq_ignore_ascii_case(&name) => {
+                    changed = true;
+                    next.extend(
+                        alias
+                            .split(',')
+                            .map(|part| part.trim().to_owned())
+                            .filter(|part| !part.is_empty()),
+                    );
+                }
+                _ => next.push(name),
+            }
+        }
+        names = next;
+        if !changed {
+            break;
+        }
+    }
+    names
 }
 
 fn unsupported(ini: &ClientIni, section: &str, mode: bool) -> bool {
@@ -1106,5 +1193,61 @@ mod tests {
         assert_eq!(install.modes.len(), 1);
         assert_eq!(install.maps.len(), 1);
         assert_eq!(install.maps[0].display_name.as_deref(), Some("Arena"));
+    }
+
+    fn read_catalog(name: &str, files: &[(&str, &str)]) -> ClientInstall {
+        let dir = TestDirectory::new(name);
+        for folder in ["Resources", "INI", "MapsMO/Deep"] {
+            std::fs::create_dir_all(dir.path().join(folder)).unwrap();
+        }
+        std::fs::write(
+            dir.path().join("Resources/ClientDefinitions.ini"),
+            "[Settings]\nMPMapsPath=INI/MentalMaps.ini\nMapFileExtension=map\n",
+        )
+        .unwrap();
+        for (path, text) in files {
+            std::fs::write(dir.path().join(path), text).unwrap();
+        }
+        let mut paths = case_insensitive_path::Index::default();
+        let root = canonical(dir.path()).unwrap();
+        let (install, _) = ClientInstall::read_with_path_index(&root, &mut paths).unwrap();
+        install.expect("catalog should load")
+    }
+
+    #[test]
+    fn modes_whose_map_code_file_is_missing_still_accept_nested_maps() {
+        let install = read_catalog(
+            "client-missing-map-code",
+            &[
+                (
+                    "INI/MentalMaps.ini",
+                    "[GameModes]\n0=Standard\n1=Coop\n[Standard]\nUIName=Standard\nMapCodeIniName=Packed/Standard.ini\n[Coop]\nIsCoopMission=yes\n[MultiMaps]\n0=MapsMO/Deep/Arena\n1=MapsMO/Deep/Mission\n[MapsMO/Deep/Arena]\nGameModes=Standard\nMinPlayers=2\nMaxPlayers=4\n[MapsMO/Deep/Mission]\nGameModes=Coop\nIsCoopMission=yes\n",
+                ),
+                ("MapsMO/Deep/Arena.map", "[Basic]\n"),
+                ("MapsMO/Deep/Mission.map", "[Basic]\n"),
+            ],
+        );
+        assert_eq!(install.modes.len(), 1);
+        assert_eq!(install.modes[0].name, "Standard");
+        assert_eq!(install.modes[0].map_code, None);
+        assert_eq!(install.maps.len(), 1);
+        assert!(install.maps[0].file_name.ends_with("Arena.map"));
+    }
+
+    #[test]
+    fn maps_match_modes_by_ui_name_and_chained_aliases() {
+        let install = read_catalog(
+            "client-mode-names",
+            &[
+                (
+                    "INI/MentalMaps.ini",
+                    "[GameModes]\n0=TeamAlliance\n[TeamAlliance]\nUIName=Team Alliance\nMapCodeIniName=Missing.ini\n[GameModeAliases]\nAll=Everyone\nEveryone=Team Alliance\n[MultiMaps]\n0=MapsMO/Deep/A\n1=MapsMO/Deep/B\n[MapsMO/Deep/A]\nGameModes=All\n[MapsMO/Deep/B]\nGameModes=Unknown Mode\n",
+                ),
+                ("MapsMO/Deep/A.map", "[Basic]\n"),
+                ("MapsMO/Deep/B.map", "[Basic]\n"),
+            ],
+        );
+        assert_eq!(install.maps.len(), 1);
+        assert_eq!(install.maps[0].game_modes, ["TeamAlliance"]);
     }
 }
