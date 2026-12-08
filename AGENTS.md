@@ -24,10 +24,25 @@ contract from it. Its `ini/`, config and `LOCAL.md` are machine-local.
 ## Tests and builds
 
 - **Build discipline.** All checkouts share one build lock. Batch edits, then run
-  one focused test run per change set. Start CI or Release workflows only when
-  asked.
+  one focused test run per change set. Heavy compilation belongs on CI.
 
-Before opening a PR, run only focused tests that cover the change. Do not pass
+### Build execution (mandatory)
+
+These are permanent development constraints for every AI agent, not temporary
+suggestions:
+
+- Use GitHub Actions for heavy compilation, Rust regression suites, Gradle
+  builds, ARM64 compilation and APK validation.
+- Local development is limited to source editing, lightweight analysis and
+  low-resource checks.
+- Never run concurrent heavy local builds.
+- Do not retry local builds after out-of-memory failures.
+- Use the E: drive exclusively for development and temporary files.
+- Preserve existing build caches unless cleanup is explicitly authorized.
+- Heavy local compilation requires explicit user approval.
+
+Before opening a PR, validate only focused tests that cover the change on CI.
+Do not pass
 `--profile fast` or `--release` to `cargo test`, `cargo check`, or
 `cargo clippy` (unless explicitly requested): the default `test`/`dev` profiles
 compile much faster (`[profile.test]` uses `opt-level = 0` with `debug_assert!`
