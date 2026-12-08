@@ -327,6 +327,10 @@ class VeraActivity : GameActivity() {
         @Volatile
         var resolutionConfigProvider: ((VeraActivity) -> IntArray)? = null
 
+        @JvmField
+        @Volatile
+        var immersiveFullscreenProvider: ((VeraActivity) -> Boolean)? = null
+
         init {
             // GameActivity calls initializeNativeCode from onCreate, so the
             // game's library has to be loaded first. NativeActivity loaded it
@@ -994,23 +998,35 @@ class VeraActivity : GameActivity() {
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
         if (!hasFocus) return
+        applyImmersiveMode()
+    }
+
+    /** Apply or clear immersive system-bar hiding based on the host preference. */
+    fun applyImmersiveMode() = runOnUiThread {
+        val immersive = immersiveFullscreenProvider?.invoke(this) ?: true
         if (android.os.Build.VERSION.SDK_INT >= 30) {
-            window.setDecorFitsSystemWindows(false)
+            window.setDecorFitsSystemWindows(!immersive)
             window.insetsController?.let {
-                it.hide(android.view.WindowInsets.Type.systemBars())
-                it.systemBarsBehavior =
-                    android.view.WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+                if (immersive) {
+                    it.hide(android.view.WindowInsets.Type.systemBars())
+                    it.systemBarsBehavior =
+                        android.view.WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+                } else {
+                    it.show(android.view.WindowInsets.Type.systemBars())
+                }
             }
         } else {
             @Suppress("DEPRECATION")
-            window.decorView.systemUiVisibility = (
-                android.view.View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY or
+            window.decorView.systemUiVisibility = if (immersive) {
+                (android.view.View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY or
                     android.view.View.SYSTEM_UI_FLAG_FULLSCREEN or
                     android.view.View.SYSTEM_UI_FLAG_HIDE_NAVIGATION or
                     android.view.View.SYSTEM_UI_FLAG_LAYOUT_STABLE or
                     android.view.View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN or
-                    android.view.View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
-                )
+                    android.view.View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION)
+            } else {
+                android.view.View.SYSTEM_UI_FLAG_VISIBLE
+            }
         }
     }
 

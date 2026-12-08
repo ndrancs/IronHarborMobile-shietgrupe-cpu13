@@ -210,6 +210,11 @@
     "filter": "ui::shell::sound::tests::"
   },
   {
+    "package": "vera20k",
+    "features": "tests-ui",
+    "filter": "ui::main_menu_dialogs::options::shell::tests::"
+  },
+  {
     "package": "vera20k-core",
     "features": "dev-overlays,test-support",
     "filter": "sim::combat::fire_plan_tests::an_entry_after_a_burnt_first_bullet_takes_its_own_id"

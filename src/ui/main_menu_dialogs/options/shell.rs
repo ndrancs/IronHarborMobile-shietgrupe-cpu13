@@ -460,6 +460,40 @@ impl LauncherOptionsLayout {
         Self::build(width, height, scale, category)
     }
 
+    #[cfg(test)]
+    pub(crate) fn experimental_with_android(
+        width: i32,
+        height: i32,
+        include_android: bool,
+    ) -> Self {
+        let mut layout = Self::responsive(width, height, Category::Experimental);
+        let scale = layout.scale;
+        let stretch = !scale.is_unscaled();
+        let (offset_x, offset_y) = if stretch {
+            (0, 0)
+        } else {
+            (center_offset(width, 800), center_offset(height, 600))
+        };
+        let px = |rect: RectPx| scale.scale_rect(rect.translate(offset_x, offset_y));
+        let panel = if stretch {
+            menu_page::compute_responsive_layout(&OPTIONS_PAGE, width as u32, height as u32)
+        } else {
+            menu_page::compute_layout(&OPTIONS_PAGE, width as u32, height as u32)
+        };
+        let mut controls = Vec::new();
+        if let Some(back) = panel.button_rect(MAIN_MENU_BUTTON) {
+            controls.push((
+                Control::Button(LauncherButton::Category(Category::LauncherMain)),
+                back,
+            ));
+        }
+        launcher_pages::experimental_controls(include_android, &mut |control, rect| {
+            controls.push((control, px(rect)));
+        });
+        layout.controls = controls;
+        layout
+    }
+
     fn build(width: i32, height: i32, scale: ShellScale, category: Category) -> Self {
         // The scale centres a scaled page itself, so it takes no centring
         // offset of its own and every authored rect goes through the one scale.
@@ -2014,5 +2048,115 @@ mod tests {
             (3, 0),
             "an absent screen still falls back to Auto's row"
         );
+    }
+
+    #[test]
+    fn experimental_page_has_non_overlapping_ironharbor_settings_across_resolutions() {
+        let resolutions = [
+            (640, 480),   // reduced 4:3
+            (800, 600),   // native authored 4:3
+            (960, 540),   // reduced 16:9
+            (1024, 600),  // custom 16:9-ish
+            (1152, 648),  // custom 16:9
+            (1280, 720),  // native HD
+            (1920, 1080), // native FHD
+            (2400, 1080), // widescreen 20:9
+            (2560, 1080), // ultrawide 21:9
+            (3200, 1440), // QHD+ widescreen
+        ];
+        for (w, h) in resolutions {
+            let desktop = LauncherOptionsLayout::experimental_with_android(w, h, false);
+            assert!(
+                desktop
+                    .button_rect(LauncherButton::IronHarborSettings)
+                    .is_none(),
+                "desktop Experimental page at {w}x{h} should omit IronHarborSettings"
+            );
+
+            let android = LauncherOptionsLayout::experimental_with_android(w, h, true);
+            let ih_rect = android
+                .button_rect(LauncherButton::IronHarborSettings)
+                .unwrap_or_else(|| panic!("missing IronHarborSettings at {w}x{h}"));
+            assert!(
+                ih_rect.w > 0 && ih_rect.h > 0,
+                "empty IronHarborSettings rect at {w}x{h}: {ih_rect:?}"
+            );
+            assert!(
+                ih_rect.x >= 0
+                    && ih_rect.y >= 0
+                    && ih_rect.x + ih_rect.w <= android.status_help.x + android.status_help.w
+                    && ih_rect.y + ih_rect.h <= android.status_help.y,
+                "IronHarborSettings clipped at {w}x{h}: {ih_rect:?}, status_help={:?}",
+                android.status_help
+            );
+            if let Some(updates_rect) = android.button_rect(LauncherButton::CheckForUpdates) {
+                assert!(
+                    disjoint(ih_rect, updates_rect),
+                    "IronHarborSettings {ih_rect:?} overlaps CheckForUpdates {updates_rect:?} at {w}x{h}"
+                );
+                assert!(
+                    ih_rect.y >= updates_rect.y + updates_rect.h,
+                    "IronHarborSettings {ih_rect:?} should sit below CheckForUpdates {updates_rect:?} at {w}x{h}"
+                );
+            }
+            for (idx, &(ctrl_a, rect_a)) in android.controls.iter().enumerate() {
+                assert!(
+                    rect_a.x >= 0
+                        && rect_a.y >= 0
+                        && rect_a.x + rect_a.w <= w
+                        && rect_a.y + rect_a.h <= h,
+                    "control {ctrl_a:?} out of {w}x{h} bounds: {rect_a:?}"
+                );
+                for &(ctrl_b, rect_b) in &android.controls[idx + 1..] {
+                    assert!(
+                        disjoint(rect_a, rect_b),
+                        "{w}x{h}: {ctrl_a:?} {rect_a:?} overlaps {ctrl_b:?} {rect_b:?}"
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn experimental_ironharbor_settings_button_activates_and_opens_settings() {
+        for (w, h) in [(640, 480), (800, 600), (1280, 720), (2400, 1080)] {
+            let layout = LauncherOptionsLayout::experimental_with_android(w, h, true);
+            let mut dialog = state();
+            dialog.select_category(Category::Experimental);
+
+            let ih_rect = layout
+                .button_rect(LauncherButton::IronHarborSettings)
+                .unwrap();
+            let cx = ih_rect.x + ih_rect.w / 2;
+            let cy = ih_rect.y + ih_rect.h / 2;
+            assert_eq!(
+                dialog.shell_mouse_down(cx, cy, &layout),
+                true,
+                "IronHarborSettings should handle click at {w}x{h}"
+            );
+            dialog.shell_mouse_up(cx, cy, &layout);
+            let output = dialog.drain_output();
+            assert!(
+                output
+                    .events
+                    .contains(&LauncherOptionsEvent::IronHarborSettingsRequested),
+                "clicking IronHarborSettings at {w}x{h} did not emit IronHarborSettingsRequested: {:?}",
+                output.events
+            );
+
+            if let Some(updates_rect) = layout.button_rect(LauncherButton::CheckForUpdates) {
+                let ux = updates_rect.x + updates_rect.w / 2;
+                let uy = updates_rect.y + updates_rect.h / 2;
+                dialog.shell_mouse_down(ux, uy, &layout);
+                dialog.shell_mouse_up(ux, uy, &layout);
+                let updates_output = dialog.drain_output();
+                assert!(
+                    !updates_output
+                        .events
+                        .contains(&LauncherOptionsEvent::IronHarborSettingsRequested),
+                    "clicking CheckForUpdates at {w}x{h} must not trigger IronHarborSettingsRequested"
+                );
+            }
+        }
     }
 }

@@ -70,7 +70,12 @@ fn mappic_start() -> bool {
 
 fn open_ironharbor_settings() {
     with_activity(|env, activity| {
-        let _ = env.call_method(activity, "openIronHarborSettings", "()V", &[]);
+        if env
+            .call_method(activity, "openIronHarborSettings", "()V", &[])
+            .is_err()
+        {
+            let _ = env.exception_clear();
+        }
     });
 }
 

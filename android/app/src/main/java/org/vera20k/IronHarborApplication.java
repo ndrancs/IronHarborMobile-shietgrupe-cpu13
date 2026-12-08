@@ -56,6 +56,12 @@ public final class IronHarborApplication extends Application {
                     cfg.getCustomHeight(),
                 };
             };
+
+            VeraActivity.immersiveFullscreenProvider = activity -> activity
+                    .getSharedPreferences(ImmersiveFullscreenSettings.PREFERENCES, 0)
+                    .getBoolean(
+                            ImmersiveFullscreenSettings.ENABLED,
+                            ImmersiveFullscreenSettings.DEFAULT_ENABLED);
         }
     }
 }

@@ -32,6 +32,7 @@ import java.io.File
 object IronHarborSettingsDialog {
     @JvmStatic
     fun show(activity: VeraActivity) {
+        if (activity.isFinishing || activity.isDestroyed) return
         val density = activity.resources.displayMetrics.density
         fun dp(v: Int) = (v * density + 0.5f).toInt()
 
@@ -73,8 +74,8 @@ object IronHarborSettingsDialog {
         heading("1. Touch Gestures")
         body("One-finger quick swipe (<250ms): pan camera. Hold (>=250ms) + drag: selection box. Stationary two-finger tap (<=300ms): right-click. Two-finger pinch: zoom.")
 
-        // 2. Floating HUD Layout
-        heading("2. Floating HUD Layout")
+        // 2. Floating HUD Editor
+        heading("2. Floating HUD Editor")
         val hudPrefs = activity.getSharedPreferences(TouchHudSettings.PREFS, 0)
         val hudEnabledBox = CheckBox(activity).apply {
             text = "Enable IronHarbor floating HUD"
@@ -101,12 +102,59 @@ object IronHarborSettingsDialog {
             Toast.makeText(activity, "Floating HUD reset to defaults.", Toast.LENGTH_SHORT).show()
         }, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(4) })
 
-        // 3. Key Bindings
-        heading("3. Key Bindings")
-        body("Tap any button inside the live HUD Layout Editor to bind it to a VERA20K game key or control group. Upstream Keyboard shortcuts remain under Options -> Keyboard.")
-
-        // 4. Keyboard & IME
-        heading("4. Keyboard & IME")
+        // 3. Keyboard and Key Bindings
+        heading("3. Keyboard and Key Bindings")
+        val actions = TouchHudSettings.remappableActions
+        val actionLabels = actions.map { "${it.id} (${it.label})" }
+        val keyChoices = listOf(
+            "Default" to 0,
+            "Ctrl (Left)" to android.view.KeyEvent.KEYCODE_CTRL_LEFT,
+            "Alt (Left)" to android.view.KeyEvent.KEYCODE_ALT_LEFT,
+            "Shift (Left)" to android.view.KeyEvent.KEYCODE_SHIFT_LEFT,
+            "Space" to android.view.KeyEvent.KEYCODE_SPACE,
+            "Tab" to android.view.KeyEvent.KEYCODE_TAB,
+            "Escape" to android.view.KeyEvent.KEYCODE_ESCAPE,
+        ) + ('A'..'Z').map { ch ->
+            "Key $ch" to (android.view.KeyEvent.KEYCODE_A + (ch - 'A'))
+        } + ('0'..'9').map { ch ->
+            "Key $ch" to (android.view.KeyEvent.KEYCODE_0 + (ch - '0'))
+        }
+        val actionSpinner = Spinner(activity).apply {
+            adapter = ArrayAdapter(activity, android.R.layout.simple_spinner_dropdown_item, actionLabels)
+        }
+        val keySpinner = Spinner(activity).apply {
+            adapter = ArrayAdapter(activity, android.R.layout.simple_spinner_dropdown_item, keyChoices.map { it.first })
+        }
+        var syncingBindingUi = false
+        fun syncBindingSpinner(actionIndex: Int) {
+            val action = actions.getOrNull(actionIndex) ?: return
+            val stored = hudPrefs.getInt("key_${action.id}", action.defaultKeyCode)
+            val idx = keyChoices.indexOfFirst { it.second == stored }.takeIf { it >= 0 } ?: 0
+            syncingBindingUi = true
+            keySpinner.setSelection(idx)
+            syncingBindingUi = false
+        }
+        syncBindingSpinner(0)
+        actionSpinner.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
+            override fun onItemSelected(parent: AdapterView<*>?, view: View?, position: Int, id: Long) {
+                syncBindingSpinner(position)
+            }
+            override fun onNothingSelected(parent: AdapterView<*>?) = Unit
+        }
+        keySpinner.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
+            override fun onItemSelected(parent: AdapterView<*>?, view: View?, position: Int, id: Long) {
+                if (syncingBindingUi) return
+                val action = actions.getOrNull(actionSpinner.selectedItemPosition) ?: return
+                val chosenCode = keyChoices.getOrNull(position)?.second ?: 0
+                val effective = if (chosenCode == 0) action.defaultKeyCode else chosenCode
+                hudPrefs.edit().putInt("key_${action.id}", effective).apply()
+                activity.reloadTouchHud()
+            }
+            override fun onNothingSelected(parent: AdapterView<*>?) = Unit
+        }
+        body("HUD Button Key Binding (persists in real time):")
+        root.addView(actionSpinner)
+        root.addView(keySpinner)
         val kbVisibleBox = CheckBox(activity).apply {
             text = "Show manual KB button on floating HUD"
             setTextColor(0xFFF1F2F3.toInt())
@@ -122,14 +170,14 @@ object IronHarborSettingsDialog {
             activity.toggleManualKeyboard()
         }, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(4) })
 
-        // 5. Android Graphics
-        heading("5. Android Graphics")
+        // 4. Android Graphics
+        heading("4. Android Graphics")
         val rendererValues = listOf("auto", "vulkan", "opengl")
         val rendererLabels = listOf("Automatic", "Vulkan", "OpenGL ES")
         val requestedRenderer = IronHarborBridge.getRenderer(activity)
         val guardState = RendererCrashGuard.readState(activity)
         val stageDigest = SessionDiagnostics.latestStageDigest(activity)
-        val visibleRenderer = if (guardState.active) "opengl" else requestedRenderer.takeIf { it in rendererValues } ?: "auto"
+        var selectedRenderer = if (guardState.active) "opengl" else requestedRenderer.takeIf { it in rendererValues } ?: "auto"
         body("Renderer (next launch): requested=$requestedRenderer, actual=${stageDigest.initializedRenderer.ifEmpty { "pending" }}")
         if (stageDigest.gpuAdapter.isNotEmpty()) {
             body("GPU: ${stageDigest.gpuAdapter}")
@@ -142,12 +190,13 @@ object IronHarborSettingsDialog {
         }
         val rendererSpinner = Spinner(activity).apply {
             adapter = ArrayAdapter(activity, android.R.layout.simple_spinner_dropdown_item, rendererLabels)
-            setSelection(rendererValues.indexOf(visibleRenderer).coerceAtLeast(0))
+            setSelection(rendererValues.indexOf(selectedRenderer).coerceAtLeast(0))
         }
         rendererSpinner.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
             override fun onItemSelected(parent: AdapterView<*>?, view: View?, position: Int, id: Long) {
                 val chosen = rendererValues[position.coerceIn(rendererValues.indices)]
-                if (chosen == visibleRenderer) return
+                if (chosen == selectedRenderer) return
+                selectedRenderer = chosen
                 RendererCrashGuard.clearOnManualRendererChange(activity)
                 IronHarborBridge.setRenderer(activity, chosen)
                 Toast.makeText(activity, "Renderer saved ($chosen). Applies on next launch.", Toast.LENGTH_SHORT).show()
@@ -210,12 +259,13 @@ object IronHarborSettingsDialog {
             isChecked = displayPrefs.getBoolean(ImmersiveFullscreenSettings.ENABLED, ImmersiveFullscreenSettings.DEFAULT_ENABLED)
             setOnCheckedChangeListener { _, checked ->
                 displayPrefs.edit().putBoolean(ImmersiveFullscreenSettings.ENABLED, checked).apply()
+                activity.applyImmersiveMode()
             }
         }
         root.addView(immersiveBox)
 
-        // 6. Game Directory and Shared Storage
-        heading("6. Game Directory & Shared Storage")
+        // 5. Content Management
+        heading("5. Content Management")
         val sharedRoot = IronHarborBridge.sharedDataRoot(activity)
         val gameRoot = IronHarborBridge.savedGameRoot(activity)
         body("SharedDataRoot: ${sharedRoot.absolutePath}")
@@ -263,18 +313,17 @@ object IronHarborSettingsDialog {
             }
         }, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(4) })
 
-        // 7. Content Compatibility
-        heading("7. Content Compatibility")
         val iniValues = listOf("yr", "ra2", "mo", "auto", "custom")
-        val currentIni = IronHarborBridge.getIniProfile(activity)
+        var selectedIni = IronHarborBridge.getIniProfile(activity)
         body("INI Profile (yr / ra2 / mo / auto / custom):")
         val iniSpinner = Spinner(activity).apply {
             adapter = ArrayAdapter(activity, android.R.layout.simple_spinner_dropdown_item, iniValues)
-            setSelection(iniValues.indexOf(currentIni).coerceAtLeast(0))
+            setSelection(iniValues.indexOf(selectedIni).coerceAtLeast(0))
             onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
                 override fun onItemSelected(parent: AdapterView<*>?, view: View?, position: Int, id: Long) {
                     val chosen = iniValues[position.coerceIn(iniValues.indices)]
-                    if (chosen != currentIni) {
+                    if (chosen != selectedIni) {
+                        selectedIni = chosen
                         IronHarborBridge.setIniProfile(activity, chosen)
                     }
                 }
@@ -283,8 +332,8 @@ object IronHarborSettingsDialog {
         }
         root.addView(iniSpinner)
 
-        // 8. Diagnostics
-        heading("8. Diagnostics")
+        // 6. Diagnostics
+        heading("6. Diagnostics")
         val perfBox = CheckBox(activity).apply {
             text = "Record detailed performance CSV"
             setTextColor(0xFFF1F2F3.toInt())
@@ -301,8 +350,8 @@ object IronHarborSettingsDialog {
             shareDiagnosticsZip(activity, sharedRoot)
         }, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(4) })
 
-        // 9. About
-        heading("9. About")
+        // 7. About and Build Information
+        heading("7. About and Build Information")
         val pkgInfo = runCatching { activity.packageManager.getPackageInfo(activity.packageName, 0) }.getOrNull()
         val labelId = activity.resources.getIdentifier("app_build_label", "string", activity.packageName)
         val shaId = activity.resources.getIdentifier("app_source_sha", "string", activity.packageName)

@@ -142,48 +142,7 @@ pub(super) fn controls(
             }
         }
         Category::Experimental => {
-            // Enhancements' heading place, with its rows 28 pixels under it.
-            heading(&mut row, "VERA:ExperimentalHeading", 46);
-            let top = 74;
-            for (i, id) in [
-                Check::SmoothSidebar,
-                Check::SmoothOnlineMenus,
-                Check::ShowStringKeys,
-                Check::PerformanceStats,
-                #[cfg(target_os = "android")]
-                Check::Ra2Mode,
-                Check::WideMainMenu,
-            ]
-            .into_iter()
-            .enumerate()
-            {
-                check(&mut row, id, x, top + i as i32 * 24);
-            }
-            check(&mut row, Check::SkipIntro, right, top);
-            check(&mut row, Check::VeraIcon, right, top + 24);
-            if HAS_HD_MAP_PREVIEWS {
-                check(&mut row, Check::HdMapPreviews, right, top + 48);
-            }
-            if HAS_VSYNC {
-                check_with_width(
-                    &mut row,
-                    Check::HighRefreshRateInBattle,
-                    right,
-                    top + 72,
-                    255,
-                );
-            }
-            if HAS_CHECK_FOR_UPDATES {
-                row(
-                    Control::Button(LauncherButton::CheckForUpdates),
-                    RectPx::new(right, top + 105, 140, 24),
-                );
-            }
-            #[cfg(target_os = "android")]
-            row(
-                Control::Button(LauncherButton::IronHarborSettings),
-                RectPx::new(right, top + 105, 140, 24),
-            );
+            experimental_controls(cfg!(target_os = "android"), &mut row);
         }
         Category::Extensions => {
             let upper = 50;
@@ -347,6 +306,69 @@ fn wide_boxes(
         y += WIDE_BOX_H;
     }
     y
+}
+
+/// Experimental page controls, with `include_android` enabling Android-only
+/// rows (`Ra2Mode` and the dedicated `IronHarborSettings` button below all
+/// occupied upstream controls).
+pub(super) fn experimental_controls(include_android: bool, row: &mut impl FnMut(Control, RectPx)) {
+    let x = 134;
+    let right = 344;
+    let mut occupied_bottom = 0;
+    let mut track = |control: Control, rect: RectPx| {
+        occupied_bottom = occupied_bottom.max(rect.y + rect.h);
+        row(control, rect);
+    };
+    // Enhancements' heading place, with its rows 28 pixels under it.
+    heading(&mut track, "VERA:ExperimentalHeading", 46);
+    let top = 74;
+    let left_checks: &[Check] = if include_android {
+        &[
+            Check::SmoothSidebar,
+            Check::SmoothOnlineMenus,
+            Check::ShowStringKeys,
+            Check::PerformanceStats,
+            Check::Ra2Mode,
+            Check::WideMainMenu,
+        ]
+    } else {
+        &[
+            Check::SmoothSidebar,
+            Check::SmoothOnlineMenus,
+            Check::ShowStringKeys,
+            Check::PerformanceStats,
+            Check::WideMainMenu,
+        ]
+    };
+    for (i, &id) in left_checks.iter().enumerate() {
+        check(&mut track, id, x, top + i as i32 * 24);
+    }
+    check(&mut track, Check::SkipIntro, right, top);
+    check(&mut track, Check::VeraIcon, right, top + 24);
+    if HAS_HD_MAP_PREVIEWS {
+        check(&mut track, Check::HdMapPreviews, right, top + 48);
+    }
+    if HAS_VSYNC {
+        check_with_width(
+            &mut track,
+            Check::HighRefreshRateInBattle,
+            right,
+            top + 72,
+            255,
+        );
+    }
+    if HAS_CHECK_FOR_UPDATES {
+        track(
+            Control::Button(LauncherButton::CheckForUpdates),
+            RectPx::new(right, top + 105, 140, 24),
+        );
+    }
+    if include_android {
+        track(
+            Control::Button(LauncherButton::IronHarborSettings),
+            RectPx::new(x, occupied_bottom + 16, 180, 24),
+        );
+    }
 }
 
 fn section(row: &mut impl FnMut(Control, RectPx), category: Category, y: i32) {
