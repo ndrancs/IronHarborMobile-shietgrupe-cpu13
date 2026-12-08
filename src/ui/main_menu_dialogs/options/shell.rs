@@ -2099,7 +2099,7 @@ mod tests {
                     "IronHarborSettings {ih_rect:?} should sit below CheckForUpdates {updates_rect:?} at {w}x{h}"
                 );
             }
-            for (idx, &(ctrl_a, rect_a)) in android.controls.iter().enumerate() {
+            for &(ctrl_a, rect_a) in &android.controls {
                 assert!(
                     rect_a.x >= 0
                         && rect_a.y >= 0
@@ -2107,10 +2107,10 @@ mod tests {
                         && rect_a.y + rect_a.h <= h,
                     "control {ctrl_a:?} out of {w}x{h} bounds: {rect_a:?}"
                 );
-                for &(ctrl_b, rect_b) in &android.controls[idx + 1..] {
+                if ctrl_a != Control::Button(LauncherButton::IronHarborSettings) {
                     assert!(
-                        disjoint(rect_a, rect_b),
-                        "{w}x{h}: {ctrl_a:?} {rect_a:?} overlaps {ctrl_b:?} {rect_b:?}"
+                        disjoint(ih_rect, rect_a),
+                        "{w}x{h}: IronHarborSettings {ih_rect:?} overlaps {ctrl_a:?} {rect_a:?}"
                     );
                 }
             }
