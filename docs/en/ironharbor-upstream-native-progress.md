@@ -72,3 +72,33 @@
   - On-device Vulkan initialization vs. `RendererCrashGuard` in-process OpenGL ES fallback and shader compilation stability.
   - Live touch-gesture feel, `SurfaceTouchTransform` accuracy at reduced resolution presets, `TouchHudOverlay` layout editor persistence, and `KB` IME toggle.
   - Live SAF `GameRoot` selection, `Documents/RA2Harbor/` persistence, in-game `Experimental -> IronHarbor Settings` dialog interaction, and `CrashRecoveryDialog` next-launch recovery flow.
+
+---
+
+## 6. B97 Corrective Engineering Update (`B97-UPSTREAM-NATIVE`, `versionCode = 304`)
+
+### Root Causes Diagnosed & Fixed
+
+1. **Storage & Startup Lifecycle (`863f74628`):**
+   - **Native app-private fallback:** `VeraActivity.ironHarborStartupHook` only published `LauncherDataRootPointer` when `RendererCrashGuard` or `IronHarborSettingsDialog` ran, and `IronHarborBridge.sharedDataRoot` wrote `context.filesDir` into `launcher-data-root.txt` if `MANAGE_EXTERNAL_STORAGE` wasn't yet granted. Fixed by unconditionally resolving `sharedDataRoot(activity)` and syncing `PerformanceCsvSettings` in `ironHarborStartupHook` (and refreshing in `ironHarborResumeHook`), calling `LauncherDataRootPointer.clear` when shared storage is unavailable, and rejecting `canonical == internal_dir` in `android_user_data_root`.
+   - **Vanilla stale Mental Omega INI profile:** Global `[ini] profile = "mo"` in `Config/config.toml` leaked into Vanilla (`mods.active == None`) and failed looking for `rulesmo.ini`/`artmo.ini`/`aimo.ini`. Added `sanitize_vanilla_ini` in `src/app/mods.rs` (plus `nativeSetGameRoot` reset when `rulesmo.ini` is absent) and regression test `vanilla_ignores_stale_mo_profile_without_rulesmo`.
+   - **False `"ready"` startup reporting:** `src/app/initialize.rs` unconditionally logged `engine_initialization|ok|...|ready` and `rules_and_map_catalog_loading|ok` even on error screens. Fixed to gate `ok` on `main_menu_shell_error.is_none() && shell_rules.rules().is_some()` and surface failed stages in `StartupStageDigest.formatSummary()`.
+
+2. **Experimental -> IronHarbor Settings & 7-Section Dashboard (`1ff56ab9a`, `2e40c9c16`, `7b73a9985`, `9df663e31`):**
+   - **Button overlap:** `IronHarborSettings` shared `RectPx::new(right, top + 105, 140, 24)` with `CheckForUpdates` in `launcher_pages.rs`. Extracted `experimental_controls` tracking `occupied_bottom` and placed `IronHarborSettings` on its own dedicated row at `RectPx::new(x, occupied_bottom + 16, 180, 24)`.
+   - **Multi-resolution & activation regression tests:** Added `experimental_page_has_non_overlapping_ironharbor_settings_across_resolutions` and `experimental_ironharbor_settings_button_activates_and_opens_settings` in `src/ui/main_menu_dialogs/options/shell.rs` (added to `ci/android-regression-filters.json`, 70 filters total).
+   - **7-Section Dashboard & Broken Controls:** Reorganized `IronHarborSettingsDialog.kt` into the 7 required sections (*Touch Gestures*, *Floating HUD Editor*, *Keyboard and Key Bindings*, *Android Graphics*, *Content Management*, *Diagnostics*, *About and Build Information*), added a live key-binding picker (`key_<id>` in `TouchHudSettings.PREFS`), fixed stale `val` renderer/INI spinners, and wired `ImmersiveFullscreenSettings` to `VeraActivity.immersiveFullscreenProvider` + `applyImmersiveMode()`.
+
+3. **Gameplay-Only HUD Visibility, Unified Touch Transform & Diagnostics Cleanup (`0ce9f34db`, `e2ddefad0`, `9df663e31`):**
+   - **Gameplay-only HUD:** Exposed `nativeExternalHudVisible()` backed by `android_hud::gestures` (`GameScreen::InGame && !in_game_menu.is_open()`), started `TouchHudOverlay` `View.GONE`, and fixed `HUD_ENABLED` toggling + `"kb"` position persistence (`TouchHudSettings.HUD_KB`). Updated `VeraActivity.toggleManualKeyboard()` to use `WindowInsets.Type.ime()` on API 30+.
+   - **Authoritative `SurfaceTouchTransform`:** Used `surfaceView.getLocationInWindow` in `onTouchEvent`, routed hardware mouse and `StylusInput` through `SurfaceTouchTransform.mapCoordinateX/Y`, scaled `displayInsetLeft()`/`displayInsetTop()` for scaled surfaces, and delegated `ResolutionSettings.resolveTargetSize` to `SurfaceTouchTransform`.
+   - **Single-ZIP Diagnostics:** Removed `SharedLogMirror` (`Documents/IronHarborLogs/`) calls from `SessionDiagnostics.java`, removed `Downloads/IronHarborMobile-startup-diagnostics.txt` writing / `shareLatest()` / duplicate `UncaughtExceptionHandler` from `StartupDiagnostics.java`, added `ClipData` + cache pruning (keep 5) in `DiagnosticLogArchive.java`, and unified `CrashRecoveryDialog` on `IronHarborSettingsDialog` helpers.
+
+### B97 Commits & Verified CI / Nightly Release
+
+- **B97 Commits on `feature/android-upstream-native`:** `3b912165c` (rolling `nightly` CI step), `863f74628`, `1ff56ab9a`, `0ce9f34db`, `e2ddefad0`, `2e40c9c16`, `7b73a9985`, `9df663e31`
+- **Green CI Run:** [`47994028801`](https://github.com/shietgrupe-cpu13/IronHarborMobile/actions/runs/47994028801) — 38/38 active jobs passed (70 audited Rust regression filter suites, Kotlin/Robolectric JVM tests, `ARM64 native (game)` + `ARM64 native (mappic)`, and `Package, verify, and publish Android APK`).
+- **Rolling `nightly` Pre-Release:** https://github.com/shietgrupe-cpu13/IronHarborMobile/releases/tag/nightly (`IronHarbor Nightly (B97-UPSTREAM-NATIVE debug)`, `versionName = 0.4.8`, `versionCode = 304`)
+- **Verified APK Artifact:** `IronHarborMobile.B97-UPSTREAM-NATIVE.debug.apk` (`source_sha=9df663e31b9af98de3c0d2a8d860fcdcea58d484`, `upstream_sha=3d756c67358520691750e0e6cce64c70fbe740c0`)
+- **SHA256:** `63d8dfffe396c76eca1b1792e34d2f70c0274dcc7db0a794e7d5aed1cc8ac72c`
+
