@@ -47,7 +47,7 @@ final class DiagnosticLogArchive {
     static final String SESSIONS_DIRECTORY = "Sessions";
     private static final int MAX_SESSIONS_EXPORTED = 10;
     /** Session files share this much of the archive; the rest keeps logs and reports room. */
-    private static final long SESSION_EXPORT_BUDGET_BYTES = MAX_ARCHIVE_BYTES - 12L * 1024 * 1024;
+    private static final long SESSION_EXPORT_BUDGET_BYTES = 12L * 1024 * 1024;
     /** Below this there is no room for a useful session file. */
     private static final long MIN_SESSION_FILE_BYTES = 4L * 1024;
     private static final Pattern SESSION_FILE_NAME = Pattern.compile(

@@ -72,11 +72,9 @@ mod session_pointer_tests {
 
     #[test]
     fn the_pointer_names_an_absolute_session_folder() {
-        let text = "session_id=a1\nsession_dir=/data/Diagnostics/Sessions/s1\npid=3\n";
-        assert_eq!(
-            parse_session_pointer(text).as_deref(),
-            Some(std::path::Path::new("/data/Diagnostics/Sessions/s1"))
-        );
+        let dir = std::env::temp_dir().join("vera20k-diagnostics-session");
+        let text = format!("session_id=a1\nsession_dir={}\npid=3\n", dir.display());
+        assert_eq!(parse_session_pointer(&text), Some(dir));
         assert_eq!(parse_session_pointer("session_dir=relative/x\n"), None);
         assert_eq!(parse_session_pointer("pid=3\n"), None);
     }
