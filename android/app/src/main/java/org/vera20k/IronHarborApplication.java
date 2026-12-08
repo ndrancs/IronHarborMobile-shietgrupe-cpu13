@@ -33,7 +33,7 @@ public final class IronHarborApplication extends Application {
 
             VeraActivity.ironHarborStartupHook = activity -> {
                 java.io.File sharedRoot = IronHarborBridge.sharedDataRoot(activity);
-                PerformanceCsvSettings.sync(activity, sharedRoot);
+                PerformanceCsvSettings.INSTANCE.sync(activity, sharedRoot);
                 if (RendererCrashGuard.readState(activity).getActive()) {
                     IronHarborBridge.setRenderer(activity, "opengl");
                 }

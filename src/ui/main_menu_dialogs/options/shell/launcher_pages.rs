@@ -322,24 +322,15 @@ pub(super) fn experimental_controls(include_android: bool, row: &mut impl FnMut(
     // Enhancements' heading place, with its rows 28 pixels under it.
     heading(&mut track, "VERA:ExperimentalHeading", 46);
     let top = 74;
-    let left_checks: &[Check] = if include_android {
-        &[
-            Check::SmoothSidebar,
-            Check::SmoothOnlineMenus,
-            Check::ShowStringKeys,
-            Check::PerformanceStats,
-            Check::Ra2Mode,
-            Check::WideMainMenu,
-        ]
-    } else {
-        &[
-            Check::SmoothSidebar,
-            Check::SmoothOnlineMenus,
-            Check::ShowStringKeys,
-            Check::PerformanceStats,
-            Check::WideMainMenu,
-        ]
-    };
+    let left_checks: &[Check] = &[
+        Check::SmoothSidebar,
+        Check::SmoothOnlineMenus,
+        Check::ShowStringKeys,
+        Check::PerformanceStats,
+        #[cfg(target_os = "android")]
+        Check::Ra2Mode,
+        Check::WideMainMenu,
+    ];
     for (i, &id) in left_checks.iter().enumerate() {
         check(&mut track, id, x, top + i as i32 * 24);
     }
