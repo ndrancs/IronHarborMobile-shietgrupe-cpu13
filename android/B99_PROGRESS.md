@@ -83,8 +83,41 @@ gh run view <id> --repo shietgrupe-cpu13/IronHarborMobile --log-failed
   being re-requested forever, which left the preview box black indefinitely.
 - Existing fallback order remains: valid HD picture, then the map's own preview.
 
-## Findings for the remaining objectives
+## CI cache audit (2026-12-08)
 
+Measured from the actual job logs, not just the workflow configuration:
+
+- **Gradle home cache** (`gradle/actions/setup-gradle`): hit through the
+  restore-key fallback (keyed for `4f5638c7`, running `46b5c379`), ~3 MB,
+  restored in **1138 ms**. The named sub-caches (transforms, groovy-dsl,
+  kotlin-dsl, wrapper, instrumented jars, generated jars, build cache,
+  dependencies) all hit and each restored in roughly **0.8-0.9 s**.
+- **Gradle compile/test**: `compileDebugKotlin` took ~16 s; the JVM test task ran
+  ~22 s for 67 tests; the whole invocation failed in 34 s. Most other tasks were
+  `FROM-CACHE` or `UP-TO-DATE`.
+- **rust-cache**: full-match restores. ARM64 native game **7.4 s**, preflight
+  host-standard **4.1 s**, preflight arm64-mappic **5.6 s**, preflight
+  arm64-game-standard **10.0 s**.
+- **sccache** (GHA backend, shared across jobs/commits): ARM64 native game 5
+  executed compiles, 3 hits, 2 misses (**60%**), compile 8m24s; host-standard
+  60%; arm64-mappic 60%; arm64-game-standard 5/5 hits (**100%**), compile 33 s.
+  Dev-profile preflights reused well; the `fast`-profile ARM64 build reused less
+  because its flags differ from the preflights'.
+
+Root cause of the launcher failure in run `48074775288`: the session export
+budget was charged by each file's cap (ra2.log 2 MB, perf CSV 11 MB, ...) instead
+of its actual size, so one small test session exhausted the budget and older
+sessions were dropped. Fixed by charging `min(limit, file.length())`.
+
+Workflow efficiency changes:
+
+- `arm64-native` now needs `launcher-tests` and `native-preflight`: targeted
+  validation must pass before an ARM64 build is spent.
+- The launcher job runs one Gradle invocation; `testDebugUnitTest` already
+  depends on the compile tasks, so the separate compile step was removed.
+- sccache hit/miss statistics are written to the workflow step summaries.
+
+## Findings for the remaining objectives
 - **Cloak/submersible white (1):** `src/render/gpu.rs` already has
   `separate_packed_snapshot_pass`, forced on Android because Mali corrupts unwritten
   integer attachments of the merged pass (exactly the opaque-white cloak/submerge

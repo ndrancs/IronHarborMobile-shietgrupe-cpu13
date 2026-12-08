@@ -400,7 +400,9 @@ final class DiagnosticLogArchive {
                             canonical,
                             "sessions/" + canonicalSession.getName() + "/" + relative,
                             limit));
-                    sessionBudget -= limit;
+                    // Charge what the file actually holds, not its cap, or one
+                    // small session would exhaust the budget of later ones.
+                    sessionBudget -= Math.min(limit, file.length());
                 }
                 if (entries.isEmpty()) continue;
                 exported++;

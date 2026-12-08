@@ -357,7 +357,7 @@ jobs:
 
       - name: Report compiler cache statistics
         if: always()
-        run: sccache --show-stats || true
+        run: sccache --show-stats | tee -a "$GITHUB_STEP_SUMMARY" || true
 
   engine-history:
     name: Audit prior regression results and all filters
@@ -519,18 +519,14 @@ jobs:
         with:
           packages: "platform-tools platforms;android-36 build-tools;36.1.0"
 
-      - name: Compile launcher Kotlin
-        shell: bash
-        run: |
-          set -euo pipefail
-          chmod +x android/gradlew
-          bash .github/scripts/gradle-with-network-retry.sh -p android \
-            :app:compileDebugKotlin --no-daemon --max-workers=2
-
       - name: Run launcher JVM tests
         shell: bash
         run: |
           set -euo pipefail
+          # The test tasks depend on the Kotlin/Java compile tasks, so one
+          # Gradle invocation compiles and tests instead of paying a second
+          # JVM start for the same work.
+          chmod +x android/gradlew
           bash .github/scripts/gradle-with-network-retry.sh -p android \
             :app:testDebugUnitTest :vera-activity:testDebugUnitTest --no-daemon --max-workers=2
 
@@ -637,11 +633,12 @@ jobs:
             if [[ -n "$FEATURES" ]]; then args+=(--features "$FEATURES"); fi
             python -m tools.cargo_run -- "${args[@]}"
           fi
-          sccache --show-stats
-
+          sccache --show-stats | tee -a "$GITHUB_STEP_SUMMARY"
   arm64-native:
     name: ARM64 native (${{ matrix.library }})
-    needs: [prepare]
+    # Targeted validation first: a failing JVM test or compile preflight
+    # must not spend an ARM64 build and its cache on code already known bad.
+    needs: [prepare, launcher-tests, native-preflight]
     if: needs.prepare.outputs.validate == 'true' && inputs.validation_only != true && inputs.test_only != true && needs.prepare.outputs.remainder_only != 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 120
@@ -771,7 +768,7 @@ jobs:
           log="build-logs/native-$LIBRARY.log"
           cargo ndk -t arm64-v8a --platform 26 -o android/vera-activity/src/main/jniLibs build \
             --timings --locked --profile "$BUILD_PROFILE" -p "$package" "${crate_args[@]}" 2>&1 | tee "$log"
-          sccache --show-stats | tee -a "$log"
+          sccache --show-stats | tee -a "$log" "$GITHUB_STEP_SUMMARY"
 
       - name: Verify JNI exports for game library
         if: matrix.library == 'game'

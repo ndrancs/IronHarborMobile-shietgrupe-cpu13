@@ -41,6 +41,24 @@ suggestions:
 - Preserve existing build caches unless cleanup is explicitly authorized.
 - Heavy local compilation requires explicit user approval.
 
+### CI caching and build efficiency
+
+- Keep CI caches enabled and warm: `Swatinem/rust-cache`, `sccache` with the
+  GitHub Actions backend, and `gradle/actions/setup-gradle` for the Gradle home
+  and build cache. Never remove or bypass an existing cache without measured
+  evidence and explicit approval.
+- Never change cache keys, target directories, profiles or feature sets without
+  checking the effect on reuse; a new key starts from a cold cache.
+- Validate targeted checks first (JVM launcher tests, a focused Rust group, a
+  compile preflight) and only then start the full ARM64 native build and APK
+  packaging.
+- Every workflow summary reports cache hits, misses and restore time, plus the
+  compile and test times, so a change that makes CI slower is visible.
+- A rerun of unchanged work must not recompile it: up-to-date tasks, restored
+  target directories and sccache hits are the expected outcome.
+- Preserve the machine's build caches on E: unless cleanup is explicitly
+  authorized.
+
 Before opening a PR, validate only focused tests that cover the change on CI.
 Do not pass
 `--profile fast` or `--release` to `cargo test`, `cargo check`, or

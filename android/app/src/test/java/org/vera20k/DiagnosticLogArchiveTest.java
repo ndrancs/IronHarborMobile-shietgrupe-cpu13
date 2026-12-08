@@ -50,7 +50,7 @@ public class DiagnosticLogArchiveTest {
         }
     }
 
-    @Test public void exportsTheNewestSessionFoldersOnceAndSkipsUnlistedFiles() throws Exception {
+    @Test public void exportsSessionFoldersOnceAndSkipsUnlistedFiles() throws Exception {
         File files = temporary.newFolder("session-files");
         File sessions = new File(files, "Diagnostics/Sessions");
         assertTrue(sessions.mkdirs());
