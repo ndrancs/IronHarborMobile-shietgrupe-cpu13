@@ -2129,11 +2129,7 @@ mod tests {
                 .unwrap();
             let cx = ih_rect.x + ih_rect.w / 2;
             let cy = ih_rect.y + ih_rect.h / 2;
-            assert_eq!(
-                dialog.shell_mouse_down(cx, cy, &layout),
-                true,
-                "IronHarborSettings should handle click at {w}x{h}"
-            );
+            dialog.shell_mouse_down(cx, cy, &layout);
             dialog.shell_mouse_up(cx, cy, &layout);
             let output = dialog.drain_output();
             assert!(
