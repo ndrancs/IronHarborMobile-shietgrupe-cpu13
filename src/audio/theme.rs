@@ -1804,14 +1804,13 @@ mod tests {
     fn selected_mod_discovers_and_plays_nested_theme_audio_without_copying_it() {
         let dir = crate::map::source::test_support::TestDirectory::new("nested-theme-mod");
         dir.write("ra2.mix", b"");
+        dir.write(
+            "thememd.ini",
+            b"[Themes]\n1=NestedTrack\n[NestedTrack]\nSound=NestedTrack\n",
+        );
         let mod_dir = dir.path().join("Mods/MusicMod");
         let sound_dir = mod_dir.join("Audio").join("Themes");
         std::fs::create_dir_all(&sound_dir).unwrap();
-        std::fs::write(
-            mod_dir.join("thememd.ini"),
-            "[Themes]\n1=NestedTrack\n[NestedTrack]\nSound=NestedTrack\n",
-        )
-        .unwrap();
         let mut wav = b"RIFF".to_vec();
         wav.extend_from_slice(&40_u32.to_le_bytes());
         wav.extend_from_slice(b"WAVEfmt ");
