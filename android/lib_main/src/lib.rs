@@ -1147,6 +1147,7 @@ fn android_main(app: AndroidApp) {
     let mut filesystem_detail = String::from("no internal data path");
     match app.internal_data_path() {
         Some(internal_dir) => {
+            ironharbor_jni::adopt_diagnostics_session(&internal_dir);
             let (dir, root_ok, detail) = match ironharbor_jni::android_user_data_root(&internal_dir) {
                 Ok(Some(shared_dir)) => (shared_dir, true, String::from("shared data root")),
                 Ok(None) => (internal_dir, true, String::from("app-private data root")),

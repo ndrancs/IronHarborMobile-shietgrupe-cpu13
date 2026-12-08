@@ -45,11 +45,17 @@ pub use telemetry::{enable_telemetry_capture, ring};
 pub fn init_file_logger(name: &str) -> io::Result<PathBuf> {
     // A platform that hands the engine a data directory (Android) keeps its
     // logs there; desktop launches keep the working-directory convention.
-    let mut log_dir = match crate::util::platform_dir::get() {
-        Some(dir) => dir.to_path_buf(),
-        None => std::env::current_dir()?,
+    let log_dir = if let Some(session) = crate::util::platform_dir::diagnostics_session_dir() {
+        // One folder per engine process keeps every log of that run together.
+        session.to_path_buf()
+    } else {
+        let mut log_dir = match crate::util::platform_dir::get() {
+            Some(dir) => dir.to_path_buf(),
+            None => std::env::current_dir()?,
+        };
+        log_dir.push("logs");
+        log_dir
     };
-    log_dir.push("logs");
     fs::create_dir_all(&log_dir)?;
 
     // `ra2.log` is the live file, like Forge's `latest.log`: every reader in
@@ -481,7 +487,15 @@ fn write_exception_dump(
 
     let mut file = options.open("except.txt")?;
     file.write_all(report.as_bytes())?;
-    file.flush()
+    file.flush()?;
+    // A diagnostics session keeps its own copy beside the run's logs.
+    if let Some(session) = crate::util::platform_dir::diagnostics_session_dir() {
+        let crash = session.join("crash");
+        if fs::create_dir_all(&crash).is_ok() {
+            let _ = fs::write(crash.join("except.txt"), report.as_bytes());
+        }
+    }
+    Ok(())
 }
 
 fn normalize_crlf(text: &str) -> String {

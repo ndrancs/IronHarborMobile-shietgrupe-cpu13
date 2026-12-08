@@ -23,6 +23,23 @@ pub(crate) fn android_user_data_root(
     Ok(Some(canonical))
 }
 
+/// Adopt the diagnostics session the Java side opened for this process
+/// (`<internal_dir>/active-diagnostic-session.txt`), so every engine log, the
+/// startup trace, performance CSV segments and crash reports land in its
+/// folder. Without a usable pointer the engine keeps its `logs/` folder.
+pub(crate) fn adopt_diagnostics_session(internal_dir: &Path) {
+    let Ok(text) = std::fs::read_to_string(internal_dir.join("active-diagnostic-session.txt"))
+    else {
+        return;
+    };
+    let Some(dir) = vera20k::util::platform_dir::parse_session_pointer(&text) else {
+        return;
+    };
+    if std::fs::create_dir_all(&dir).is_ok() {
+        vera20k::util::platform_dir::set_diagnostics_session_dir(dir);
+    }
+}
+
 fn read_config_text(data_dir: &Path) -> (PathBuf, String) {
     let shared_cfg = data_dir.join("Config").join("config.toml");
     let legacy_cfg = data_dir.join("config.toml");

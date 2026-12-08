@@ -42,6 +42,9 @@ pub(crate) struct RenderPerfStats {
 /// Flush the buffered CSV every this many frames, besides `Drop`.
 const FLUSH_EVERY: u64 = 30;
 
+/// A CSV segment is closed before a row would take it past this size.
+const MAX_SEGMENT_BYTES: u64 = 10 * 1024 * 1024;
+
 /// The SIM-side part of one perf row, captured at the tick's tail where the
 /// live runtime is guaranteed home. Kept by the [`PerfRecorder`] so the
 /// present — which may run beside a lent tick, when `home_runtime()` is
@@ -95,6 +98,18 @@ pub(crate) struct PerfRecorder {
     /// (runtime home) and read at present time (runtime may be lent). Keeps
     /// the CSV's SIM columns populated while a tick is on the SIM thread.
     last_tick: Option<PerfTickSnapshot>,
+    /// The CSV segment being written (1-based) and the bytes it holds, header
+    /// included.
+    segment_index: u32,
+    segment_bytes: u64,
+    /// The header's length, which every segment starts with.
+    header_bytes: u64,
+    /// A segment is closed before a row would take it past this size.
+    max_segment_bytes: u64,
+    /// Where segments go, instead of the session or desktop folders (tests).
+    output_dir: Option<PathBuf>,
+    /// The desktop file stem shared by all of a run's segments.
+    desktop_stem: String,
 }
 
 impl Default for PerfRecorder {
@@ -122,6 +137,12 @@ impl PerfRecorder {
             frames: 0,
             process: ProcessStatsSampler::default(),
             last_tick: None,
+            segment_index: 1,
+            segment_bytes: 0,
+            header_bytes: 0,
+            max_segment_bytes: MAX_SEGMENT_BYTES,
+            output_dir: None,
+            desktop_stem: String::new(),
         }
     }
 
@@ -206,29 +227,56 @@ impl PerfRecorder {
         });
     }
 
-    fn open() -> Option<File> {
-        let mut dir = crate::util::platform_dir::get()
-            .map(PathBuf::from)
-            .unwrap_or_else(|| std::env::current_dir().unwrap_or_default());
-        dir.push("perf");
+    /// Open the next CSV segment and write the header to it. With a
+    /// diagnostics session the segments are `performance-001.csv`,
+    /// `performance-002.csv`, ... in the session folder; otherwise the
+    /// desktop convention `perf/perf-<unix_nanos>-<pid>.csv` (a later
+    /// segment adds `-<index>`).
+    fn open_segment(&mut self) -> Option<File> {
+        let session = self
+            .output_dir
+            .clone()
+            .or_else(|| crate::util::platform_dir::diagnostics_session_dir().map(PathBuf::from));
+        let (dir, name) = if let Some(session) = session {
+            (
+                session,
+                format!("performance-{:03}.csv", self.segment_index),
+            )
+        } else {
+            let mut dir = crate::util::platform_dir::get()
+                .map(PathBuf::from)
+                .unwrap_or_else(|| std::env::current_dir().unwrap_or_default());
+            dir.push("perf");
+            if self.desktop_stem.is_empty() {
+                self.desktop_stem = format!(
+                    "perf-{}-{}",
+                    std::time::SystemTime::now()
+                        .duration_since(std::time::UNIX_EPOCH)
+                        .map_or(0, |d| d.as_nanos()),
+                    std::process::id()
+                );
+            }
+            let name = if self.segment_index <= 1 {
+                format!("{}.csv", self.desktop_stem)
+            } else {
+                format!("{}-{:03}.csv", self.desktop_stem, self.segment_index)
+            };
+            (dir, name)
+        };
         if let Err(error) = std::fs::create_dir_all(&dir) {
             log::warn!("perf: cannot create {}: {error}", dir.display());
             return None;
         }
-        let name = format!(
-            "perf-{}-{}.csv",
-            std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .map_or(0, |d| d.as_nanos()),
-            std::process::id()
-        );
         let path = dir.join(name);
         match File::create(&path) {
             Ok(mut file) => {
-                if let Err(error) = file.write_all(Self::header().as_bytes()) {
+                let header = Self::header();
+                if let Err(error) = file.write_all(header.as_bytes()) {
                     log::warn!("perf: cannot write header to {}: {error}", path.display());
                     return None;
                 }
+                self.header_bytes = header.len() as u64;
+                self.segment_bytes = self.header_bytes;
                 if let Err(error) = publish_current_session_marker(&path) {
                     log::warn!("perf: cannot publish current-session marker: {error}");
                 }
@@ -374,7 +422,21 @@ impl PerfRecorder {
         let row = self.row(sample);
         if !self.opened {
             self.opened = true;
-            self.writer = Self::open().map(BufWriter::new);
+            self.writer = self.open_segment().map(BufWriter::new);
+        } else if self.writer.is_some()
+            && self.segment_bytes > self.header_bytes
+            && self.segment_bytes + row.len() as u64 > self.max_segment_bytes
+        {
+            // The segment is full: close it whole and continue in the next,
+            // header first, so no row is cut and none is lost.
+            self.flush();
+            self.writer = None;
+            self.segment_index += 1;
+            self.writer = self.open_segment().map(BufWriter::new);
+            if self.writer.is_none() {
+                // Retry the same segment on a later frame instead of dropping rows.
+                self.opened = false;
+            }
         }
         let failed = match self.writer.as_mut() {
             Some(writer) => writer.write_all(row.as_bytes()).is_err(),
@@ -385,6 +447,7 @@ impl PerfRecorder {
             self.writer = None;
             return;
         }
+        self.segment_bytes += row.len() as u64;
         self.frames += 1;
         if self.frames % FLUSH_EVERY == 0 {
             self.flush();
@@ -505,6 +568,12 @@ mod tests {
             frames: 0,
             process: ProcessStatsSampler::default(),
             last_tick: None,
+            segment_index: 1,
+            segment_bytes: 0,
+            header_bytes: 0,
+            max_segment_bytes: MAX_SEGMENT_BYTES,
+            output_dir: None,
+            desktop_stem: String::new(),
         };
 
         recorder.record_frame(16.0, RenderPhases::default(), RenderPerfStats::default(), None);
@@ -626,6 +695,12 @@ mod tests {
             frames: 0,
             process: ProcessStatsSampler::default(),
             last_tick: None,
+            segment_index: 1,
+            segment_bytes: 0,
+            header_bytes: 0,
+            max_segment_bytes: MAX_SEGMENT_BYTES,
+            output_dir: None,
+            desktop_stem: String::new(),
         };
         let with = recorder.row(perf_row(true));
         let cells: Vec<&str> = with.trim_end().split(',').collect();
@@ -656,5 +731,41 @@ mod tests {
         assert_eq!(cells[3], "100", "objects");
         assert_eq!(cells[4], "30", "houses");
         assert_eq!(cells.last().copied(), Some("3.250"));
+    }
+
+    #[test]
+    fn rows_rotate_into_numbered_segments_that_each_keep_the_header() {
+        let dir = std::env::temp_dir().join(format!(
+            "vera20k-perf-rotate-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap_or_default()
+                .as_nanos()
+        ));
+        let mut recorder = PerfRecorder::new();
+        recorder.enabled = true;
+        recorder.output_dir = Some(dir.clone());
+        let header_len = PerfRecorder::header().len() as u64;
+        let row_len = PerfRecorder::new().row(perf_row(true)).len() as u64;
+        // Room for the header and two rows per segment.
+        recorder.max_segment_bytes = header_len + row_len * 2 + row_len / 2;
+        for _ in 0..5 {
+            recorder.record(perf_row(true));
+        }
+        recorder.flush();
+        drop(recorder);
+
+        let header = PerfRecorder::header();
+        let mut rows = 0;
+        for index in 1..=3 {
+            let path = dir.join(format!("performance-{index:03}.csv"));
+            let text = std::fs::read_to_string(&path).unwrap_or_else(|_| panic!("{path:?}"));
+            assert!(text.starts_with(&header), "segment {index} keeps the header");
+            rows += text.lines().count() - 1;
+        }
+        assert_eq!(rows, 5, "no row is lost across segments");
+        assert!(!dir.join("performance-004.csv").exists());
+        std::fs::remove_dir_all(dir).unwrap();
     }
 }

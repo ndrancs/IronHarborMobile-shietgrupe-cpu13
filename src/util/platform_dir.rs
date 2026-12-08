@@ -34,6 +34,29 @@ pub fn get() -> Option<&'static Path> {
     DATA_DIR.get().map(PathBuf::as_path)
 }
 
+static DIAGNOSTICS_SESSION_DIR: OnceLock<PathBuf> = OnceLock::new();
+
+/// Record this process's diagnostics session folder, where its logs, startup
+/// trace, performance CSV segments and crash reports are kept. The first call
+/// wins. Desktop launches never set one and keep their own convention.
+pub fn set_diagnostics_session_dir(path: PathBuf) -> bool {
+    DIAGNOSTICS_SESSION_DIR.set(path).is_ok()
+}
+
+/// The diagnostics session folder, when the platform chose one for this run.
+pub fn diagnostics_session_dir() -> Option<&'static Path> {
+    DIAGNOSTICS_SESSION_DIR.get().map(PathBuf::as_path)
+}
+
+/// The `session_dir=` value of an `active-diagnostic-session.txt` pointer
+/// (`key=value` lines), when it names an absolute path.
+pub fn parse_session_pointer(text: &str) -> Option<PathBuf> {
+    text.lines()
+        .find_map(|line| line.trim().strip_prefix("session_dir="))
+        .map(|value| PathBuf::from(value.trim()))
+        .filter(|path| path.is_absolute())
+}
+
 /// A resource folder installed beside the Windows executable, in macOS bundle
 /// Resources, or in the Linux game or launcher's AppImage resource directory.
 pub fn packaged_resource_dir(program_dir: &Path, name: &str) -> Option<PathBuf> {
@@ -41,4 +64,20 @@ pub fn packaged_resource_dir(program_dir: &Path, name: &str) -> Option<PathBuf> 
         .into_iter()
         .map(|parent| program_dir.join(parent).join(name))
         .find(|dir| dir.is_dir())
+}
+
+#[cfg(test)]
+mod session_pointer_tests {
+    use super::parse_session_pointer;
+
+    #[test]
+    fn the_pointer_names_an_absolute_session_folder() {
+        let text = "session_id=a1\nsession_dir=/data/Diagnostics/Sessions/s1\npid=3\n";
+        assert_eq!(
+            parse_session_pointer(text).as_deref(),
+            Some(std::path::Path::new("/data/Diagnostics/Sessions/s1"))
+        );
+        assert_eq!(parse_session_pointer("session_dir=relative/x\n"), None);
+        assert_eq!(parse_session_pointer("pid=3\n"), None);
+    }
 }

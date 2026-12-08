@@ -263,13 +263,18 @@ impl MapPictures {
             let Some((request, _)) = self.pending.take() else {
                 return (None, false);
             };
-            if drawn {
+            // A file that is not a usable picture is a failure, not a success:
+            // otherwise the blank output would be requested again and again and
+            // the preview box would stay black forever.
+            let picture_ok = drawn && super::read_png(&request.output).is_some();
+            if picture_ok {
                 log::info!("The helper drew the picture of {}", request.map);
             } else {
                 log::warn!(
                     "The helper did not draw the map picture {} (map-picture.log has why)",
                     request.sha256
                 );
+                let _ = std::fs::remove_file(&request.output);
                 let _ = std::fs::remove_file(super::HELPER_REQUEST);
                 self.failed.insert(request.sha256);
             }

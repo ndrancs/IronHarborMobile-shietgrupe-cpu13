@@ -116,6 +116,13 @@ pub extern "system" fn Java_org_vera20k_MapPictureService_nativeRun(
         eprintln!("The map-picture service cannot use its folder: {error:#}");
         return JNI_FALSE;
     }
+    // The helper logs into the session its game process opened.
+    if let Ok(text) = std::fs::read_to_string(Path::new(&files_dir).join("active-diagnostic-session.txt"))
+        && let Some(session) = vera20k::util::platform_dir::parse_session_pointer(&text)
+        && std::fs::create_dir_all(&session).is_ok()
+    {
+        vera20k::util::platform_dir::set_diagnostics_session_dir(session);
+    }
     match vera20k::util::logging::init_file_logger("map-picture") {
         Ok(path) => {
             eprintln!("Logging to {}", path.display());

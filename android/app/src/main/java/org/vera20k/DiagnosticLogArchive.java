@@ -19,10 +19,13 @@ import java.nio.file.StandardCopyOption;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
+import java.util.Set;
 import java.util.regex.Pattern;
 import java.util.zip.ZipEntry;
+import java.util.zip.ZipFile;
 import java.util.zip.ZipOutputStream;
 
 /** Builds a shareable archive from the user-managed engine logs. */
@@ -38,7 +41,18 @@ final class DiagnosticLogArchive {
     private static final long MAX_STAGE_TRACE_BYTES = 256L * 1024;
     private static final long MAX_SESSION_LOG_BYTES = 2L * 1024 * 1024;
     private static final int MAX_EXPORTED_SESSION_LOGS = 3;
-    private static final long MAX_PERF_CSV_BYTES = 8L * 1024 * 1024;
+    // A full rotated segment (10 MB target) fits whole.
+    private static final long MAX_PERF_CSV_BYTES = 11L * 1024 * 1024;
+    static final String EXPORTS_DIRECTORY = "Exports";
+    static final String SESSIONS_DIRECTORY = "Sessions";
+    private static final int MAX_SESSIONS_EXPORTED = 3;
+    private static final Pattern SESSION_FILE_NAME = Pattern.compile(
+            "(?i)(session\\.json|ra2(-[0-9TZ]+)?\\.log(\\.gz)?|android-startup-stages\\.txt|android\\.log"
+                    + "|map-picture\\.log|performance-[0-9]{3}\\.csv|except\\.txt)");
+    /** New exports, and the older {@code full-diagnostics} names still on disk. */
+    private static final Pattern EXPORT_ARCHIVE_NAME = Pattern.compile(
+            "(?i)(ironharbor-diagnostics-[0-9]+-[0-9]+(?:-[a-z0-9._]{1,40})?"
+                    + "|full-diagnostics-[0-9]+-[0-9]+)\\.zip");
     private static final String CURRENT_PERF_SESSION_FILE = "current-session.txt";
     private static final Pattern SECRET_HEADER_PATTERN = Pattern.compile(
             "(?i)(Authorization\\s*:\\s*(?:Bearer\\s+)?|Bearer\\s+)([^\\s\\r\\n]+)");
@@ -71,7 +85,19 @@ final class DiagnosticLogArchive {
                 logcat,
                 startupDiag,
                 SessionDiagnostics.sessionDirectory(context.getFilesDir()),
-                context.getFilesDir());
+                context.getFilesDir(),
+                appVersionLabel(context));
+    }
+
+    /** The installed version, used in the export file name; never fails an export. */
+    private static String appVersionLabel(Context context) {
+        try {
+            String version = context.getPackageManager()
+                    .getPackageInfo(context.getPackageName(), 0).versionName;
+            return version == null ? "dev" : version;
+        } catch (Throwable ignored) {
+            return "dev";
+        }
     }
 
     static File createZipAndSave(Context context, File dataDir) throws IOException {
@@ -92,6 +118,9 @@ final class DiagnosticLogArchive {
         }
         File dest = new File(targetDir, bundle.file.getName());
         Files.copy(bundle.file.toPath(), dest.toPath(), StandardCopyOption.REPLACE_EXISTING);
+        // Only after the archive is safely written: retained evidence may be trimmed.
+        SessionDiagnostics.pruneArchivedSessions(dataDir != null && dataDir.isDirectory()
+                ? dataDir : context.getFilesDir());
         return dest;
     }
 
@@ -137,6 +166,37 @@ final class DiagnosticLogArchive {
             String startupDiagnostics,
             File sessionLogsDir,
             File fallbackFilesDir) throws IOException {
+        return create(filesDir, cacheDir, report, androidLogcat, startupDiagnostics, sessionLogsDir,
+                fallbackFilesDir, "dev");
+    }
+
+    /** One export at a time: two concurrent exports could otherwise race on names and pruning. */
+    private static final Object EXPORT_LOCK = new Object();
+
+    static ExportBundle create(
+            File filesDir,
+            File cacheDir,
+            String report,
+            String androidLogcat,
+            String startupDiagnostics,
+            File sessionLogsDir,
+            File fallbackFilesDir,
+            String buildLabel) throws IOException {
+        synchronized (EXPORT_LOCK) {
+            return createLocked(filesDir, cacheDir, report, androidLogcat, startupDiagnostics,
+                    sessionLogsDir, fallbackFilesDir, buildLabel);
+        }
+    }
+
+    private static ExportBundle createLocked(
+            File filesDir,
+            File cacheDir,
+            String report,
+            String androidLogcat,
+            String startupDiagnostics,
+            File sessionLogsDir,
+            File fallbackFilesDir,
+            String buildLabel) throws IOException {
         File exportDirectory = new File(cacheDir, EXPORT_DIRECTORY).getCanonicalFile();
         if (!exportDirectory.isDirectory() && !exportDirectory.mkdirs()) {
             throw new IOException("Could not create diagnostic export directory");
@@ -159,46 +219,51 @@ final class DiagnosticLogArchive {
         children.stream().filter(DiagnosticLogArchive::isCrashReport)
                 .limit(2).forEach(crashReports::add);
         File panicReport = regularFile(new File(filesDir, "except.txt"));
-        String fileName = String.format(
-                Locale.ROOT,
-                "full-diagnostics-%d-%s.zip",
-                System.currentTimeMillis(),
-                Long.toUnsignedString(System.nanoTime()));
+        List<SessionFile> sessionFiles = diagnosticSessionFiles(filesDir, fallbackFilesDir);
+        String fileName = exportFileName(buildLabel);
         File archive = new File(exportDirectory, fileName);
         File partial = new File(exportDirectory, fileName + ".partial");
 
         try (ZipOutputStream zip = new ZipOutputStream(new BufferedOutputStream(
                 new SizeLimitedOutputStream(new FileOutputStream(partial), MAX_ARCHIVE_BYTES)))) {
-            putText(zip, "diagnostics.txt", report, MAX_DIAGNOSTIC_SUMMARY_BYTES);
-            putText(zip, "android-logcat.txt", androidLogcat, MAX_ANDROID_LOGCAT_BYTES);
+            // No entry name is ever written twice, whatever the file system's case rules
+            // or overlapping source folders: a duplicate entry would abort the whole export.
+            Set<String> written = new HashSet<>();
+            putText(zip, written, "diagnostics.txt", report, MAX_DIAGNOSTIC_SUMMARY_BYTES);
+            putText(zip, written, "android-logcat.txt", androidLogcat, MAX_ANDROID_LOGCAT_BYTES);
             if (hasText(startupDiagnostics)) {
-                putText(zip, "startup-diagnostics.txt", startupDiagnostics, MAX_STARTUP_REPORT_BYTES);
+                putText(zip, written, "startup-diagnostics.txt", startupDiagnostics, MAX_STARTUP_REPORT_BYTES);
             }
-            putText(zip, "contents.txt",
-                    contentsReport(logs, stageTrace, sessionLogs, crashReports, panicReport, startupDiagnostics, perfCsv),
+            putText(zip, written, "contents.txt",
+                    contentsReport(logs, stageTrace, sessionLogs, crashReports, panicReport, startupDiagnostics, perfCsv)
+                            + sessionContentsReport(sessionFiles),
                     MAX_DIAGNOSTIC_SUMMARY_BYTES);
-            putText(zip, "manifest.json",
-                    buildManifestJson(logs, stageTrace, sessionLogs, crashReports, panicReport, startupDiagnostics, perfCsv),
+            putText(zip, written, "manifest.json",
+                    buildManifestJson(logs, stageTrace, sessionLogs, crashReports, panicReport, startupDiagnostics, perfCsv,
+                            sessionFiles),
                     MAX_DIAGNOSTIC_SUMMARY_BYTES);
             if (perfCsv != null) {
-                putBoundedFile(zip, "perf/" + perfCsv.getName(), perfCsv, MAX_PERF_CSV_BYTES);
+                putBoundedFile(zip, written, "perf/" + perfCsv.getName(), perfCsv, MAX_PERF_CSV_BYTES);
             }
             for (File log : logs) {
                 long limit = log.getName().equals("launcher-preflight-latest.txt")
                         ? MAX_PREFLIGHT_BYTES : MAX_ENGINE_LOG_BYTES;
-                putBoundedFile(zip, "logs/" + log.getName(), log, limit);
+                putBoundedFile(zip, written, "logs/" + log.getName(), log, limit);
             }
             if (stageTrace != null) {
-                putBoundedFile(zip, "logs/" + stageTrace.getName(), stageTrace, MAX_STAGE_TRACE_BYTES);
+                putBoundedFile(zip, written, "logs/" + stageTrace.getName(), stageTrace, MAX_STAGE_TRACE_BYTES);
             }
             for (File sessionLog : sessionLogs) {
-                putBoundedFile(zip, "sessions/" + sessionLog.getName(), sessionLog, MAX_SESSION_LOG_BYTES);
+                putBoundedFile(zip, written, "sessions/" + sessionLog.getName(), sessionLog, MAX_SESSION_LOG_BYTES);
+            }
+            for (SessionFile sessionFile : sessionFiles) {
+                putBoundedFile(zip, written, sessionFile.entryName, sessionFile.file, sessionFile.limit);
             }
             if (panicReport != null) {
-                putBoundedFile(zip, "crash/except.txt", panicReport, MAX_CRASH_REPORT_BYTES);
+                putBoundedFile(zip, written, "crash/except.txt", panicReport, MAX_CRASH_REPORT_BYTES);
             }
             for (File crashReport : crashReports) {
-                putBoundedFile(zip, "crash/" + crashReport.getName(), crashReport, MAX_CRASH_REPORT_BYTES);
+                putBoundedFile(zip, written, "crash/" + crashReport.getName(), crashReport, MAX_CRASH_REPORT_BYTES);
             }
         } catch (IOException error) {
             // Do not leave a partial archive that could be shared as complete.
@@ -206,6 +271,16 @@ final class DiagnosticLogArchive {
             throw error;
         }
 
+        // A readable archive only: a truncated or corrupt one must never be shared.
+        try (ZipFile verify = new ZipFile(partial)) {
+            if (verify.size() == 0) {
+                partial.delete();
+                throw new IOException("Diagnostic ZIP is empty");
+            }
+        } catch (IOException error) {
+            partial.delete();
+            throw error;
+        }
         if (!partial.renameTo(archive)) {
             partial.delete();
             throw new IOException("Could not finalize diagnostic ZIP");
@@ -216,7 +291,7 @@ final class DiagnosticLogArchive {
 
     private static void pruneOldExports(File exportDirectory, int keepCount) {
         File[] files = exportDirectory.listFiles((dir, name) ->
-                name.startsWith("full-diagnostics-") && name.endsWith(".zip"));
+                isExportArchiveName(name));
         if (files == null || files.length <= keepCount) return;
         java.util.Arrays.sort(files, Comparator.comparingLong(File::lastModified).reversed());
         for (int i = keepCount; i < files.length; i++) {
@@ -225,7 +300,7 @@ final class DiagnosticLogArchive {
     }
 
     static File resolveShareableArchive(File cacheDir, String name) throws FileNotFoundException {
-        if (name == null || !name.matches("full-diagnostics-[0-9]+-[0-9]+\\.zip")) {
+        if (name == null || !isExportArchiveName(name)) {
             throw new FileNotFoundException("Invalid diagnostic archive name");
         }
         try {
@@ -269,6 +344,109 @@ final class DiagnosticLogArchive {
             if (checked != null) selected.add(checked);
         }
         return selected;
+    }
+
+    /** One file from a diagnostics session folder, with its ZIP entry and byte cap. */
+    private record SessionFile(File file, String entryName, long limit) {}
+
+    /**
+     * Files of the newest few diagnostics sessions under
+     * {@code <data root>/Diagnostics/Sessions/<session>/}. A missing or unreadable tree yields
+     * an empty list: an export must never fail because optional session files are absent.
+     */
+    private static List<SessionFile> diagnosticSessionFiles(File filesDir, File fallbackFilesDir)
+            throws IOException {
+        List<SessionFile> result = new ArrayList<>();
+        List<File> diagnosticsRoots = new ArrayList<>();
+        diagnosticsRoots.add(new File(filesDir, "Diagnostics"));
+        if (fallbackFilesDir != null && !fallbackFilesDir.equals(filesDir)) {
+            diagnosticsRoots.add(new File(fallbackFilesDir, "Diagnostics"));
+        }
+        for (File diagnostics : diagnosticsRoots) {
+            File sessionsRoot = new File(diagnostics, SESSIONS_DIRECTORY);
+            if (!sessionsRoot.isDirectory() || Files.isSymbolicLink(sessionsRoot.toPath())) continue;
+            File canonicalRoot = sessionsRoot.getCanonicalFile();
+            List<File> sessions = new ArrayList<>();
+            File[] children = canonicalRoot.listFiles();
+            if (children != null) {
+                for (File child : children) {
+                    if (child.isDirectory() && !Files.isSymbolicLink(child.toPath())) sessions.add(child);
+                }
+            }
+            // Session folder names start with a UTC timestamp: the greatest name is newest.
+            sessions.sort(Comparator.comparing(File::getName).reversed());
+            int exported = 0;
+            for (File session : sessions) {
+                if (exported >= MAX_SESSIONS_EXPORTED) break;
+                File canonicalSession = session.getCanonicalFile();
+                if (!canonicalRoot.equals(canonicalSession.getParentFile())) continue;
+                List<File> files = new ArrayList<>();
+                collectSessionFiles(canonicalSession, files, 0);
+                List<SessionFile> entries = new ArrayList<>();
+                for (File file : files) {
+                    File canonical = file.getCanonicalFile();
+                    if (!canonical.toPath().startsWith(canonicalSession.toPath())) continue;
+                    if (!SESSION_FILE_NAME.matcher(file.getName()).matches()) continue;
+                    String relative = canonicalSession.toPath().relativize(canonical.toPath())
+                            .toString().replace(File.separatorChar, '/');
+                    entries.add(new SessionFile(
+                            canonical,
+                            "sessions/" + canonicalSession.getName() + "/" + relative,
+                            sessionFileLimit(file.getName())));
+                }
+                if (entries.isEmpty()) continue;
+                exported++;
+                result.addAll(entries);
+            }
+        }
+        return result;
+    }
+
+    private static void collectSessionFiles(File directory, List<File> out, int depth) {
+        if (depth > 3) return;
+        File[] children = directory.listFiles();
+        if (children == null) return;
+        for (File child : children) {
+            if (Files.isSymbolicLink(child.toPath())) continue;
+            if (child.isDirectory()) {
+                collectSessionFiles(child, out, depth + 1);
+            } else if (child.isFile()) {
+                out.add(child);
+            }
+        }
+    }
+
+    private static long sessionFileLimit(String name) {
+        String lower = name.toLowerCase(Locale.ROOT);
+        if (lower.matches("performance-[0-9]{3}\\.csv")) return MAX_PERF_CSV_BYTES;
+        if (lower.equals("session.json")) return MAX_DIAGNOSTIC_SUMMARY_BYTES;
+        if (lower.equals("android-startup-stages.txt")) return MAX_STAGE_TRACE_BYTES;
+        if (lower.equals("except.txt")) return MAX_CRASH_REPORT_BYTES;
+        return MAX_SESSION_LOG_BYTES;
+    }
+
+    private static String sessionContentsReport(List<SessionFile> sessionFiles) {
+        if (sessionFiles.isEmpty()) return "";
+        StringBuilder out = new StringBuilder("\nDiagnostics sessions (newest first):\n");
+        for (SessionFile entry : sessionFiles) {
+            appendBoundedFile(out, entry.entryName, entry.file, entry.limit);
+        }
+        return out.toString();
+    }
+
+    /** A unique export name; the label keeps it recognizable without trusting its characters. */
+    private static String exportFileName(String buildLabel) {
+        String label = buildLabel == null
+                ? "" : buildLabel.toLowerCase(Locale.ROOT).replaceAll("[^a-z0-9._]+", "-");
+        label = label.replaceAll("^[.-]+|[.-]+$", "");
+        if (label.isEmpty()) label = "dev";
+        if (label.length() > 40) label = label.substring(0, 40);
+        return "ironharbor-diagnostics-" + System.currentTimeMillis() + "-"
+                + Long.toUnsignedString(System.nanoTime()) + "-" + label + ".zip";
+    }
+
+    private static boolean isExportArchiveName(String name) {
+        return name != null && EXPORT_ARCHIVE_NAME.matcher(name).matches();
     }
 
     private static List<File> regularDirectChildren(File directory) throws IOException {
@@ -384,7 +562,7 @@ final class DiagnosticLogArchive {
 
     private static String buildManifestJson(
             List<File> logs, File stageTrace, List<File> sessionLogs, List<File> crashReports, File panicReport,
-            String startupDiagnostics, File perfCsv) {
+            String startupDiagnostics, File perfCsv, List<SessionFile> sessionFiles) {
         StringBuilder json = new StringBuilder(1024);
         json.append("{\n");
         json.append("  \"schema\": 1,\n");
@@ -400,6 +578,7 @@ final class DiagnosticLogArchive {
         for (File log : logs) entries.add("logs/" + log.getName());
         if (stageTrace != null) entries.add("logs/" + stageTrace.getName());
         for (File s : sessionLogs) entries.add("sessions/" + s.getName());
+        for (SessionFile s : sessionFiles) entries.add(s.entryName);
         if (panicReport != null) entries.add("crash/except.txt");
         for (File c : crashReports) entries.add("crash/" + c.getName());
         for (int i = 0; i < entries.size(); i++) {
@@ -418,8 +597,14 @@ final class DiagnosticLogArchive {
         return SECRET_KV_PATTERN.matcher(redacted).replaceAll("$1$2[REDACTED]");
     }
 
-    private static void putText(ZipOutputStream zip, String name, String text, long maxBytes)
-            throws IOException {
+    /** Claims an entry name once, compared without case; false when it was already written. */
+    private static boolean claim(Set<String> written, String name) {
+        return written.add(name.toLowerCase(Locale.ROOT));
+    }
+
+    private static void putText(ZipOutputStream zip, Set<String> written, String name, String text,
+                                long maxBytes) throws IOException {
+        if (!claim(written, name)) return;
         zip.putNextEntry(new ZipEntry(name));
         byte[] bytes = redactSecrets(text).getBytes(StandardCharsets.UTF_8);
         if (bytes.length > maxBytes) {
@@ -432,8 +617,9 @@ final class DiagnosticLogArchive {
         zip.closeEntry();
     }
 
-    private static void putBoundedFile(ZipOutputStream zip, String name, File file, long maxBytes)
-            throws IOException {
+    private static void putBoundedFile(ZipOutputStream zip, Set<String> written, String name, File file,
+                                       long maxBytes) throws IOException {
+        if (!claim(written, name)) return;
         zip.putNextEntry(new ZipEntry(name));
         try (BufferedInputStream input = new BufferedInputStream(new FileInputStream(file))) {
             byte[] buffer = new byte[32 * 1024];

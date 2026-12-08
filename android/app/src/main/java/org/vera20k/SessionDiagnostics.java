@@ -19,8 +19,12 @@ import java.io.StringWriter;
 import java.nio.channels.FileChannel;
 import java.nio.channels.FileLock;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.StandardCopyOption;
 import java.time.Instant;
+import java.util.Arrays;
 import java.util.Base64;
+import java.util.Comparator;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
@@ -45,6 +49,13 @@ import java.util.function.Supplier;
 final class SessionDiagnostics {
     private static final String TAG = "IronHarborDiagnostics";
     static final String PRIVATE_DIR_NAME = "session-logs";
+    /** Shared, user-visible diagnostics tree under the engine data root. */
+    static final String DIAGNOSTICS_DIR_NAME = "Diagnostics";
+    static final String SESSIONS_DIR_NAME = "Sessions";
+    /** Tells the native engine and the map-picture helper where this run logs. */
+    static final String SESSION_POINTER_FILE = "active-diagnostic-session.txt";
+    /** Session folders kept after a successful export; the export itself takes the newest 3. */
+    private static final int MAX_ARCHIVED_SESSIONS = 40;
     private static final int MAX_TRACE_BYTES = 256 * 1024;
     private static final int MAX_TEXT_TRACE_CHARS = 32 * 1024;
     private static final int MAX_PANIC_CHARS = 32 * 1024;
@@ -73,12 +84,16 @@ final class SessionDiagnostics {
     private final String role;
     private final long sessionStartedUtcMs;
     private final long sessionStartedElapsedMs;
+    /** This run's folder under Diagnostics/Sessions, or null when it could not be prepared. */
+    private final File engineSessionDir;
     private final AtomicReference<String> lastCompletedStage = new AtomicReference<>("none");
     private final AtomicReference<String> inProgressStage = new AtomicReference<>("none");
     private final AtomicBoolean markedCleanEnd = new AtomicBoolean(false);
 
     private File sessionFile;
     private SessionLogStore.Writer writer;
+    /** Copy of this process log inside the diagnostics session folder ({@code android.log}). */
+    private SessionLogStore.Writer sessionFolderWriter;
 
     SessionDiagnostics(
             Context appContext,
@@ -87,6 +102,17 @@ final class SessionDiagnostics {
             int pid,
             String role,
             long sessionStartedUtcMs) {
+        this(appContext, sessionDir, engineDataDirSupplier, pid, role, sessionStartedUtcMs, null);
+    }
+
+    SessionDiagnostics(
+            Context appContext,
+            File sessionDir,
+            Supplier<File> engineDataDirSupplier,
+            int pid,
+            String role,
+            long sessionStartedUtcMs,
+            File engineSessionDir) {
         this.appContext = appContext;
         this.sessionDir = sessionDir;
         this.engineDataDirSupplier = engineDataDirSupplier;
@@ -94,6 +120,7 @@ final class SessionDiagnostics {
         this.role = role;
         this.sessionStartedUtcMs = sessionStartedUtcMs;
         this.sessionStartedElapsedMs = safeElapsedRealtime();
+        this.engineSessionDir = engineSessionDir;
     }
 
     static synchronized void install(Application application) {
@@ -108,13 +135,19 @@ final class SessionDiagnostics {
         installCrashHookOnce();
         if (ACTIVE.get() != null) return;
 
+        long startedUtcMs = System.currentTimeMillis();
+        int pid = Process.myPid();
+        // The pointer must exist before the native engine starts, so the folder is prepared
+        // here rather than on the worker that writes the log header.
+        File engineSessionDir = prepareDiagnosticsSession(context, startedUtcMs, pid, role);
         SessionDiagnostics instance = new SessionDiagnostics(
                 context,
                 new File(context.getFilesDir(), PRIVATE_DIR_NAME),
                 () -> resolveEngineDataDir(context),
-                Process.myPid(),
+                pid,
                 role,
-                System.currentTimeMillis());
+                startedUtcMs,
+                engineSessionDir);
         ACTIVE.set(instance);
         WORKER.execute(instance::openAndInitializeSync);
         // One-shot startup snapshot so pre-menu/early-match stages and GPU adapter reach
@@ -276,7 +309,19 @@ final class SessionDiagnostics {
         try {
             sessionFile = SessionLogStore.allocateSessionFile(sessionDir, sessionStartedUtcMs, role, pid);
             writer = new SessionLogStore.Writer(sessionFile, SessionLogStore.MAX_SESSION_BYTES);
-            writer.append(buildHeader(), false);
+            String header = buildHeader();
+            writer.append(header, false);
+            // The same process log inside the session folder, next to the engine's ra2.log.
+            if (engineSessionDir != null) {
+                try {
+                    sessionFolderWriter = new SessionLogStore.Writer(
+                            new File(engineSessionDir, "android.log"), SessionLogStore.MAX_SESSION_BYTES);
+                    sessionFolderWriter.append(header, false);
+                } catch (Throwable error) {
+                    Log.w(TAG, "Could not open the session folder log", error);
+                    sessionFolderWriter = null;
+                }
+            }
             SessionLogStore.prune(
                     sessionDir, sessionFile, SessionLogStore.MAX_SESSIONS, SessionLogStore.MAX_TOTAL_BYTES);
         } catch (Throwable error) {
@@ -284,17 +329,23 @@ final class SessionDiagnostics {
         }
     }
 
+    /** Writes one record to both the private session log and the session folder copy. */
+    private synchronized void appendRecord(String text, boolean essential) {
+        if (writer != null) writer.append(text, essential);
+        if (sessionFolderWriter != null) sessionFolderWriter.append(text, essential);
+    }
+
     synchronized void appendNoteSync(String note) {
         openAndInitializeSync();
         if (writer == null) return;
         long elapsed = safeElapsedRealtime() - sessionStartedElapsedMs;
-        writer.append("NOTE        | +" + elapsed + " ms | " + sanitize(note) + "\n", false);
+        appendRecord("NOTE        | +" + elapsed + " ms | " + sanitize(note) + "\n", false);
     }
 
     private synchronized void appendLineSync(String line, boolean essential) {
         openAndInitializeSync();
         if (writer == null) return;
-        writer.append(line + "\n", essential);
+        appendRecord(line + "\n", essential);
     }
 
     synchronized void appendLiveEngineStagesSync() {
@@ -312,7 +363,7 @@ final class SessionDiagnostics {
                 if (!parsed.inProgressStage.isEmpty()) {
                     inProgressStage.set(parsed.inProgressStage);
                 }
-                writer.append("\n--- ENGINE STARTUP STAGES SNAPSHOT ---\n"
+                appendRecord("\n--- ENGINE STARTUP STAGES SNAPSHOT ---\n"
                         + parsed.formatSummary(), false);
             }
         } catch (Throwable error) {
@@ -324,7 +375,7 @@ final class SessionDiagnostics {
         openAndInitializeSync();
         if (writer == null) return;
         if (markedCleanEnd.compareAndSet(true, false)) {
-            writer.append(SessionLogStore.RESUMED_MARKER + "\n", true);
+            appendRecord(SessionLogStore.RESUMED_MARKER + "\n", true);
         }
     }
 
@@ -333,7 +384,7 @@ final class SessionDiagnostics {
         if (writer == null) return;
         if (markedCleanEnd.compareAndSet(false, true)) {
             long elapsed = safeElapsedRealtime() - sessionStartedElapsedMs;
-            writer.append("Session duration: " + Math.max(0, elapsed) + " ms\n"
+            appendRecord("Session duration: " + Math.max(0, elapsed) + " ms\n"
                     + SessionLogStore.END_MARKER + "\n", true);
         }
     }
@@ -351,7 +402,7 @@ final class SessionDiagnostics {
                 .append("Last completed stage: ").append(lastCompletedStage.get()).append('\n')
                 .append("In-progress stage: ").append(inProgressStage.get()).append('\n')
                 .append(stack);
-        writer.append(block.toString(), true);
+        appendRecord(block.toString(), true);
         recordPendingCrash(
                 appContext,
                 sessionFile == null ? "java-crash" : sessionFile.getName(),
@@ -674,6 +725,132 @@ final class SessionDiagnostics {
         } catch (Throwable error) {
             return appContext == null ? null : appContext.getFilesDir();
         }
+    }
+
+    /**
+     * Creates this process's folder under {@code Diagnostics/Sessions} and points the native
+     * engine at it. Runs at startup and does only a few small writes; any failure is logged and
+     * leaves the engine on its legacy {@code logs/} folder.
+     */
+    private static File prepareDiagnosticsSession(
+            Context context, long startedUtcMs, int pid, String role) {
+        try {
+            File dataRoot = resolveEngineDataDir(context);
+            if (dataRoot == null) return null;
+            File sessionsRoot = new File(new File(dataRoot, DIAGNOSTICS_DIR_NAME), SESSIONS_DIR_NAME);
+            if (!sessionsRoot.isDirectory() && !sessionsRoot.mkdirs() && !sessionsRoot.isDirectory()) {
+                return null;
+            }
+            String baseId = SessionLogStore.sessionFileName(startedUtcMs, role, pid);
+            baseId = baseId.substring(
+                    SessionLogStore.PREFIX.length(),
+                    baseId.length() - SessionLogStore.SUFFIX.length());
+            File sessionDir = null;
+            for (int attempt = 1; attempt <= 99 && sessionDir == null; attempt++) {
+                String id = attempt == 1 ? baseId : baseId + "-" + attempt;
+                File candidate = new File(sessionsRoot, id);
+                if (candidate.isDirectory() || candidate.mkdirs()) sessionDir = candidate;
+            }
+            if (sessionDir == null) return null;
+            writeSessionJson(context, sessionDir, startedUtcMs, pid, role);
+            writeSessionPointer(context.getFilesDir(), sessionDir, startedUtcMs, pid, role);
+            return sessionDir;
+        } catch (Throwable error) {
+            Log.w(TAG, "Could not prepare diagnostics session", error);
+            return null;
+        }
+    }
+
+    private static void writeSessionJson(
+            Context context, File sessionDir, long startedUtcMs, int pid, String role) {
+        String process = String.valueOf(StartupDiagnostics.processName(context));
+        StringBuilder json = new StringBuilder(512);
+        json.append("{\n")
+                .append("  \"schema\": 1,\n")
+                .append("  \"session_id\": \"").append(jsonEscape(sessionDir.getName())).append("\",\n")
+                .append("  \"pid\": ").append(pid).append(",\n")
+                .append("  \"role\": \"").append(jsonEscape(role)).append("\",\n")
+                .append("  \"started_utc\": \"").append(Instant.ofEpochMilli(startedUtcMs)).append("\",\n")
+                .append("  \"started_utc_ms\": ").append(startedUtcMs).append(",\n")
+                .append("  \"package\": \"").append(jsonEscape(context.getPackageName())).append("\",\n")
+                .append("  \"process\": \"").append(jsonEscape(process)).append("\",\n")
+                .append("  \"android_release\": \"").append(jsonEscape(Build.VERSION.RELEASE)).append("\",\n")
+                .append("  \"sdk\": ").append(Build.VERSION.SDK_INT).append(",\n")
+                .append("  \"device\": \"")
+                .append(jsonEscape(Build.MANUFACTURER + " " + Build.MODEL)).append("\",\n")
+                .append("  \"data_root\": \"")
+                .append(jsonEscape(sessionDir.getParentFile().getParentFile().getAbsolutePath()))
+                .append("\"\n")
+                .append("}\n");
+        writeAtomically(new File(sessionDir, "session.json"),
+                json.toString().getBytes(StandardCharsets.UTF_8));
+    }
+
+    private static void writeSessionPointer(
+            File filesDir, File sessionDir, long startedUtcMs, int pid, String role) {
+        if (filesDir == null) return;
+        String text = "session_id=" + sessionDir.getName() + "\n"
+                + "session_dir=" + sessionDir.getAbsolutePath() + "\n"
+                + "pid=" + pid + "\n"
+                + "role=" + role + "\n"
+                + "started_utc_ms=" + startedUtcMs + "\n";
+        writeAtomically(new File(filesDir, SESSION_POINTER_FILE),
+                text.getBytes(StandardCharsets.UTF_8));
+    }
+
+    /** Writes a small file so readers see either the old content or the new, never a torn one. */
+    private static void writeAtomically(File target, byte[] bytes) {
+        try {
+            File parent = target.getParentFile();
+            if (parent != null && !parent.isDirectory() && !parent.mkdirs()) return;
+            File tmp = new File(parent, target.getName() + ".tmp");
+            Files.write(tmp.toPath(), bytes);
+            try {
+                Files.move(tmp.toPath(), target.toPath(), StandardCopyOption.REPLACE_EXISTING,
+                        StandardCopyOption.ATOMIC_MOVE);
+            } catch (IOException atomicUnsupported) {
+                Files.move(tmp.toPath(), target.toPath(), StandardCopyOption.REPLACE_EXISTING);
+            }
+        } catch (Throwable error) {
+            Log.w(TAG, "Could not write " + target, error);
+        }
+    }
+
+    private static String jsonEscape(String value) {
+        if (value == null) return "";
+        return value.replace("\\", "\\\\").replace("\"", "\\\"")
+                .replace("\n", "\\n").replace("\r", "\\r").replace("\t", "\\t");
+    }
+
+    /**
+     * After a successful export, keeps the newest session folders (the export takes the newest
+     * three). The active session is never removed, and nothing is removed before an export
+     * has succeeded.
+     */
+    static void pruneArchivedSessions(File dataDir) {
+        try {
+            File sessionsRoot = new File(new File(dataDir, DIAGNOSTICS_DIR_NAME), SESSIONS_DIR_NAME);
+            File[] dirs = sessionsRoot.listFiles(File::isDirectory);
+            if (dirs == null || dirs.length <= MAX_ARCHIVED_SESSIONS) return;
+            Arrays.sort(dirs, Comparator.comparing(File::getName).reversed());
+            SessionDiagnostics current = ACTIVE.get();
+            File active = current == null ? null : current.engineSessionDir;
+            for (int i = MAX_ARCHIVED_SESSIONS; i < dirs.length; i++) {
+                if (active != null && dirs[i].getName().equals(active.getName())) continue;
+                deleteRecursively(dirs[i]);
+            }
+        } catch (Throwable error) {
+            Log.w(TAG, "Could not prune archived sessions", error);
+        }
+    }
+
+    private static void deleteRecursively(File file) {
+        File[] children = file.listFiles();
+        if (children != null) {
+            for (File child : children) deleteRecursively(child);
+        }
+        //noinspection ResultOfMethodCallIgnored
+        file.delete();
     }
 
     private static File resolveEngineDataDir(Context context) {

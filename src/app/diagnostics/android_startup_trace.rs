@@ -28,7 +28,8 @@ pub(crate) struct StartupStageTrace {
 #[cfg(any(target_os = "android", all(test, tests_app)))]
 impl StartupStageTrace {
     pub(crate) fn open(root: &Path, pid: u32, started_utc_ms: u128) -> io::Result<Self> {
-        let log_dir = root.join("logs");
+        let log_dir = crate::util::platform_dir::diagnostics_session_dir()
+            .map_or_else(|| root.join("logs"), Path::to_path_buf);
         fs::create_dir_all(&log_dir)?;
         let path = log_dir.join(TRACE_FILE_NAME);
         let mut file = OpenOptions::new()
