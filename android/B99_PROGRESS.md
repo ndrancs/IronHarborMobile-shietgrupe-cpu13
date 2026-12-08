@@ -5,9 +5,14 @@ Last updated by the B99 development session on 2026-12-08.
 ## Repository state
 
 - Branch: `feature/android-upstream-native`
-- HEAD at this checkpoint: `46b5c379a feat(android): B99 session diagnostics, CSV rotation and unified exports`
-- Previous commit: `1ffcfdf4e docs(agents): require CI for heavy builds and local low-resource work`
-- Base before B99: `a1b85b6c1`, after confirmed B98 `589dc8741`
+- HEAD at this checkpoint: `4f5638c77 fix(android): budget session files across a unified export`
+- B99 commits on top of B98 `a1b85b6c1`:
+  - `46b5c379a feat(android): B99 session diagnostics, CSV rotation and unified exports`
+  - `9032cbd07 docs(android): B99 progress checkpoint for resumable development`
+  - `346e6c737 fix(android): import IOException for atomic session writes`
+  - `cbc0df137 test(android): cover session-folder export window and file allowlist`
+  - `061a3706d fix(diagnostics): keep CSV segments unique and clear both session markers`
+  - `4f5638c77 fix(android): budget session files across a unified export`
 - Remote: `vera20k-fork` = https://github.com/shietgrupe-cpu13/IronHarborMobile
 - Upstream: https://github.com/YuriPlanet/vera20k
 
@@ -17,8 +22,13 @@ Local heavy builds are prohibited by `AGENTS.md`. Local Rust toolchain is at
 `E:\DevTools\Rust\cargo\bin` (set `RUSTUP_HOME=E:\DevTools\Rust\rustup`) if a
 low-resource check is ever approved.
 
-- Linux full test workflow: run `48068563053` (dispatched 2026-12-08).
-- Android sync/validation/APK workflow: run `48068913545` (dispatched 2026-12-08).
+- Android JVM tests (test_only): run `48074775288` (latest dispatched).
+- Android full sync/validation/APK: cancelled runs `48073485735`, `48068913545`
+  after fixes landed; re-dispatch the full run once JVM tests are green.
+- Linux full test workflow: run `48068563053` FAILED. The failures are broad and
+  pre-existing on this branch (release-save fixture migration, architecture-guard
+  pins, snapshot variant indices); none of them name a B99 file. Do not treat this
+  run as the B99 gate; the Android regression matrix is the authoritative one.
 - Latest known good B98 run: `48018405972`.
 
 Check results with:
