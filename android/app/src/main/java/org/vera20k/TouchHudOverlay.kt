@@ -46,12 +46,14 @@ internal class TouchHudOverlay(private val activity: VeraActivity) {
     }
     private val modifierModesHeld = linkedSetOf<String>()
     private var routeModeHeld = false
+    private var foreground = false
+    private var matchVisible = false
     private var controlsVisible = preferences.getBoolean(TouchHudSettings.HUD_ENABLED, true) &&
         !preferences.getBoolean(TouchHudSettings.HUD_HIDDEN, false)
     private var editing = false
 
     fun attach() {
-        if (!preferences.getBoolean(TouchHudSettings.HUD_ENABLED, true)) return
+        overlay.visibility = View.GONE
         addButton("hud", "HUD", "Show or hide touch controls") { toggleControls() }
         val editButton = addButton("edit", "EDIT", "Move controls; hold to open layout editor") {
             if (!editing) {
@@ -102,7 +104,17 @@ internal class TouchHudOverlay(private val activity: VeraActivity) {
     }
 
     fun setForeground(resumed: Boolean) {
+        foreground = resumed
         if (!resumed) releaseHeldInputs()
+        setVisibility()
+    }
+
+    fun setMatchVisible(visible: Boolean) {
+        if (matchVisible == visible) return
+        matchVisible = visible
+        if (!visible) releaseHeldInputs()
+        setVisibility()
+    }
         overlay.isEnabled = resumed
     }
 
@@ -169,6 +181,8 @@ internal class TouchHudOverlay(private val activity: VeraActivity) {
     }
 
     private fun setVisibility() {
+        val hudEnabled = preferences.getBoolean(TouchHudSettings.HUD_ENABLED, true)
+        overlay.visibility = if (foreground && hudEnabled && matchVisible) View.VISIBLE else View.GONE
         val visible = TouchHudSettings.parseVisible(
             preferences.getString(TouchHudSettings.HUD_VISIBLE, null),
             preferences.contains(TouchHudSettings.HUD_VISIBLE),
@@ -394,6 +408,7 @@ internal class TouchHudOverlay(private val activity: VeraActivity) {
     private fun settingsId(id: String): String? = when (id) {
         "hud" -> TouchHudSettings.HUD_TOGGLE
         "edit" -> TouchHudSettings.HUD_EDIT
+        "kb" -> TouchHudSettings.HUD_KB
         "type" -> "TYPE"
         else -> when {
             id.startsWith("group-") -> id.removePrefix("group-").toIntOrNull()

@@ -195,7 +195,18 @@ final class DiagnosticLogArchive {
             partial.delete();
             throw new IOException("Could not finalize diagnostic ZIP");
         }
+        pruneOldExports(exportDirectory, 5);
         return new ExportBundle(archive, logs.size(), panicReport != null);
+    }
+
+    private static void pruneOldExports(File exportDirectory, int keepCount) {
+        File[] files = exportDirectory.listFiles((dir, name) ->
+                name.startsWith("full-diagnostics-") && name.endsWith(".zip"));
+        if (files == null || files.length <= keepCount) return;
+        java.util.Arrays.sort(files, Comparator.comparingLong(File::lastModified).reversed());
+        for (int i = keepCount; i < files.length; i++) {
+            files[i].delete();
+        }
     }
 
     static File resolveShareableArchive(File cacheDir, String name) throws FileNotFoundException {

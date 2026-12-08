@@ -33,9 +33,8 @@ import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Supplier;
 
 /**
- * Per-session diagnostic recorder that writes a timestamped log for each launcher or game
- * process start under {@code <filesDir>/session-logs/} and mirrors it to
- * {@code Documents/IronHarborLogs/}.
+ * Per-session diagnostic recorder that writes a timestamped log for each process
+ * start under {@code <filesDir>/session-logs/} for inclusion in the unified diagnostics ZIP.
  *
  * <p>Existing sessions are never overwritten; retention is bounded by
  * {@link SessionLogStore#MAX_SESSIONS} and {@link SessionLogStore#MAX_TOTAL_BYTES}. All routine
@@ -70,7 +69,6 @@ final class SessionDiagnostics {
     private final Context appContext;
     private final File sessionDir;
     private final Supplier<File> engineDataDirSupplier;
-    private final SharedLogMirror mirror;
     private final int pid;
     private final String role;
     private final long sessionStartedUtcMs;
@@ -86,14 +84,12 @@ final class SessionDiagnostics {
             Context appContext,
             File sessionDir,
             Supplier<File> engineDataDirSupplier,
-            SharedLogMirror mirror,
             int pid,
             String role,
             long sessionStartedUtcMs) {
         this.appContext = appContext;
         this.sessionDir = sessionDir;
         this.engineDataDirSupplier = engineDataDirSupplier;
-        this.mirror = mirror;
         this.pid = pid;
         this.role = role;
         this.sessionStartedUtcMs = sessionStartedUtcMs;
@@ -116,7 +112,6 @@ final class SessionDiagnostics {
                 context,
                 new File(context.getFilesDir(), PRIVATE_DIR_NAME),
                 () -> resolveEngineDataDir(context),
-                new SharedLogMirror(context),
                 Process.myPid(),
                 role,
                 System.currentTimeMillis());
@@ -196,7 +191,7 @@ final class SessionDiagnostics {
     }
 
     static String sharedLocationDescription() {
-        return SharedLogMirror.RELATIVE_PATH;
+        return "Documents/RA2Harbor/Diagnostics/";
     }
 
     static StartupStageDigest.Parsed latestStageDigest(Context context) {
@@ -272,13 +267,10 @@ final class SessionDiagnostics {
                             + " ms | +" + elapsed + " ms"
                             + (detail == null || detail.isEmpty() ? "" : " | " + sanitize(detail)),
                     false);
-            if ("game_launch_handoff".equals(stage) || !ok) {
-                syncMirrorQuietly();
-            }
         });
     }
 
-    /** Synchronously opens the session file, writes the header and mirrors it (run on WORKER or in tests). */
+    /** Synchronously opens the session file and writes the header (run on WORKER or in tests). */
     synchronized void openAndInitializeSync() {
         if (writer != null) return;
         try {
@@ -287,8 +279,6 @@ final class SessionDiagnostics {
             writer.append(buildHeader(), false);
             SessionLogStore.prune(
                     sessionDir, sessionFile, SessionLogStore.MAX_SESSIONS, SessionLogStore.MAX_TOTAL_BYTES);
-            mirror.sync(sessionFile);
-            mirror.prune(SessionLogStore.MAX_SESSIONS, SessionLogStore.MAX_TOTAL_BYTES, sessionFile.getName());
         } catch (Throwable error) {
             Log.w(TAG, "Could not initialize session diagnostic log", error);
         }
@@ -299,7 +289,6 @@ final class SessionDiagnostics {
         if (writer == null) return;
         long elapsed = safeElapsedRealtime() - sessionStartedElapsedMs;
         writer.append("NOTE        | +" + elapsed + " ms | " + sanitize(note) + "\n", false);
-        syncMirrorQuietly();
     }
 
     private synchronized void appendLineSync(String line, boolean essential) {
@@ -325,7 +314,6 @@ final class SessionDiagnostics {
                 }
                 writer.append("\n--- ENGINE STARTUP STAGES SNAPSHOT ---\n"
                         + parsed.formatSummary(), false);
-                syncMirrorQuietly();
             }
         } catch (Throwable error) {
             Log.w(TAG, "Could not snapshot engine startup stages", error);
@@ -337,7 +325,6 @@ final class SessionDiagnostics {
         if (writer == null) return;
         if (markedCleanEnd.compareAndSet(true, false)) {
             writer.append(SessionLogStore.RESUMED_MARKER + "\n", true);
-            syncMirrorQuietly();
         }
     }
 
@@ -348,7 +335,6 @@ final class SessionDiagnostics {
             long elapsed = safeElapsedRealtime() - sessionStartedElapsedMs;
             writer.append("Session duration: " + Math.max(0, elapsed) + " ms\n"
                     + SessionLogStore.END_MARKER + "\n", true);
-            syncMirrorQuietly();
         }
     }
 
@@ -366,7 +352,6 @@ final class SessionDiagnostics {
                 .append("In-progress stage: ").append(inProgressStage.get()).append('\n')
                 .append(stack);
         writer.append(block.toString(), true);
-        syncMirrorQuietly();
         recordPendingCrash(
                 appContext,
                 sessionFile == null ? "java-crash" : sessionFile.getName(),
@@ -442,14 +427,9 @@ final class SessionDiagnostics {
             } catch (Throwable error) {
                 Log.w(TAG, "Could not finalize prior session " + candidate.getName(), error);
             }
-            mirror.sync(candidate);
         }
         SessionLogStore.prune(
                 sessionDir, sessionFile, SessionLogStore.MAX_SESSIONS, SessionLogStore.MAX_TOTAL_BYTES);
-        mirror.prune(
-                SessionLogStore.MAX_SESSIONS,
-                SessionLogStore.MAX_TOTAL_BYTES,
-                sessionFile == null ? "" : sessionFile.getName());
     }
 
     private String buildPostMortem(
@@ -655,7 +635,6 @@ final class SessionDiagnostics {
             } catch (Exception ignored) {
                 out.append("Package: ").append(appContext.getPackageName()).append('\n');
             }
-            out.append("Shared mirror: ").append(mirror.locationDescription()).append('\n');
             File dataDir = safeEngineDataDir();
             if (dataDir != null) {
                 out.append("Engine data root: ").append(dataDir.getAbsolutePath()).append('\n');
@@ -665,8 +644,6 @@ final class SessionDiagnostics {
                 out.append("Last recorded engine GPU adapter: ").append(knownGpu).append('\n');
             }
             out.append('\n').append(DeviceProfile.describe(appContext));
-        } else {
-            out.append("Shared mirror: ").append(mirror.locationDescription()).append('\n');
         }
         out.append("\n--- SESSION TIMELINE ---\n");
         return out.toString();
@@ -723,10 +700,6 @@ final class SessionDiagnostics {
             }
         }
         return newest;
-    }
-
-    private void syncMirrorQuietly() {
-        if (sessionFile != null) mirror.sync(sessionFile);
     }
 
     private static byte[] readBounded(InputStream input, int maxBytes) throws Exception {

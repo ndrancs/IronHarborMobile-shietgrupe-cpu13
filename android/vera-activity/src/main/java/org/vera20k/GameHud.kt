@@ -41,6 +41,9 @@ interface GameHud {
     /** The activity is in front (true) or paused (false): start and stop polling here. */
     fun setForeground(resumed: Boolean)
 
+    /** Whether gameplay is active and unpaused (false hides HUD over menus/errors/dialogs). */
+    fun setMatchVisible(visible: Boolean) {}
+
     /** Whether a stylus or mouse press at this point is on one of the HUD's controls (else the battlefield takes it). */
     fun ownsHardwarePress(event: MotionEvent): Boolean
 

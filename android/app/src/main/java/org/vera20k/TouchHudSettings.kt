@@ -19,6 +19,7 @@ internal object TouchHudSettings {
     const val HUD_DOCK = "hud_dock"
     const val HUD_TOGGLE = "HUD_TOGGLE"
     const val HUD_TEXT = "HUD_TEXT"
+    const val HUD_KB = "HUD_KB"
     const val HUD_EDIT = "HUD_EDIT"
     const val HUD_HIDDEN = "hud_hidden"
     const val SET_ONE = "SET1"
@@ -99,6 +100,7 @@ internal object TouchHudSettings {
         Button(HUD_EDIT, "EDIT", 0),
         Button(HUD_TOGGLE, "HIDE", 0),
         Button(HUD_TEXT, "TXT", 0),
+        Button(HUD_KB, "KB", 0),
     )
     // The set selectors participate in visibility/restore alongside actions,
     // but remain outside key remapping and engine command bindings.
@@ -167,6 +169,7 @@ internal object TouchHudSettings {
             1 -> 0.03f to 0.61f
             else -> 0.90f to 0.78f
         }
+        if (id == HUD_KB) return 0.04f to 0.72f
         if (id == SET_ONE) return 0.48f to 0.06f
         if (id == SET_TWO) return 0.64f to 0.06f
         val button = buttons.firstOrNull { it.id == id } ?: return 0.85f to 0.85f

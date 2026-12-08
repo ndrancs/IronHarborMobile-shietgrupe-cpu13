@@ -2562,6 +2562,11 @@ fn pump_android_pointer(app: &mut App, event_loop: &ActiveEventLoop) {
             .as_ref()
             .is_some_and(|state| state.frontend.screen == GameScreen::InGame),
     );
+    crate::app::input::android_hud::set_external_hud_visible(
+        app.state
+            .as_ref()
+            .is_some_and(crate::app::input::android_hud::gestures),
+    );
     if crate::app::input::android_back::take()
         && let Some(state) = app.state.as_mut()
     {

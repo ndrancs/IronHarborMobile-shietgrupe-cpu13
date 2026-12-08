@@ -5,9 +5,21 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 static QUEUE: Mutex<Vec<(i32, bool)>> = Mutex::new(Vec::new());
 static EXTERNAL_HUD: AtomicBool = AtomicBool::new(false);
+static EXTERNAL_HUD_VISIBLE: AtomicBool = AtomicBool::new(false);
 
 pub fn set_external_hud(enabled: bool) {
     EXTERNAL_HUD.store(enabled, Ordering::Release);
+    if !enabled {
+        EXTERNAL_HUD_VISIBLE.store(false, Ordering::Release);
+    }
+}
+
+pub fn set_external_hud_visible(visible: bool) {
+    EXTERNAL_HUD_VISIBLE.store(visible, Ordering::Release);
+}
+
+pub fn external_hud_visible() -> bool {
+    EXTERNAL_HUD_VISIBLE.load(Ordering::Acquire)
 }
 
 pub(crate) fn external_hud_active() -> bool {

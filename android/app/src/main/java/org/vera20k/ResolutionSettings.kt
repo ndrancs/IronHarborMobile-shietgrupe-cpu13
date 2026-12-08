@@ -49,22 +49,14 @@ object ResolutionSettings {
         val customHeight: Int = 720,
     ) {
         fun resolveTargetSize(nativeWidth: Int, nativeHeight: Int): Pair<Int, Int>? {
-            if (nativeWidth <= 0 || nativeHeight <= 0) return null
-            return when (preset) {
-                Preset.NATIVE -> null
-                Preset.PERFORMANCE, Preset.BALANCED, Preset.BATTERY -> {
-                    val w = clampEven((nativeWidth * preset.scalePercent / 100.0).roundToInt(), MIN_WIDTH, nativeWidth)
-                    val h = clampEven((nativeHeight * preset.scalePercent / 100.0).roundToInt(), MIN_HEIGHT, nativeHeight)
-                    if (w >= nativeWidth && h >= nativeHeight) null else (w to h)
-                }
-                Preset.CUSTOM -> {
-                    val maxW = nativeWidth.coerceAtLeast(MIN_WIDTH).coerceAtMost(MAX_DIMENSION)
-                    val maxH = nativeHeight.coerceAtLeast(MIN_HEIGHT).coerceAtMost(MAX_DIMENSION)
-                    val w = clampEven(customWidth, MIN_WIDTH, maxW)
-                    val h = clampEven(customHeight, MIN_HEIGHT, maxH)
-                    w to h
-                }
-            }
+            val target = SurfaceTouchTransform.resolveTargetSize(
+                viewWidth = nativeWidth,
+                viewHeight = nativeHeight,
+                scalePercent = preset.scalePercent,
+                customWidth = customWidth,
+                customHeight = customHeight,
+            ) ?: return null
+            return if (target.isScaled) target.width to target.height else null
         }
     }
 

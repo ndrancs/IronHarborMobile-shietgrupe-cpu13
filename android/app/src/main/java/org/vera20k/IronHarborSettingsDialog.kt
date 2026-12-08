@@ -397,6 +397,8 @@ object IronHarborSettingsDialog {
                         val share = Intent(Intent.ACTION_SEND).apply {
                             type = "application/zip"
                             putExtra(Intent.EXTRA_STREAM, uri)
+                            putExtra(Intent.EXTRA_TITLE, zip.name)
+                            clipData = android.content.ClipData.newUri(activity.contentResolver, zip.name, uri)
                             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
                         }
                         activity.startActivity(Intent.createChooser(share, "Share IronHarbor Diagnostics ZIP"))

@@ -7,7 +7,7 @@ internal data class TouchHudPoint(val x: Float, val y: Float) {
 
 /** Small, version-tolerant persistence format for movable Android HUD buttons. */
 internal object TouchHudLayout {
-    private val compactAliases = listOf("hud", "edit", "type") + (1..10).map { "group-$it" }
+    private val compactAliases = listOf("hud", "edit", "kb", "type") + (1..10).map { "group-$it" }
     private val settingButtonIds = TouchHudSettings.layoutButtons.map { it.id }
     val buttonIds: List<String> = compactAliases + settingButtonIds.filterNot(compactAliases::contains)
 
@@ -35,6 +35,7 @@ internal object TouchHudLayout {
             val settingsId = when (id) {
                 "hud" -> TouchHudSettings.HUD_TOGGLE
                 "edit" -> TouchHudSettings.HUD_EDIT
+                "kb" -> TouchHudSettings.HUD_KB
                 "type" -> "TYPE"
                 else -> id.removePrefix("group-").toIntOrNull()?.takeIf { id.startsWith("group-") }
                     ?.takeIf { it in 1..10 }?.let { "C$it" }
@@ -48,6 +49,7 @@ internal object TouchHudLayout {
             val compactId = when (id) {
                 TouchHudSettings.HUD_TOGGLE -> "hud"
                 TouchHudSettings.HUD_EDIT -> "edit"
+                TouchHudSettings.HUD_KB -> "kb"
                 "TYPE" -> "type"
                 else -> id.removePrefix("C").toIntOrNull()?.takeIf { id.startsWith("C") }
                     ?.takeIf { it in 1..10 }?.let { "group-$it" }

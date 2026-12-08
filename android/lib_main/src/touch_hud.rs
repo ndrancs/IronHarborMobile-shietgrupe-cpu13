@@ -22,6 +22,11 @@ pub(crate) fn install() -> bool {
                         picture as *mut _,
                     ),
                     method("nativeHudControlGroup", "(IZ)Z", control_group as *mut _),
+                    method(
+                        "nativeExternalHudVisible",
+                        "()Z",
+                        external_hud_visible as *mut _,
+                    ),
                 ],
             )
         });
@@ -57,6 +62,10 @@ fn method(name: &str, sig: &str, fn_ptr: *mut std::ffi::c_void) -> NativeMethod 
         sig: sig.into(),
         fn_ptr,
     }
+}
+
+extern "system" fn external_hud_visible(_env: JNIEnv, _activity: JObject) -> jboolean {
+    u8::from(vera20k::app::input::android_hud::external_hud_visible())
 }
 
 extern "system" fn ready(_env: JNIEnv, _activity: JObject, engine_hud: jboolean) {

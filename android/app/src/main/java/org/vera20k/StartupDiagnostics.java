@@ -57,27 +57,6 @@ final class StartupDiagnostics {
 
     static synchronized void install(Application application) {
         Context context = application.getApplicationContext();
-        if (!handlerInstalled) {
-            Thread.UncaughtExceptionHandler previous = Thread.getDefaultUncaughtExceptionHandler();
-            Thread.setDefaultUncaughtExceptionHandler((thread, error) -> {
-                try {
-                    String report = LATEST_REPORT.get();
-                    if (report.isEmpty()) report = baseReport(context, "Uncaught application exception");
-                    StringWriter stack = new StringWriter();
-                    error.printStackTrace(new PrintWriter(stack));
-                    writeReport(context, report + "\n--- UNCAUGHT JAVA EXCEPTION ---\nThread: "
-                            + thread.getName() + " (" + thread.getId() + ")\n" + stack);
-                } catch (Throwable writeFailure) {
-                    Log.e(TAG, "Could not save crash report", writeFailure);
-                }
-                if (previous != null) previous.uncaughtException(thread, error);
-                else {
-                    Process.killProcess(Process.myPid());
-                    System.exit(10);
-                }
-            });
-            handlerInstalled = true;
-        }
         if (application.getPackageName().equals(processName(context))) {
             capture(context, "Application launch", 2, TimeUnit.SECONDS);
         }
@@ -105,55 +84,14 @@ final class StartupDiagnostics {
         return baseReport(context.getApplicationContext(), "Diagnostic archive capture");
     }
 
-    static boolean shareLatest(Activity activity) {
-        Uri uri = findLatestUri(activity.getContentResolver());
-        if (uri == null) {
-            Toast.makeText(activity, "No startup log is available yet. Reopen the app and try again.", Toast.LENGTH_LONG).show();
-            return false;
-        }
-        Intent send = new Intent(Intent.ACTION_SEND);
-        send.setType("text/plain");
-        send.putExtra(Intent.EXTRA_SUBJECT, "Iron Harbor Mobile startup diagnostics");
-        send.putExtra(Intent.EXTRA_TEXT, "Latest automatic startup log: Downloads/" + FILE_NAME);
-        send.putExtra(Intent.EXTRA_STREAM, uri);
-        send.setClipData(android.content.ClipData.newUri(activity.getContentResolver(), FILE_NAME, uri));
-        send.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
-        activity.startActivity(Intent.createChooser(send, "Share startup diagnostics"));
-        return true;
-    }
-
     /** Reads the existing bounded startup/crash snapshot for inclusion in the full diagnostics ZIP. */
     static String readLatest(Context context) {
-        try {
-            InputStream input = null;
-            if (Build.VERSION.SDK_INT >= 29) {
-                Uri uri = findLatestUri(context.getContentResolver());
-                if (uri != null) input = context.getContentResolver().openInputStream(uri);
-            } else {
-                File directory = context.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS);
-                if (directory == null) directory = new File(context.getFilesDir(), "Downloads");
-                File report = new File(directory, FILE_NAME);
-                if (report.isFile()) input = new FileInputStream(report);
-            }
-            if (input == null) return "";
-            try (InputStream stream = input) {
-                byte[] bytes = readBounded(stream, MAX_STARTUP_REPORT_BYTES + 1);
-                boolean truncated = bytes.length > MAX_STARTUP_REPORT_BYTES;
-                String text = new String(bytes, 0,
-                        Math.min(bytes.length, MAX_STARTUP_REPORT_BYTES), StandardCharsets.UTF_8);
-                return truncated ? text + "\n[Startup diagnostic report truncated at 2 MiB.]\n" : text;
-            }
-        } catch (Exception error) {
-            Log.w(TAG, "Could not read the latest startup diagnostic report for export", error);
-            return "";
-        }
+        String cached = LATEST_REPORT.get();
+        return cached == null ? "" : cached;
     }
 
     static String locationDescription(Context context) {
-        if (Build.VERSION.SDK_INT >= 29) return "Downloads/" + FILE_NAME;
-        File directory = context.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS);
-        return (directory == null ? new File(context.getFilesDir(), "Downloads") : directory)
-                .getAbsolutePath() + "/" + FILE_NAME;
+        return "in-memory (exported inside Diagnostics ZIP)";
     }
 
     private static void capture(Context context, String reason, long delay, TimeUnit unit) {
@@ -165,7 +103,6 @@ final class StartupDiagnostics {
                         + AndroidLogcatCapture.capture(Process.myUid(), context.getCacheDir());
                 if (!autoCaptureEnabled(context)) return;
                 LATEST_REPORT.set(report);
-                writeReport(context, report);
             } catch (Throwable error) {
                 Log.e(TAG, "Automatic diagnostic capture failed", error);
             }

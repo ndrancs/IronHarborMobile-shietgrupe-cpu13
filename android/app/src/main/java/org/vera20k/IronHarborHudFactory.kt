@@ -15,6 +15,7 @@ class IronHarborHudFactory : GameHudFactory {
             override val view: View = overlay.view
             override fun usesEngineTouchHud() = false
             override fun setForeground(resumed: Boolean) = overlay.setForeground(resumed)
+            override fun setMatchVisible(visible: Boolean) = overlay.setMatchVisible(visible)
             override fun ownsHardwarePress(event: MotionEvent): Boolean = overlay.ownsHardwarePress(event)
             override fun openLayoutEditor() = overlay.openLayoutEditor()
             override fun reloadSettings() = overlay.reloadSettings()

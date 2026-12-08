@@ -35,56 +35,12 @@ internal object CrashRecoveryDialog {
                 .setPositiveButton("Share Crash Logs") { _, _ ->
                     val sharedRoot = safeSharedRoot(activity)
                     SessionDiagnostics.clearPendingCrash(activity)
-                    Thread {
-                        val result = runCatching { DiagnosticLogArchive.createZip(activity, sharedRoot).file }
-                        activity.runOnUiThread {
-                            result.fold(
-                                onSuccess = { zip ->
-                                    val uri = DiagnosticArchiveProvider.uriFor(activity, zip)
-                                    val share = Intent(Intent.ACTION_SEND).apply {
-                                        type = "application/zip"
-                                        putExtra(Intent.EXTRA_STREAM, uri)
-                                        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                                    }
-                                    activity.startActivity(
-                                        Intent.createChooser(share, "Share IronHarbor Crash Diagnostics"),
-                                    )
-                                },
-                                onFailure = { err ->
-                                    Toast.makeText(
-                                        activity,
-                                        "Diagnostics ZIP failed: ${err.message}",
-                                        Toast.LENGTH_LONG,
-                                    ).show()
-                                },
-                            )
-                        }
-                    }.start()
+                    IronHarborSettingsDialog.shareDiagnosticsZip(activity, sharedRoot)
                 }
                 .setNeutralButton("Save Diagnostics ZIP") { _, _ ->
                     val sharedRoot = safeSharedRoot(activity)
                     SessionDiagnostics.clearPendingCrash(activity)
-                    Thread {
-                        val result = runCatching { DiagnosticLogArchive.createZipAndSave(activity, sharedRoot) }
-                        activity.runOnUiThread {
-                            result.fold(
-                                onSuccess = { saved ->
-                                    Toast.makeText(
-                                        activity,
-                                        "Saved diagnostics ZIP: ${saved.absolutePath}",
-                                        Toast.LENGTH_LONG,
-                                    ).show()
-                                },
-                                onFailure = { err ->
-                                    Toast.makeText(
-                                        activity,
-                                        "Diagnostics ZIP failed: ${err.message}",
-                                        Toast.LENGTH_LONG,
-                                    ).show()
-                                },
-                            )
-                        }
-                    }.start()
+                    IronHarborSettingsDialog.saveDiagnosticsZip(activity, sharedRoot)
                 }
                 .setNegativeButton("Dismiss") { _, _ ->
                     SessionDiagnostics.clearPendingCrash(activity)

@@ -71,9 +71,23 @@ class VeraActivity : GameActivity() {
     private var displayInsetTop = 0
 
     /** The cutout and corner radius at the window's top-left (`display_insets`). */
-    fun displayInsetLeft(): Int = displayInsetLeft
+    fun displayInsetLeft(): Int {
+        val sv = mSurfaceView
+        return if (sv != null && appliedSurfaceWidth > 0 && sv.width > 0 && appliedSurfaceWidth != sv.width) {
+            (displayInsetLeft.toLong() * appliedSurfaceWidth / sv.width).toInt()
+        } else {
+            displayInsetLeft
+        }
+    }
 
-    fun displayInsetTop(): Int = displayInsetTop
+    fun displayInsetTop(): Int {
+        val sv = mSurfaceView
+        return if (sv != null && appliedSurfaceHeight > 0 && sv.height > 0 && appliedSurfaceHeight != sv.height) {
+            (displayInsetTop.toLong() * appliedSurfaceHeight / sv.height).toInt()
+        } else {
+            displayInsetTop
+        }
+    }
 
     /**
      * Starts the map-picture helper, [MapPictureService] in the `:mappic`
@@ -270,10 +284,12 @@ class VeraActivity : GameActivity() {
     override fun onTouchEvent(event: MotionEvent): Boolean {
         val surfaceView = mSurfaceView
         if (surfaceView != null && appliedSurfaceWidth > 0 && appliedSurfaceHeight > 0) {
+            val loc = IntArray(2)
+            surfaceView.getLocationInWindow(loc)
             val scaled = SurfaceTouchTransform.scaleMotionEvent(
                 event = event,
-                viewLeft = surfaceView.left.toFloat(),
-                viewTop = surfaceView.top.toFloat(),
+                viewLeft = loc[0].toFloat(),
+                viewTop = loc[1].toFloat(),
                 viewWidth = surfaceView.width,
                 viewHeight = surfaceView.height,
                 targetWidth = appliedSurfaceWidth,
@@ -709,8 +725,23 @@ class VeraActivity : GameActivity() {
         this,
         pointer = { event, pencil -> forwardPointer(event, pencil) },
         assist = { nativePencilAssist(it) },
-        hold = { x, y, eventTime -> nativePencilHold(x, y, eventTime) },
+        hold = { x, y, eventTime ->
+            val (mx, my) = mapWindowPointToSurface(x, y)
+            nativePencilHold(mx, my, eventTime)
+        },
     )
+
+    private fun mapWindowPointToSurface(x: Float, y: Float): Pair<Float, Float> {
+        val surfaceView = mSurfaceView ?: return x to y
+        if (appliedSurfaceWidth <= 0 || appliedSurfaceHeight <= 0 || surfaceView.width <= 0 || surfaceView.height <= 0) {
+            return x to y
+        }
+        val loc = IntArray(2)
+        surfaceView.getLocationInWindow(loc)
+        val mx = SurfaceTouchTransform.mapCoordinateX(x, loc[0].toFloat(), surfaceView.width, appliedSurfaceWidth)
+        val my = SurfaceTouchTransform.mapCoordinateY(y, loc[1].toFloat(), surfaceView.height, appliedSurfaceHeight)
+        return mx to my
+    }
 
     /**
      * Hardware pointing devices bypass winit's Android backend, which reads
@@ -718,13 +749,14 @@ class VeraActivity : GameActivity() {
      * They go to Rust, which turns them back into cursor and mouse events.
      */
     private fun forwardPointer(event: MotionEvent, pencil: Boolean) {
+        val (mx, my) = mapWindowPointToSurface(event.x, event.y)
         nativeMouseEvent(
             event.deviceId,
             event.actionMasked,
             event.actionButton,
             event.buttonState,
-            event.x,
-            event.y,
+            mx,
+            my,
             event.getAxisValue(MotionEvent.AXIS_VSCROLL),
             event.getAxisValue(MotionEvent.AXIS_HSCROLL),
             event.getAxisValue(MotionEvent.AXIS_SCROLL),
@@ -768,10 +800,11 @@ class VeraActivity : GameActivity() {
     private val gestureHandler = Handler(Looper.getMainLooper())
     private var gestureExcluded = false
 
-    /** Follows the match: only a match keeps the edges excluded. */
+    /** Follows the match: only a match keeps the edges excluded and the gameplay HUD visible. */
     private val gesturePoll = object : Runnable {
         override fun run() {
             setBackGestureExcluded(nativeInMatch())
+            externalHud?.setMatchVisible(nativeExternalHudVisible())
             gestureHandler.postDelayed(this, 500)
         }
     }
@@ -808,6 +841,7 @@ class VeraActivity : GameActivity() {
         touchHudForeground = false
         hudHardwarePointerCapture.reset()
         touchHud?.setForeground(false)
+        externalHud?.setMatchVisible(false)
         externalHud?.setForeground(false)
         stylusInput.pause()
         gestureHandler.removeCallbacks(gesturePoll)
@@ -872,8 +906,22 @@ class VeraActivity : GameActivity() {
     /** Toggle the Android soft keyboard on explicit user demand (e.g. HUD KB button or IronHarbor Settings). */
     fun toggleManualKeyboard() = runOnUiThread {
         val view = mSurfaceView ?: window.decorView
-        val imm = getSystemService(InputMethodManager::class.java) ?: return@runOnUiThread
+        view.isFocusable = true
+        view.isFocusableInTouchMode = true
         view.requestFocus()
+        if (Build.VERSION.SDK_INT >= 30) {
+            val imeVisible = window.decorView.rootWindowInsets?.isVisible(android.view.WindowInsets.Type.ime()) == true
+            val controller = window.insetsController
+            if (controller != null) {
+                if (imeVisible) {
+                    controller.hide(android.view.WindowInsets.Type.ime())
+                } else {
+                    controller.show(android.view.WindowInsets.Type.ime())
+                }
+                return@runOnUiThread
+            }
+        }
+        val imm = getSystemService(InputMethodManager::class.java) ?: return@runOnUiThread
         @Suppress("DEPRECATION")
         imm.toggleSoftInput(InputMethodManager.SHOW_FORCED, 0)
     }
@@ -940,6 +988,7 @@ class VeraActivity : GameActivity() {
     }
 
     private external fun nativeHudReady(engineTouchHud: Boolean)
+    private external fun nativeExternalHudVisible(): Boolean
     private external fun nativeHudState(): String?
     private external fun nativeHudCommand(json: String)
     private external fun nativeHudPicture(id: String): IntArray?

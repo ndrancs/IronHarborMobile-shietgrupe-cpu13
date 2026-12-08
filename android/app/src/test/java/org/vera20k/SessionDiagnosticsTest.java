@@ -28,12 +28,10 @@ public class SessionDiagnosticsTest {
     @Test
     public void createsTimestampedIndependentSessionsWithoutOverwritingPriorRuns() throws Exception {
         File privateDir = new File(temporary.getRoot(), "nested/private/session-logs");
-        File mirrorDir = new File(temporary.getRoot(), "nested/Documents/IronHarborLogs");
-        SharedLogMirror mirror = SharedLogMirror.forDirectory(mirrorDir);
 
         long t1 = 1_796_617_800_000L; // 2026-12-06T04:30:00Z
         SessionDiagnostics first = new SessionDiagnostics(
-                null, privateDir, () -> null, mirror, 1001, "launcher", t1);
+                null, privateDir, () -> null, 1001, "launcher", t1);
         first.openAndInitializeSync();
         first.recordBeginStage("launcher_initialization", "shell");
         first.recordEndStage("launcher_initialization", true, 18, "theme=crimson");
@@ -42,20 +40,18 @@ public class SessionDiagnosticsTest {
 
         // Same timestamp and PID must allocate a distinct suffixed file rather than overwriting.
         SessionDiagnostics collision = new SessionDiagnostics(
-                null, privateDir, () -> null, mirror, 1001, "launcher", t1);
+                null, privateDir, () -> null, 1001, "launcher", t1);
         collision.openAndInitializeSync();
         collision.appendNoteSync("second launch in same second");
         collision.markCleanExitSync();
 
         SessionDiagnostics game = new SessionDiagnostics(
-                null, privateDir, () -> null, mirror, 2048, "game", t1 + 5_000L);
+                null, privateDir, () -> null, 2048, "game", t1 + 5_000L);
         game.openAndInitializeSync();
         game.markCleanExitSync();
 
         List<File> privateSessions = SessionLogStore.listSessions(privateDir);
-        List<File> mirroredSessions = SessionLogStore.listSessions(mirrorDir);
         assertEquals(3, privateSessions.size());
-        assertEquals(3, mirroredSessions.size());
 
         File firstFile = first.sessionFileForTest();
         File collisionFile = collision.sessionFileForTest();
@@ -70,15 +66,8 @@ public class SessionDiagnosticsTest {
         assertTrue(privateSessions.contains(collisionFile));
         assertTrue(privateSessions.contains(gameFile));
 
-        File firstMirrored = new File(mirrorDir, firstFile.getName());
-        File collisionMirrored = new File(mirrorDir, collisionFile.getName());
-        File gameMirrored = new File(mirrorDir, gameFile.getName());
-        assertTrue(mirroredSessions.contains(firstMirrored));
-        assertTrue(mirroredSessions.contains(collisionMirrored));
-        assertTrue(mirroredSessions.contains(gameMirrored));
-
-        String firstBody = SessionLogStore.readAll(firstMirrored);
-        String secondBody = SessionLogStore.readAll(collisionMirrored);
+        String firstBody = SessionLogStore.readAll(firstFile);
+        String secondBody = SessionLogStore.readAll(collisionFile);
         assertTrue(firstBody.contains("STAGE_END   | launcher_initialization | ok | 18 ms"));
         assertFalse(firstBody.contains("second launch in same second"));
         assertTrue(secondBody.contains("second launch in same second"));
@@ -87,8 +76,6 @@ public class SessionDiagnosticsTest {
     @Test
     public void enforcesFileCountByteRetentionAndPerSessionCapWithoutDeletingActiveSession() throws Exception {
         File privateDir = temporary.newFolder("retention-private");
-        File mirrorDir = temporary.newFolder("retention-mirror");
-        SharedLogMirror mirror = SharedLogMirror.forDirectory(mirrorDir);
 
         byte[] payload = new byte[4096];
         for (int i = 0; i < payload.length; i++) payload[i] = 'a';
@@ -97,23 +84,18 @@ public class SessionDiagnosticsTest {
             File session = SessionLogStore.allocateSessionFile(
                     privateDir, 1_796_617_800_000L + index * 1000L, "launcher", 300 + index);
             Files.write(session.toPath(), payload);
-            assertTrue(mirror.sync(session));
         }
 
         File active = SessionLogStore.listSessions(privateDir).get(5);
         List<String> prunedCount = SessionLogStore.prune(privateDir, active, 4, 1024 * 1024);
-        mirror.prune(4, 1024 * 1024, active.getName());
         assertEquals(2, prunedCount.size());
         assertEquals(4, SessionLogStore.listSessions(privateDir).size());
-        assertEquals(4, SessionLogStore.listSessions(mirrorDir).size());
 
         // Tight byte limit prunes older sessions while keeping the active session intact.
         SessionLogStore.prune(privateDir, active, 10, 6000);
-        mirror.prune(10, 6000, active.getName());
         List<File> remaining = SessionLogStore.listSessions(privateDir);
         assertEquals(1, remaining.size());
         assertEquals(active.getName(), remaining.get(0).getName());
-        assertEquals(1, SessionLogStore.listSessions(mirrorDir).size());
 
         // Per-session writer cap drops excess ordinary writes cleanly while reserving room for END_MARKER.
         File capped = new File(privateDir, "session-20261207-050000-launcher-p999.log");
@@ -128,35 +110,22 @@ public class SessionDiagnosticsTest {
     }
 
     @Test
-    public void handlesStorageAndMirrorFailuresWithoutThrowing() throws Exception {
+    public void handlesStorageFailuresWithoutThrowing() throws Exception {
         File blockerFile = temporary.newFile("not-a-directory");
-        SharedLogMirror failingMirror = new SharedLogMirror(new SharedLogMirror.Sink() {
-            @Override
-            public boolean sync(File source) throws Exception {
-                throw new SecurityException("Scoped storage denied");
-            }
-
-            @Override
-            public void prune(int maxFiles, long maxBytes, String keepName) throws Exception {
-                throw new IOException("MediaStore unavailable");
-            }
-        });
 
         // Blocked private directory must not throw out of SessionDiagnostics.
         SessionDiagnostics blocked = new SessionDiagnostics(
-                null, blockerFile, () -> blockerFile, failingMirror, 4040, "launcher", 1_796_617_900_000L);
+                null, blockerFile, () -> blockerFile, 4040, "launcher", 1_796_617_900_000L);
         blocked.openAndInitializeSync();
         blocked.appendNoteSync("survives unusable directory");
         blocked.markCleanExitSync();
 
-        // Valid private directory with failing shared mirror preserves private log and never throws.
         File validPrivate = new File(temporary.getRoot(), "auto-created/private-sessions");
         SessionDiagnostics privateOnly = new SessionDiagnostics(
-                null, validPrivate, () -> null, failingMirror, 4041, "launcher", 1_796_617_901_000L);
+                null, validPrivate, () -> null, 4041, "launcher", 1_796_617_901_000L);
         privateOnly.openAndInitializeSync();
-        privateOnly.appendNoteSync("private copy survives mirror failure");
+        privateOnly.appendNoteSync("private copy survives");
         privateOnly.markCleanExitSync();
-        assertFalse(failingMirror.sync(privateOnly.sessionFileForTest()));
         assertTrue(SessionLogStore.endedCleanly(privateOnly.sessionFileForTest()));
     }
 
@@ -164,14 +133,12 @@ public class SessionDiagnosticsTest {
     public void recoversInterruptedGameAndResumedLauncherSessionsWithStageAndCrashEvidence() throws Exception {
         File root = temporary.newFolder("crash-root");
         File privateDir = new File(root, "session-logs");
-        File mirrorDir = temporary.newFolder("crash-mirror");
         File dataDir = new File(root, "engine-data");
         assertTrue(new File(dataDir, "logs").mkdirs());
-        SharedLogMirror mirror = SharedLogMirror.forDirectory(mirrorDir);
 
         // 1. Simulate a crashed :game session interrupted mid-stage with panic + engine log.
         SessionDiagnostics crashedGame = new SessionDiagnostics(
-                null, privateDir, () -> dataDir, mirror, 5150, "game", 1_796_618_000_000L);
+                null, privateDir, () -> dataDir, 5150, "game", 1_796_618_000_000L);
         crashedGame.openAndInitializeSync();
 
         String stageTrace = String.join("\n",
@@ -198,7 +165,7 @@ public class SessionDiagnosticsTest {
 
         // 2. Simulate a launcher session that exited cleanly, resumed in the same process, then threw in Java.
         SessionDiagnostics resumedLauncher = new SessionDiagnostics(
-                null, privateDir, () -> dataDir, mirror, 5100, "launcher", 1_796_617_990_000L);
+                null, privateDir, () -> dataDir, 5100, "launcher", 1_796_617_990_000L);
         resumedLauncher.openAndInitializeSync();
         resumedLauncher.markCleanExitSync();
         assertTrue(SessionLogStore.endedCleanly(resumedLauncher.sessionFileForTest()));
@@ -211,12 +178,11 @@ public class SessionDiagnosticsTest {
 
         // 3. Next launcher launch recovers both dead sessions.
         SessionDiagnostics nextLauncher = new SessionDiagnostics(
-                null, privateDir, () -> dataDir, mirror, 6000, "launcher", 1_796_618_020_000L);
+                null, privateDir, () -> dataDir, 6000, "launcher", 1_796_618_020_000L);
         nextLauncher.openAndInitializeSync();
         nextLauncher.recoverPriorSessionsForTest(Set.of(6000));
 
-        String recoveredGame = SessionLogStore.readAll(
-                new File(mirrorDir, crashedGame.sessionFileForTest().getName()));
+        String recoveredGame = SessionLogStore.readAll(crashedGame.sessionFileForTest());
         assertTrue(recoveredGame.contains(SessionLogStore.POST_MORTEM_MARKER));
         assertTrue(recoveredGame.contains("Adreno (TM) 750 (Vulkan, IntegratedGpu, driver Qualcomm 512.762.0)"));
         assertTrue(recoveredGame.contains("Last completed engine stage: rendering_and_gpu_initialization"));
@@ -224,8 +190,7 @@ public class SessionDiagnosticsTest {
         assertTrue(recoveredGame.contains("panicked at src/rules/ini.rs:42: corrupt mod rules"));
         assertTrue(recoveredGame.contains("Failed while loading MentalOmega rules"));
 
-        String recoveredLauncher = SessionLogStore.readAll(
-                new File(mirrorDir, resumedLauncher.sessionFileForTest().getName()));
+        String recoveredLauncher = SessionLogStore.readAll(resumedLauncher.sessionFileForTest());
         assertTrue(recoveredLauncher.contains("--- UNCAUGHT JAVA EXCEPTION ---"));
         assertTrue(recoveredLauncher.contains("In-progress stage: game_launch_handoff (MentalOmega)"));
         assertTrue(recoveredLauncher.contains("Synthetic launch crash"));
@@ -236,13 +201,11 @@ public class SessionDiagnosticsTest {
     public void marksGameSessionCleanWhenNativeCleanExitMarkerMatchesPid() throws Exception {
         File root = temporary.newFolder("clean-game-root");
         File privateDir = new File(root, "session-logs");
-        File mirrorDir = temporary.newFolder("clean-game-mirror");
         File dataDir = new File(root, "data");
         assertTrue(new File(dataDir, "logs").mkdirs());
-        SharedLogMirror mirror = SharedLogMirror.forDirectory(mirrorDir);
 
         SessionDiagnostics game = new SessionDiagnostics(
-                null, privateDir, () -> dataDir, mirror, 7777, "game", 1_796_618_100_000L);
+                null, privateDir, () -> dataDir, 7777, "game", 1_796_618_100_000L);
         game.openAndInitializeSync();
         Files.write(
                 new File(dataDir, "logs/android-startup-stages.txt").toPath(),
@@ -253,14 +216,14 @@ public class SessionDiagnosticsTest {
                         .getBytes(StandardCharsets.UTF_8));
 
         SessionDiagnostics launcher = new SessionDiagnostics(
-                null, privateDir, () -> dataDir, mirror, 7800, "launcher", 1_796_618_160_000L);
+                null, privateDir, () -> dataDir, 7800, "launcher", 1_796_618_160_000L);
         launcher.openAndInitializeSync();
         launcher.recoverPriorSessionsForTest(Set.of(7800));
 
-        File mirroredGame = new File(mirrorDir, game.sessionFileForTest().getName());
-        assertTrue(SessionLogStore.endedCleanly(mirroredGame));
-        assertFalse(SessionLogStore.hasPostMortem(mirroredGame));
-        String body = SessionLogStore.readAll(mirroredGame);
+        File gameSession = game.sessionFileForTest();
+        assertTrue(SessionLogStore.endedCleanly(gameSession));
+        assertFalse(SessionLogStore.hasPostMortem(gameSession));
+        String body = SessionLogStore.readAll(gameSession);
         assertTrue(body.contains("audio_initialization: 22ms (total +140ms, ok - music=true sfx=true)"));
     }
 
