@@ -138,7 +138,8 @@ impl MapAdditions {
             });
             if !uses_native_mode_filters {
                 log::info!(
-                    "Client catalog for {map} uses launcher GameModes {:?} rather than native filter {mode_name}; skipping client map-code injection",
+                    "Client catalog for {} uses launcher GameModes {:?} rather than native filter {mode_name}; skipping client map-code injection",
+                    map.file_name,
                     map.game_modes
                 );
                 return Ok(None);
@@ -348,19 +349,25 @@ mod tests {
             "[GameModes]\n0=RA2XX\n[MultiMaps]\n0=Maps/Arena\n[Maps/Arena]\nDescription=Arena\nGameModes=RA2XX\n",
         )
         .unwrap();
+        let mod_folder = crate::util::mod_package::ModFolder::loose(mod_dir.clone());
         let resources = crate::assets::asset_manager::mod_resources(
-            &mod_dir,
+            &mod_folder,
             &crate::util::mod_definition::ModDefinition::default(),
             &crate::util::ini_roots::IniRootConfig::default(),
         )
         .unwrap();
-        let assets = AssetManager::with_resource_config(&resources).unwrap();
+        let assets =
+            crate::assets::asset_manager::AssetManager::with_resource_config(&resources).unwrap();
         let launch_mode = crate::skirmish_launch::SkirmishLaunchMode {
             id: 0,
             class: crate::skirmish_modes::MpModeClass::Battle,
+            ui_name_key: String::new(),
+            tooltip_key: String::new(),
             override_file: String::new(),
             map_filter: "standard".to_owned(),
-            ..Default::default()
+            random_maps_allowed: false,
+            allies_allowed: true,
+            must_ally: false,
         };
         let additions = MapAdditions::client_mode(&assets, "Maps/Arena.map", &launch_mode)
             .expect("launcher category labels must not block native mode launch");
