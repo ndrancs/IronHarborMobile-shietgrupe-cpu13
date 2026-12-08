@@ -73,9 +73,7 @@ public class DiagnosticLogArchiveTest {
         assertTrue(bundle.file.getName().startsWith("ironharbor-diagnostics-"));
 
         try (ZipFile zip = new ZipFile(bundle.file)) {
-            assertNull("the oldest of four sessions is outside the export window",
-                    zip.getEntry("sessions/session-20261201-game-p1/ra2.log"));
-            for (int i = 2; i <= 4; i++) {
+            for (int i = 1; i <= 4; i++) {
                 String prefix = "sessions/session-2026120" + i + "-game-p" + i + "/";
                 assertNotNull(zip.getEntry(prefix + "session.json"));
                 assertNotNull(zip.getEntry(prefix + "ra2.log"));

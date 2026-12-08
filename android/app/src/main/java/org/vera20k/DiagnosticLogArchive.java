@@ -45,7 +45,11 @@ final class DiagnosticLogArchive {
     private static final long MAX_PERF_CSV_BYTES = 11L * 1024 * 1024;
     static final String EXPORTS_DIRECTORY = "Exports";
     static final String SESSIONS_DIRECTORY = "Sessions";
-    private static final int MAX_SESSIONS_EXPORTED = 3;
+    private static final int MAX_SESSIONS_EXPORTED = 10;
+    /** Session files share this much of the archive; the rest keeps logs and reports room. */
+    private static final long SESSION_EXPORT_BUDGET_BYTES = MAX_ARCHIVE_BYTES - 12L * 1024 * 1024;
+    /** Below this there is no room for a useful session file. */
+    private static final long MIN_SESSION_FILE_BYTES = 4L * 1024;
     private static final Pattern SESSION_FILE_NAME = Pattern.compile(
             "(?i)(session\\.json|ra2(-[0-9TZ]+)?\\.log(\\.gz)?|android-startup-stages\\.txt|android\\.log"
                     + "|map-picture\\.log|performance-[0-9]{3}\\.csv|except\\.txt)");
@@ -357,6 +361,7 @@ final class DiagnosticLogArchive {
     private static List<SessionFile> diagnosticSessionFiles(File filesDir, File fallbackFilesDir)
             throws IOException {
         List<SessionFile> result = new ArrayList<>();
+        long sessionBudget = SESSION_EXPORT_BUDGET_BYTES;
         List<File> diagnosticsRoots = new ArrayList<>();
         diagnosticsRoots.add(new File(filesDir, "Diagnostics"));
         if (fallbackFilesDir != null && !fallbackFilesDir.equals(filesDir)) {
@@ -377,22 +382,25 @@ final class DiagnosticLogArchive {
             sessions.sort(Comparator.comparing(File::getName).reversed());
             int exported = 0;
             for (File session : sessions) {
-                if (exported >= MAX_SESSIONS_EXPORTED) break;
+                if (exported >= MAX_SESSIONS_EXPORTED || sessionBudget < MIN_SESSION_FILE_BYTES) break;
                 File canonicalSession = session.getCanonicalFile();
                 if (!canonicalRoot.equals(canonicalSession.getParentFile())) continue;
                 List<File> files = new ArrayList<>();
                 collectSessionFiles(canonicalSession, files, 0);
                 List<SessionFile> entries = new ArrayList<>();
                 for (File file : files) {
+                    if (sessionBudget < MIN_SESSION_FILE_BYTES) break;
                     File canonical = file.getCanonicalFile();
                     if (!canonical.toPath().startsWith(canonicalSession.toPath())) continue;
                     if (!SESSION_FILE_NAME.matcher(file.getName()).matches()) continue;
                     String relative = canonicalSession.toPath().relativize(canonical.toPath())
                             .toString().replace(File.separatorChar, '/');
+                    long limit = Math.min(sessionFileLimit(file.getName()), sessionBudget);
                     entries.add(new SessionFile(
                             canonical,
                             "sessions/" + canonicalSession.getName() + "/" + relative,
-                            sessionFileLimit(file.getName())));
+                            limit));
+                    sessionBudget -= limit;
                 }
                 if (entries.isEmpty()) continue;
                 exported++;
