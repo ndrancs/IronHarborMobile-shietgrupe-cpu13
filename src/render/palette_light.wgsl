@@ -23,7 +23,8 @@ fn native_palette_word(rgb: vec3u, index: u32, light: vec4u, a: u32) -> u32 {
     let n = light.x >> 24u;
     let brightness = u32(max(bitcast<i32>(light.w), 0));
     let q = min((min(brightness, 2000u) * 261u) >> 11u, 254u);
-    let row = min(a * q * (n - 1u) / 32258u, n - 1u);
+    let nm1 = max(n, 1u) - 1u;
+    let row = min(a * q * nm1 / 32258u, nm1);
     var scale = light.xyz & vec3u(0x3ffffu);
     // scale * 2 * row / (n - 1), where n is 27 or 53 (`PaletteLight`). A constant
     // divisor lets shader compilers multiply instead of dividing per channel.

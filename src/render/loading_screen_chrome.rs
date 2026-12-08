@@ -336,7 +336,14 @@ fn render_loading_background(
         // Original DrawLoading 5535C1..5535CE skips the background if either
         // Convert or SHP is null, then resumes progress drawing at 553603.
         // Missing custom art cannot select a stock fallback or fail the atlas.
-        if background.name.is_empty() || background.palette.is_none() {
+        if background.name.is_empty() {
+            Some(None)
+        } else if is_pcx_name(background.name) {
+            // Ares accepts a PCX here, 8-bit or 24-bit; it carries its own
+            // colours, so `File.LoadScreenPAL` is not needed and the picture
+            // is never colour-keyed.
+            Some(pcx_loading_piece(assets, background.name))
+        } else if background.palette.is_none() {
             Some(None)
         } else {
             Some(mandatory_shp(
@@ -714,6 +721,23 @@ fn solid_texel_entry() -> ChromePiece {
     }
 }
 
+/// Whether a loading picture name is a PCX file.
+pub(crate) fn is_pcx_name(name: &str) -> bool {
+    name.len() >= 4 && name[name.len() - 4..].eq_ignore_ascii_case(".pcx")
+}
+
+/// A loading PCX (8-bit or 24-bit), uncoloured-keyed, logged when missing.
+fn pcx_loading_piece(assets: &AssetManager, file_name: &str) -> Option<ChromePiece> {
+    pcx_loading_piece_quiet(assets, file_name).or_else(|| {
+        log::warn!("Missing mandatory loading asset {file_name} (PCX)");
+        None
+    })
+}
+
+fn pcx_loading_piece_quiet(assets: &AssetManager, file_name: &str) -> Option<ChromePiece> {
+    pcx_piece(assets, file_name, false)
+}
+
 fn mandatory_shp(
     assets: &AssetManager,
     file_name: &str,
@@ -721,7 +745,14 @@ fn mandatory_shp(
     frame: usize,
     palette_name: &str,
 ) -> Option<ChromePiece> {
+    if is_pcx_name(file_name) {
+        return pcx_loading_piece(assets, file_name);
+    }
     shp_file_piece(assets, file_name, file_name, palette, frame).or_else(|| {
+        // A mod may keep an SHP name but ship a PCX under it.
+        if let Some(piece) = pcx_loading_piece_quiet(assets, file_name) {
+            return Some(piece);
+        }
         log::warn!(
             "Missing mandatory loading asset {file_name} frame {frame} decoded with {palette_name}"
         );
@@ -1088,5 +1119,18 @@ mod tests {
         for (variant, expected) in cases {
             assert_eq!(variant.side_icon_pcx(), expected, "{variant:?}");
         }
+    }
+}
+
+#[cfg(test)]
+mod pcx_name_tests {
+    use super::is_pcx_name;
+
+    #[test]
+    fn loading_pcx_names_are_detected_case_insensitively() {
+        assert!(is_pcx_name("japan_20xx.pcx"));
+        assert!(is_pcx_name("LS800USA.PCX"));
+        assert!(!is_pcx_name("ls800usa.shp"));
+        assert!(!is_pcx_name("pcx"));
     }
 }

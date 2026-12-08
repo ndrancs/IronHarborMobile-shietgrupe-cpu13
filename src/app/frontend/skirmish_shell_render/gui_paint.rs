@@ -1757,7 +1757,17 @@ pub(crate) fn paint_gui_into(
                 let Ok(Some(Value::Text(name))) = gui.get(node, Prop::Art) else {
                     return;
                 };
-                if let Some(entry) = atlas.lan_player_side(name) {
+                // A flag file the mod names but does not ship falls back to the
+                // stock unknown-country insignia, as Ares does, instead of a
+                // blank slot.
+                let entry = atlas.lan_player_side(name).or_else(|| {
+                    if name.is_empty() {
+                        None
+                    } else {
+                        atlas.lan_player_side("rani.pcx")
+                    }
+                });
+                if let Some(entry) = entry {
                     paint.draw(Material::Controls, |out, _| {
                         super::chrome::push_flag_entry_clipped_centered(
                             out,

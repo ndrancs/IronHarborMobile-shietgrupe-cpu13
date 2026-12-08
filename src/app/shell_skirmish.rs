@@ -481,17 +481,13 @@ impl App {
             return false;
         };
 
-        // Ares' country flags join the atlas when Ares.dll is loaded (the
-        // game is read the Ares way).
-        let ares = process_assets.reads_ares_way();
-        let extra_flags = if ares {
-            process_assets
-                .native_rules()
-                .map(|rules| rules.country_flag_files())
-                .unwrap_or_default()
-        } else {
-            Vec::new()
-        };
+        // Country flags a mod's rules author join the atlas whether or not
+        // the game is read the Ares way: the rules record `File.Flag=` only
+        // when the Ares reader ran, so an empty list costs nothing.
+        let extra_flags = process_assets
+            .native_rules()
+            .map(|rules| rules.country_flag_files())
+            .unwrap_or_default();
         // The player's pictures sit beside VERA.INI.
         let config = wide
             .then(|| crate::util::config::GameConfig::load().ok())

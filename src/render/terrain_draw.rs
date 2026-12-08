@@ -697,7 +697,7 @@ impl TerrainDrawRenderer {
                 &snapshot_pipeline_layout,
                 &snapshot_targets[..2],
             ),
-            packed_snapshot_pipeline: (!webgl).then(|| {
+            packed_snapshot_pipeline: (!super::gpu::separate_packed_snapshot_pass(device)).then(|| {
                 snapshot_pipeline(
                     "fs_packed_snapshot",
                     &snapshot_pipeline_layout,

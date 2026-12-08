@@ -121,6 +121,21 @@ pub(crate) fn requested_texture_dim(
 /// the same way (`storage_array_refusal`). Renderers that use those select
 /// render-target equivalents there; every other device, whose limits include
 /// storage buffers, keeps its ordinary path.
+/// Whether the packed composite keeps its destination snapshot and source
+/// stencil in two ordinary two-attachment passes instead of one four-attachment
+/// pass with sparse fragment outputs and per-attachment empty write masks.
+/// WebGL2 cannot mask attachments; Android tile-based GPUs (Mali) corrupt the
+/// unwritten integer scratch attachments of the merged pass, which resolved
+/// cloaked and submerged units as opaque white.
+pub(crate) fn separate_packed_snapshot_pass(device: &wgpu::Device) -> bool {
+    webgl_fallback(device) || separate_packed_snapshot_platform()
+}
+
+/// The platform half of `separate_packed_snapshot_pass`.
+pub(crate) const fn separate_packed_snapshot_platform() -> bool {
+    cfg!(target_os = "android")
+}
+
 pub(crate) fn webgl_fallback(device: &wgpu::Device) -> bool {
     // Tests can run the fallback's passes on a native device, where the GPU
     // goldens check them against the storage/compute paths they replace.
@@ -2143,5 +2158,17 @@ mod tests {
         // The adapter's own limit still bounds every request.
         assert_eq!(requested_texture_dim(Dx12, IntegratedGpu, 4_096), 4_096);
         assert_eq!(requested_texture_dim(Dx12, DiscreteGpu, 32_768), 16_384);
+    }
+}
+
+#[cfg(test)]
+mod packed_snapshot_policy_tests {
+    /// Android's tile GPUs take the two-pass packed snapshot; desktop keeps the merged pass.
+    #[test]
+    fn android_uses_separate_packed_snapshot_pass() {
+        assert_eq!(
+            super::separate_packed_snapshot_platform(),
+            cfg!(target_os = "android")
+        );
     }
 }

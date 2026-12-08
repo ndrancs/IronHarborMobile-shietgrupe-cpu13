@@ -112,7 +112,7 @@ impl PackedSpriteGpu {
                 write_mask: wgpu::ColorWrites::ALL,
             })
         };
-        let webgl = crate::render::gpu::webgl_fallback(device);
+        let webgl = crate::render::gpu::separate_packed_snapshot_pass(device);
         // The source pass's stencil words and candidates. Attachments 2 and 3
         // take the destination snapshot (`packed_snapshot_pipeline`), which
         // the stencil draws leave as it is. WebGL2 has no per-attachment
