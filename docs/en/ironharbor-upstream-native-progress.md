@@ -102,3 +102,32 @@
 - **Verified APK Artifact:** `IronHarborMobile.B97-UPSTREAM-NATIVE.debug.apk` (`source_sha=9df663e31b9af98de3c0d2a8d860fcdcea58d484`, `upstream_sha=3d756c67358520691750e0e6cce64c70fbe740c0`)
 - **SHA256:** `63d8dfffe396c76eca1b1792e34d2f70c0274dcc7db0a794e7d5aed1cc8ac72c`
 
+---
+
+## 7. B98 Native Mod Map Catalog, Perf CSV, Cameo & Music Update (`B98-UPSTREAM-NATIVE`, `versionCode = 305`)
+
+### Root Causes Diagnosed & Fixed
+
+1. **Native Mod Map & Game-Mode Catalog Compatibility (`6cda5972f`, `5198c1a6f`, `921a4563c`, `9e0dad171`):**
+   - **Cross-catalog filtering (`src/skirmish_modes.rs` & `src/map/scenario_sources.rs`):** When `Resources/ClientDefinitions.ini` was present, `skirmish_modes_from_selected_ini` filtered native `MPModesMD.ini` rows (`standard`, `meatgrind`, etc.) against CnCNet `MPMaps.ini` `[GameModes]` launcher category names (e.g. `Default`, `RA2XX`, `RedResurrection`), emptying `modes` with `EmptyRoster` and cascading to `maps=0 modes=0` while `scenario_sources.rs` skipped `list_available_maps` fallback. Decoupled native `MPModes` retention when a client catalog uses non-native category labels, removed the `skirmish_modes_from_assets?` prerequisite and mode cross-filter in `scenario_sources.rs`, preserved each map's `[Basic] GameMode=`, and kept `client.maps` isolated from vanilla/imported maps.
+   - **Launch-time mode guard (`src/app/mod_additions.rs`):** `MapAdditions::client_mode` previously aborted Skirmish launch when a client catalog used launcher category names instead of native `mode.map_filter`. Updated it to skip client map-code injection (`Ok(None)`) when the client catalog uses non-native mode labels while still enforcing per-map mode support when native filters are used.
+   - **Strict `ClientInstall` filtering & diagnostics (`src/assets/client_install.rs`):** Added compatibility fallback for `[GameModes]` carrying launcher metadata (`Credits`, `UnitCount`, `Bases`, `DisallowedPlayerSides`, `ForcedOptions`), `.yrm`/`.mpr` fallback extension probing, and structured `log::info!` catalog acceptance/rejection counts.
+
+2. **Opt-In Performance CSV Recording (`fb5588a3a`):**
+   - **Compiled out of standard builds:** `android/lib_main/Cargo.toml` previously omitted `"perf"` from `vera20k` dependencies, compiling out `PerfRecorder` in `debug` and `release` ARM64 builds. Enabled `"perf"` for Android while gating `sim.set_frame_profiling` (`src/app/match_runtime/sim_tick.rs`) and GPU timer activation (`src/app/diagnostics/performance_overlay.rs` + `src/app/frame.rs`) on `perf_recorder.is_enabled()` so overhead stays zero when disabled.
+   - **Flush & ZIP fallback:** Lowered `FLUSH_EVERY` from `120` to `30` frames (`src/app/diagnostics/perf_recorder.rs`), checked fallback `context.getFilesDir()/perf` in `DiagnosticLogArchive.java`, and added a `"Applies on next launch"` Toast in `IronHarborSettingsDialog.kt`.
+
+3. **Independent Cameos & Mod Music Fixes (`fb5588a3a`, `13958e571`, `9e0dad171`, `845b13b46`):**
+   - **24-bit RGB PCX cameos & folder-mod Ares:** Removed the dead `#[cfg(not(feature = "phobos"))]` rejection in `render_native_pcx` (`src/render/sidebar_cameo_atlas.rs`) and checked `ares.dll` + `ares.dll.inj` for all selected mods in `mod_resources_for_media` (`src/assets/asset_manager.rs`).
+   - **Nested & `.aud` mod music:** Ported lazy `nested_mod_music_files` indexing (`get_music_shared`, `has_nested_mod_music_asset` in `src/assets/asset_manager.rs` & `src/audio/theme.rs`) and `.aud` availability scanning (`src/rules/theme_ini.rs`) without copying/staging files.
+
+### B98 Commits & Verified CI / Nightly Release
+
+- **Preserved B97 Touch Improvements:** Zero modifications to `SurfaceTouchTransform.kt`, `TouchHudOverlay.kt`, `TouchHudLayout.kt`, `VeraActivity.kt` touch/scaling code, or `src/app/input/touch.rs`.
+- **B98 Commits on `feature/android-upstream-native`:** `6cda5972f`, `fb5588a3a`, `13958e571`, `5198c1a6f`, `921a4563c`, `9e0dad171`, `845b13b46`
+- **Green CI Run:** [`48018405972`](https://github.com/shietgrupe-cpu13/IronHarborMobile/actions/runs/48018405972) — **41/41 active jobs passed** (all 73 audited Rust regression filter suites, Kotlin/Robolectric JVM tests, `ARM64 native (game)` + `ARM64 native (mappic)`, and `Package, verify, and publish Android APK`).
+- **Rolling `nightly` Pre-Release:** https://github.com/shietgrupe-cpu13/IronHarborMobile/releases/tag/nightly (`IronHarbor Nightly (B98-UPSTREAM-NATIVE debug)`, `versionName = 0.4.8`, `versionCode = 305`)
+- **Verified APK Artifact:** `IronHarborMobile.B98-UPSTREAM-NATIVE.debug.apk` (`source_sha=845b13b46c899460af4657656fe60ff26343c3d7`, `upstream_sha=b9d6e1d19371b3d4fa2b011012b99576bf87e52c`)
+- **SHA256:** `842e1f19c168a1a0ab312f93598ab0efd47b170eab9e4a3b1c1bfe92e0001135`
+
+
