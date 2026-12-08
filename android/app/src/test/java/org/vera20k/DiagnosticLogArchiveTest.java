@@ -50,6 +50,45 @@ public class DiagnosticLogArchiveTest {
         }
     }
 
+    @Test public void exportsTheNewestSessionFoldersOnceAndSkipsUnlistedFiles() throws Exception {
+        File files = temporary.newFolder("session-files");
+        File sessions = new File(files, "Diagnostics/Sessions");
+        assertTrue(sessions.mkdirs());
+        // Four sessions: only the newest three are exported.
+        for (int i = 1; i <= 4; i++) {
+            File session = new File(sessions, "session-2026120" + i + "-game-p" + i);
+            assertTrue(session.mkdirs());
+            Files.write(new File(session, "session.json").toPath(),
+                    ("{\"session_id\":\"" + session.getName() + "\"}").getBytes());
+            Files.write(new File(session, "ra2.log").toPath(), ("engine " + i).getBytes());
+            Files.write(new File(session, "performance-001.csv").toPath(), "tick,ms\n".getBytes());
+            File crash = new File(session, "crash");
+            assertTrue(crash.mkdir());
+            Files.write(new File(crash, "except.txt").toPath(), ("panic " + i).getBytes());
+            Files.write(new File(session, "private.txt").toPath(), "secret".getBytes());
+        }
+
+        DiagnosticLogArchive.ExportBundle bundle = DiagnosticLogArchive.create(
+                files, temporary.newFolder("session-cache"), "summary");
+        assertTrue(bundle.file.getName().startsWith("ironharbor-diagnostics-"));
+
+        try (ZipFile zip = new ZipFile(bundle.file)) {
+            assertNull("the oldest of four sessions is outside the export window",
+                    zip.getEntry("sessions/session-20261201-game-p1/ra2.log"));
+            for (int i = 2; i <= 4; i++) {
+                String prefix = "sessions/session-2026120" + i + "-game-p" + i + "/";
+                assertNotNull(zip.getEntry(prefix + "session.json"));
+                assertNotNull(zip.getEntry(prefix + "ra2.log"));
+                assertNotNull(zip.getEntry(prefix + "performance-001.csv"));
+                assertNotNull(zip.getEntry(prefix + "crash/except.txt"));
+                assertNull("only listed session files are exported",
+                        zip.getEntry(prefix + "private.txt"));
+            }
+            String manifest = new String(readEntry(zip, "manifest.json"));
+            assertTrue(manifest.contains("sessions/session-20261204-game-p4/ra2.log"));
+        }
+    }
+
     private static byte[] readEntry(ZipFile zip, String name) throws Exception {
         try (InputStream input = zip.getInputStream(zip.getEntry(name))) {
             return input.readAllBytes();
