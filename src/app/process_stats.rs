@@ -8,7 +8,7 @@
 //! ## Platform support
 //! - **Windows**: `GetProcessTimes` (CPU time), `GetProcessMemoryInfo`
 //!   (working set), a toolhelp32 thread snapshot (thread count).
-//! - **Linux**: the same three facts from `/proc/self`.
+//! - **Linux/Android**: the same three facts from `/proc/self`.
 //! - **macOS**: `proc_pidinfo` and `getrusage` for this process only.
 //! - **Anything else**: zeros. The dashboard shows the row rather than
 //!   pretending the numbers exist.
@@ -251,7 +251,7 @@ mod platform {
 
 // ----------------------------------------------------------------- linux
 
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "android"))]
 mod platform {
     /// CPU seconds (`utime + stime` from `/proc/self/stat`), working set and
     /// peak working set (resident pages, page size from `/proc/self/statm`).
@@ -369,7 +369,7 @@ mod platform {
 
 // --------------------------------------------------------------- fallback
 
-#[cfg(not(any(windows, target_os = "linux", target_os = "macos")))]
+#[cfg(not(any(windows, target_os = "linux", target_os = "android", target_os = "macos")))]
 mod platform {
     pub(super) fn read_cpu_memory() -> (f64, u64, u64) {
         (0.0, 0, 0)
