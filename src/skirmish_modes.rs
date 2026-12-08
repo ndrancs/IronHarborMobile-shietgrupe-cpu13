@@ -614,7 +614,7 @@ mod tests {
         .unwrap();
         let stock_mpmodes =
             crate::test_fixture::text("tests/fixtures/ini/mpmodesmd_stock_contract.ini");
-        std::fs::write(mod_dir.join("MPModesMD.ini"), stock_mpmodes).unwrap();
+        dir.write("MPModesMD.ini", stock_mpmodes.as_bytes());
 
         let mod_folder = crate::util::mod_package::ModFolder::loose(mod_dir);
         let resources = crate::assets::asset_manager::mod_resources(

@@ -1326,17 +1326,9 @@ mod tests {
         bytes.extend_from_slice(&[0xc1, 0xff, 17]); // red plane
         bytes.extend_from_slice(&[0, 41]); // green plane
         bytes.extend_from_slice(&[0xc1, 0xff, 83]); // blue plane
-        let image = super::decode_native_pcx(&bytes);
-        #[cfg(feature = "phobos")]
-        {
-            let image = image.unwrap();
-            assert_eq!([image.width, image.height], [2, 1]);
-            assert_eq!(image.rgba, [255, 0, 255, 0, 17, 41, 83, 255]);
-        }
-        #[cfg(not(feature = "phobos"))]
-        {
-            assert!(image.is_none());
-        }
+        let image = super::decode_native_pcx(&bytes).unwrap();
+        assert_eq!([image.width, image.height], [2, 1]);
+        assert_eq!(image.rgba, [255, 0, 255, 0, 17, 41, 83, 255]);
     }
 
     #[test]
@@ -1522,7 +1514,7 @@ mod tests {
         let mut pcx = vec![0u8; 128 + 6];
         pcx[0] = 10; // ZSoft manufacturer
         pcx[1] = 5; // version 5
-        pcx[2] = 0; // uncompressed
+        pcx[2] = 1; // RLE encoding required by PcxFile::from_bytes
         pcx[3] = 8; // 8 bits per plane
         pcx[8..10].copy_from_slice(&1u16.to_le_bytes()); // x_max = 1 (width 2)
         pcx[10..12].copy_from_slice(&0u16.to_le_bytes()); // y_max = 0 (height 1)
