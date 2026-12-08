@@ -356,8 +356,9 @@ mod tests {
             &crate::util::ini_roots::IniRootConfig::default(),
         )
         .unwrap();
-        let assets =
-            crate::assets::asset_manager::AssetManager::with_resource_config(&resources).unwrap();
+        let assets = crate::assets::asset_manager::AssetManager::from_loose_root_for_test(dir.path())
+            .with_resource_config(&resources)
+            .unwrap();
         let launch_mode = crate::skirmish_launch::SkirmishLaunchMode {
             id: 0,
             class: crate::skirmish_modes::MpModeClass::Battle,

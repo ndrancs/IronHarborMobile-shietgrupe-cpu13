@@ -818,7 +818,7 @@ mod tests {
     fn client_catalog_with_non_native_mode_labels_lists_isolated_maps() {
         let dir = crate::map::source::test_support::TestDirectory::new("scenario-client-isolated");
         dir.write("ra2.mix", b"");
-        dir.write("StockMap.mpr", "[Basic]\nName=Stock Map\nOfficial=yes\n[Map]\nSize=0,0,50,50\nLocalSize=2,4,46,42\n[Waypoints]\n0=100\n1=200\n");
+        dir.write("StockMap.mpr", b"[Basic]\nName=Stock Map\nOfficial=yes\n[Map]\nSize=0,0,50,50\nLocalSize=2,4,46,42\n[Waypoints]\n0=100\n1=200\n");
         let mod_dir = dir.path().join("Mods/SampleMod");
         std::fs::create_dir_all(mod_dir.join("Resources")).unwrap();
         std::fs::create_dir_all(mod_dir.join("INI")).unwrap();
@@ -842,14 +842,16 @@ mod tests {
             crate::test_fixture::text("tests/fixtures/ini/mpmodesmd_stock_contract.ini");
         std::fs::write(mod_dir.join("MPModesMD.ini"), stock_mpmodes).unwrap();
 
+        let mod_folder = crate::util::mod_package::ModFolder::loose(mod_dir);
         let resources = crate::assets::asset_manager::mod_resources(
-            &mod_dir,
+            &mod_folder,
             &crate::util::mod_definition::ModDefinition::default(),
             &crate::util::ini_roots::IniRootConfig::default(),
         )
         .unwrap();
-        let mut assets = AssetManager::with_resource_config(&resources).unwrap();
-        assets.add_loose_dir(dir.path()).unwrap();
+        let mut assets = AssetManager::from_loose_root_for_test(dir.path())
+            .with_resource_config(&resources)
+            .unwrap();
 
         let records = skirmish_scenario_records_in(dir.path(), &mut assets, None, None).unwrap();
         assert_eq!(records.len(), 1);

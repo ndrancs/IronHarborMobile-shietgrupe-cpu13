@@ -616,14 +616,16 @@ mod tests {
             crate::test_fixture::text("tests/fixtures/ini/mpmodesmd_stock_contract.ini");
         std::fs::write(mod_dir.join("MPModesMD.ini"), stock_mpmodes).unwrap();
 
+        let mod_folder = crate::util::mod_package::ModFolder::loose(mod_dir);
         let resources = crate::assets::asset_manager::mod_resources(
-            &mod_dir,
+            &mod_folder,
             &crate::util::mod_definition::ModDefinition::default(),
             &crate::util::ini_roots::IniRootConfig::default(),
         )
         .unwrap();
-        let mut assets = AssetManager::with_resource_config(&resources).unwrap();
-        assets.add_loose_dir(dir.path()).unwrap();
+        let assets = AssetManager::from_loose_root_for_test(dir.path())
+            .with_resource_config(&resources)
+            .unwrap();
         assert!(assets.client_install().is_some());
         let modes = skirmish_modes_from_assets(&assets).expect("native modes should be retained");
         assert!(
