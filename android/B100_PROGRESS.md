@@ -108,7 +108,17 @@ required for the white cloak/submerge symptom.
   `publish_nightly` dispatch input (default false) gates the nightly step for
   manual runs. Push and scheduled runs on the primary branches still publish
   automatically, preserving the rolling-nightly policy.
-- A rerun on the workflow fix must pass, and a real Android device validation
-  (FPS, startup, flags, catalog, previews, cloak/submerge, loading screens) must
-  pass before the public `nightly` is replaced. After that, dispatch with
-  `publish_nightly=true` (or reuse the validated APK) to publish B100.
+- Rerun `48230437413` on the workflow fix `5c4d8dfe4`: **success**. Every
+  regression group, launcher test, preflight and both ARM64 native components
+  passed (the native components restored their exact component caches), the
+  package job assembled/signed/verified the APK, and the nightly publish step
+  was skipped by the new gate. Verified B100 APK artifact
+  `16250043831` (`IronHarborMobile B100-UPSTREAM-NATIVE.debug.apk`,
+  `versionCode 308`, SHA-256
+  `e79ef8e31d69ce5c425a70cc287e85e4ee4719a1ed9ce8ea08b1410ab3343f8f`); build
+  metadata artifact `16250188492` (`source_sha=5c4d8dfe4`, `version_code=308`).
+  The public `nightly` is still the verified B99/307 release.
+- A real Android device validation (FPS, startup, flags, catalog, previews,
+  cloak/submerge, loading screens) of that APK is the remaining gate. After it
+  passes, dispatch with `publish_nightly=true` (or publish the validated APK)
+  to replace the nightly with B100.
