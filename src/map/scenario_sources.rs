@@ -113,9 +113,24 @@ fn skirmish_scenario_records_in(
             // A client catalog owns this folder's scenarios. The retail PKT is
             // unrelated and can list maps with the wrong rules for this game.
             let mut unreadable = 0usize;
-            // Read once: every map without its own [Basic] GameMode= asks.
-            let native_modes = crate::skirmish_modes::skirmish_modes_from_assets(assets).ok();
+            // Read once: every client map is checked against the modes this
+            // game can actually play.
+            let native_modes = crate::skirmish_modes::skirmish_modes_from_assets(assets)?;
             for map in &client.maps {
+                // A map is listed only for a native MPModes filter its client
+                // label names. Never fabricate a mode for an unmatched label.
+                if !native_modes.iter().any(|mode| {
+                    map.game_modes
+                        .iter()
+                        .any(|name| name.eq_ignore_ascii_case(&mode.map_filter))
+                }) {
+                    log::info!(
+                        "Client map {} has no native GameMode ({:?}); not listed",
+                        map.file_name,
+                        map.game_modes
+                    );
+                    continue;
+                }
                 let Some(ini) = read_map_ini_for_metadata(&root.join(&map.file_name)) else {
                     unreadable += 1;
                     continue;
@@ -129,29 +144,10 @@ fn skirmish_scenario_records_in(
                 if let Some(name) = &map.display_name {
                     record.display_name.clone_from(name);
                 }
-                // Preserve the map's own [Basic] GameMode= when the client
-                // catalog only carries launcher category labels; only copy
-                // client game_modes when the header has none and the client
-                // labels match native MPModes filters.
-                if record.game_modes.is_empty()
-                    && let Some(native_modes) = &native_modes
-                    && map.game_modes.iter().any(|client_mode| {
-                        native_modes
-                            .iter()
-                            .any(|m| m.map_filter.eq_ignore_ascii_case(client_mode))
-                    })
-                {
+                // Preserve the map's own [Basic] GameMode=; the client's
+                // labels are already validated against the native modes.
+                if record.game_modes.is_empty() {
                     record.game_modes.clone_from(&map.game_modes);
-                } else if record.game_modes.is_empty() && !map.game_modes.is_empty() {
-                    // Diagnostics only: the map has no GameMode of its own and
-                    // the client's labels matched no native MPModes filter, so
-                    // it is offered under standard only. The log names the map
-                    // and labels a device capture can be checked against.
-                    log::info!(
-                        "Client map {} has no native GameMode ({:?}); offered under standard only",
-                        map.file_name,
-                        map.game_modes
-                    );
                 }
                 record.min_players = map.min_players;
                 record.max_players = map.max_players;
@@ -963,7 +959,7 @@ mod tests {
         let mod_folder = crate::util::mod_package::ModFolder::loose(mod_dir);
         let resources = crate::assets::asset_manager::mod_resources(
             &mod_folder,
-            &vera20k_assets::mod_definition::ModDefinition::default(),
+            &vera20k_assets::assets::mod_definition::ModDefinition::default(),
             &crate::util::ini_roots::IniRootConfig::default(),
         )
         .unwrap();

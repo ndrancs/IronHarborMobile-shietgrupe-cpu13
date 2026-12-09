@@ -354,7 +354,11 @@ mod tests {
         assert_eq!(assets.ares_setting(), AresSetting::On);
         assert_eq!(modes.len(), 1);
         let [map] = records.as_slice() else {
-            panic!("expected the single catalog map, got {}", records.len());
+            panic!(
+                "expected the single catalog map, got {}: {:?}",
+                records.len(),
+                records.iter().map(|record| &record.file_name).collect::<Vec<_>>()
+            );
         };
         assert_eq!(map.file_name, "Maps/Standard/delta.map");
         assert_eq!(map.display_name, "(2) River Delta");
