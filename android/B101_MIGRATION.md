@@ -97,8 +97,7 @@ Conflict resolutions were semantic, not "ours" wholesale:
 
 ## Validation
 
-- Upstream builds are validated by upstream CI; this merged tree is not.
-- A local `cargo check --offline -p vera20k --lib` passed after resolving three
+- Upstream builds are validated by upstream CI; this merged tree is not.- A local `cargo check --offline -p vera20k --lib` passed after resolving three
   crate-boundary issues (a duplicated `ra2_launch` module, the
   `has_nested_mod_music_asset` and `same_country_flag_files` helpers now public
   across their real crate edges) and one conflict-resolution brace error.
@@ -116,4 +115,17 @@ Conflict resolutions were semantic, not "ours" wholesale:
   from that source (`versionCode 309`, APK SHA-256
   `5c70eeb305d30ccc422ab10a5ed50974c59d655fe5cf6635536bd67f00e42002`,
   one APK asset). `nightly` remains B99/307.
-- Device validation remains the gate for `nightly` promotion.
+- Owner device validation (2026-12-09): passed the checked areas. Cloaked and
+  submerged white rendering was explicitly deferred and is **not** claimed
+  fixed.
+- Promotion: the exact tested `testing` APK
+  (`5c70eeb305d30ccc422ab10a5ed50974c59d655fe5cf6635536bd67f00e42002`,
+  `versionCode 309`, source `11c9f66493`) was copied to `nightly` under the
+  permanent `IronHarborMobile.nightly.apk` name and the tag was moved to the
+  source. The manual sequence was used because GitHub only dispatches
+  `workflow_dispatch` workflows that exist on the default branch; the
+  promotion workflow stays ready for when this branch lands there.
+- A release-signed B101 candidate build (run `48290389382`) is in progress with
+  publication off. Official release publication still waits for device testing
+  of that release-signed APK.
+- Device validation remains the gate for claiming any rendering fix.
