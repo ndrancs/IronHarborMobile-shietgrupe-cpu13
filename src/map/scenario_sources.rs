@@ -114,23 +114,15 @@ fn skirmish_scenario_records_in(
             // unrelated and can list maps with the wrong rules for this game.
             let mut unreadable = 0usize;
             // Read once: every client map is checked against the modes this
-            // game can actually play.
-            let native_modes = crate::skirmish_modes::skirmish_modes_from_assets(assets)?;
+            // game can actually play. A partial stack may have no MPModesMD;
+            // B100 listed the catalog then, so keep that with a warning.
+            let native_modes = crate::skirmish_modes::skirmish_modes_from_assets(assets).ok();
+            if native_modes.is_none() {
+                log::warn!(
+                    "Client catalog: native MPModesMD is unavailable; listing maps without mode validation"
+                );
+            }
             for map in &client.maps {
-                // A map is listed only for a native MPModes filter its client
-                // label names. Never fabricate a mode for an unmatched label.
-                if !native_modes.iter().any(|mode| {
-                    map.game_modes
-                        .iter()
-                        .any(|name| name.eq_ignore_ascii_case(&mode.map_filter))
-                }) {
-                    log::info!(
-                        "Client map {} has no native GameMode ({:?}); not listed",
-                        map.file_name,
-                        map.game_modes
-                    );
-                    continue;
-                }
                 let Some(ini) = read_map_ini_for_metadata(&root.join(&map.file_name)) else {
                     unreadable += 1;
                     continue;
@@ -144,8 +136,30 @@ fn skirmish_scenario_records_in(
                 if let Some(name) = &map.display_name {
                     record.display_name.clone_from(name);
                 }
-                // Preserve the map's own [Basic] GameMode=; the client's
-                // labels are already validated against the native modes.
+                // A map is listed only for a native MPModes filter its client
+                // label or its own [Basic] GameMode= names. The map's own
+                // declaration is native evidence; never fabricate a mode.
+                if let Some(native_modes) = &native_modes
+                    && !record
+                        .game_modes
+                        .iter()
+                        .chain(map.game_modes.iter())
+                        .any(|label| {
+                            native_modes
+                                .iter()
+                                .any(|mode| label.eq_ignore_ascii_case(&mode.map_filter))
+                        })
+                {
+                    log::info!(
+                        "Client map {} has no native GameMode (header {:?}, client {:?}); not listed",
+                        map.file_name,
+                        record.game_modes,
+                        map.game_modes
+                    );
+                    continue;
+                }
+                // Preserve the map's own [Basic] GameMode=; only a map that
+                // declares none of its own takes the validated client labels.
                 if record.game_modes.is_empty() {
                     record.game_modes.clone_from(&map.game_modes);
                 }
