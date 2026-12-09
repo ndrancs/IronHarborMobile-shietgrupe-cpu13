@@ -41,6 +41,11 @@ on:
         type: boolean
         default: false
         required: true
+      publish_nightly:
+        description: "Manual runs only: replace the rolling nightly with this validated APK. Scheduled and push runs still publish automatically."
+        type: boolean
+        default: false
+        required: false
   push:
     branches: [main, android-new, integration/upstream-android-refresh]
     paths:
@@ -1139,7 +1144,9 @@ jobs:
 
 
       - name: Publish verified APK to rolling nightly prerelease
-        if: success() && needs.prepare.outputs.build_type != 'release'
+        if: >-
+          success() && needs.prepare.outputs.build_type != 'release' &&
+          (github.event_name != 'workflow_dispatch' || inputs.publish_nightly)
         env:
           GH_TOKEN: ${{ secrets.ANDROID_RELEASE_GITHUB_TOKEN || github.token }}
           BUILD_TYPE: ${{ needs.prepare.outputs.build_type }}
@@ -1264,7 +1271,11 @@ jobs:
             # 1. A safety copy under a unique, space-free name first: this
             #    upload never deletes the current APK.
             pending_name="IronHarborMobile-${build_label}-${BUILD_TYPE}-${version_code}-${GITHUB_RUN_ID}.apk"
-            gh release upload "$tag" "$apk#$pending_name" --repo "$GITHUB_REPOSITORY"
+            # gh release upload has no `file#name` rename (that syntax is only
+            # for gh release create): upload a local copy under the exact
+            # space-free name so the safety copy can be found by name.
+            cp "$apk" "$RUNNER_TEMP/$pending_name"
+            gh release upload "$tag" "$RUNNER_TEMP/$pending_name" --repo "$GITHUB_REPOSITORY"
             pending_digest="$(asset_digest "$pending_name")"
             if [[ "$pending_digest" != "$apk_digest" ]]; then
               echo "::error::The safety copy has digest '$pending_digest', expected '$apk_digest'"
@@ -1272,7 +1283,8 @@ jobs:
             fi
             # 2. Only now replace the canonical asset (clobber deletes it
             #    first, but a verified copy of the new APK already exists).
-            gh release upload "$tag" "$apk#$final_name" dist/SHA256SUMS.txt dist/build-manifest.txt \
+            cp "$apk" "$RUNNER_TEMP/$final_name"
+            gh release upload "$tag" "$RUNNER_TEMP/$final_name" dist/SHA256SUMS.txt dist/build-manifest.txt \
               --repo "$GITHUB_REPOSITORY" --clobber
             final_digest="$(asset_digest "$final_name")"
             if [[ "$final_digest" != "$apk_digest" ]]; then

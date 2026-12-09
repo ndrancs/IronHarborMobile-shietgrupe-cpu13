@@ -84,5 +84,31 @@ required for the white cloak/submerge symptom.
 ## Validation
 
 - No heavy local build was run for B100. GitHub Actions is the build owner.
-- CI for this branch must pass before any APK is offered, and a real Android
-  device run must pass before the public `nightly` release is replaced.
+- CI run `48226617853` on `81d546bd8` (workflow_dispatch, no upstream merge):
+  all native preflights, launcher JVM tests, every Rust regression group and
+  both ARM64 native components (game, mappic) passed. The package job assembled,
+  signed, identity/alignment-checked and uploaded the B100 APK
+  (`versionCode 308`, artifact `16249511964`,
+  `IronHarborMobile B100-UPSTREAM-NATIVE.debug.apk`). The run failed only in
+  the automatic nightly step.
+- Incident: the nightly step's safety-copy upload used `gh release upload
+  "$apk#$pending_name"`, but that rename syntax is only supported by
+  `gh release create`. The APK was uploaded under its canonical name, the
+  digest lookup for the pending name came back empty, and the step failed
+  before replacing the manifest, notes or the declared APK. The public
+  `nightly` briefly held an extra, unreferenced B100 APK next to the B99 one;
+  that stray asset was removed and the release is back to its exact verified
+  B99 state (`versionCode 307`, APK
+  `sha256:6d9c2cec306ad3a264157245b78f00af41c6e609766a1d73ad937b53938d34a8`,
+  manifest and SHA256SUMS unchanged). The B100 APK from the run remains
+  available as the CI artifact above for device testing; no B100 APK is
+  published.
+- Workflow fixes on this branch: the safety copy and the canonical replacement
+  are uploaded from local files with their exact final names, and a new
+  `publish_nightly` dispatch input (default false) gates the nightly step for
+  manual runs. Push and scheduled runs on the primary branches still publish
+  automatically, preserving the rolling-nightly policy.
+- A rerun on the workflow fix must pass, and a real Android device validation
+  (FPS, startup, flags, catalog, previews, cloak/submerge, loading screens) must
+  pass before the public `nightly` is replaced. After that, dispatch with
+  `publish_nightly=true` (or reuse the validated APK) to publish B100.
