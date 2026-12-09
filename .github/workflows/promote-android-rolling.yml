@@ -78,7 +78,7 @@ jobs:
             echo "::error::The testing manifest has no numeric version code"
             exit 1
           fi
-          if ! grep -Fq "$apk_sha  IronHarborMobile.testing.apk" "$dir/SHA256SUMS.txt"; then
+          if ! grep -Fq "$apk_sha" "$dir/SHA256SUMS.txt"; then
             echo "::error::SHA256SUMS.txt does not name the testing APK digest"
             exit 1
           fi

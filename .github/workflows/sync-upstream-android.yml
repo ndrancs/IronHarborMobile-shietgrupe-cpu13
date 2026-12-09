@@ -1240,6 +1240,10 @@ jobs:
           # never used as an asset identity.
           # Fixed name: the release's direct download link is permanent.
           final_name="IronHarborMobile.testing.apk"
+          # The release checksum file names the permanent asset, not the
+          # local build artifact.
+          canonical_sums="$RUNNER_TEMP/SHA256SUMS.txt"
+          printf '%s  %s\n' "$apk_sha" "$final_name" > "$canonical_sums"
           apk_digest="sha256:${apk_sha}"
           asset_digest() {
             gh release view "$tag" --repo "$GITHUB_REPOSITORY" --json assets \
@@ -1279,7 +1283,7 @@ jobs:
             # 2. Only now replace the canonical asset (clobber deletes it
             #    first, but a verified copy of the new APK already exists).
             cp "$apk" "$RUNNER_TEMP/$final_name"
-            gh release upload "$tag" "$RUNNER_TEMP/$final_name" dist/SHA256SUMS.txt dist/build-manifest.txt \
+            gh release upload "$tag" "$RUNNER_TEMP/$final_name" "$canonical_sums" "$manifest" \
               --repo "$GITHUB_REPOSITORY" --clobber
             final_digest="$(asset_digest "$final_name")"
             if [[ "$final_digest" != "$apk_digest" ]]; then
@@ -1301,7 +1305,7 @@ jobs:
               --prerelease --latest=false
             git push origin "+${SOURCE_SHA}:refs/tags/${tag}"
           else
-            gh release create "$tag" "$apk#$final_name" dist/SHA256SUMS.txt dist/build-manifest.txt \
+            gh release create "$tag" "$RUNNER_TEMP/$final_name" "$canonical_sums" "$manifest" \
               --repo "$GITHUB_REPOSITORY" --target "$SOURCE_SHA" \
               --title "$title" \
               --notes-file "$notes" \

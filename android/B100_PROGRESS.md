@@ -94,8 +94,10 @@ required for the white cloak/submerge symptom.
   upload-before-prune, SHA-256 and metadata read-back, and keep one APK per
   release.
 - Applied immediately without recompilation: the verified B100 APK artifact
-  `16250043831` (SHA-256 `e79ef8e3...`) is published as `testing` at
-  `https://github.com/shietgrupe-cpu13/IronHarborMobile/releases/tag/testing`.
+  `16250043831` (SHA-256 `e79ef8e3...`) was first published as `testing` at
+  `https://github.com/shietgrupe-cpu13/IronHarborMobile/releases/tag/testing`;
+  the first automated `testing` run then replaced it with the freshly built
+  `0005bf54...` APK from `fe0bdf160`.
   `nightly` still holds the device-validated B99/307 build
   (`IronHarborMobile.B99-UPSTREAM-NATIVE.debug.apk`); its fixed-name asset
   appears at the first approved promotion.
@@ -149,6 +151,14 @@ required for the white cloak/submerge symptom.
   reader (both workflows and the AndroidDevSkill templates) and re-uploading
   LF metadata. That run replaced no `testing` asset (the guard runs before any
   upload).
+- Run `48242579585` on `fe0bdf160`: **success**, including the new automatic
+  `testing` publication. `testing` now holds the freshly built B100 APK
+  (`IronHarborMobile.testing.apk`, SHA-256
+  `0005bf54efce1cdc364f197eade774324b6f7d27055e75d29161f6c2b00c9305`,
+  `versionCode 308`, `source_sha=fe0bdf160`), verified from the release asset
+  digest and `build-manifest.txt`. `nightly` was not touched (B99/307). The
+  release checksum file now names the permanent asset; that naming fix rides
+  the next validation run (the digest itself was already verified).
 - A real Android device validation (FPS, startup, flags, catalog, previews,
   cloak/submerge, loading screens) of that APK is the remaining gate. After it
   passes, dispatch with `publish_nightly=true` (or publish the validated APK)
