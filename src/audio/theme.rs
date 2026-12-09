@@ -1894,7 +1894,7 @@ mod tests {
 
     #[test]
     fn selected_mod_discovers_and_plays_nested_theme_audio_without_copying_it() {
-        let dir = crate::map::source::test_support::TestDirectory::new("nested-theme-mod");
+        let dir = vera20k_map::source::test_support::TestDirectory::new("nested-theme-mod");
         dir.write("ra2.mix", b"");
         dir.write(
             "thememd.ini",
@@ -1921,7 +1921,7 @@ mod tests {
         let mod_folder = crate::util::mod_package::ModFolder::loose(mod_dir);
         let resources = crate::assets::asset_manager::mod_resources(
             &mod_folder,
-            &crate::util::mod_definition::ModDefinition::default(),
+            &vera20k_assets::mod_definition::ModDefinition::default(),
             &crate::util::ini_roots::IniRootConfig::default(),
         )
         .unwrap();

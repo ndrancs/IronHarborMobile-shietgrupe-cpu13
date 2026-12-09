@@ -623,7 +623,7 @@ mod tests {
         let mod_folder = crate::util::mod_package::ModFolder::loose(mod_dir);
         let resources = crate::assets::asset_manager::mod_resources(
             &mod_folder,
-            &crate::util::mod_definition::ModDefinition::default(),
+            &crate::assets::mod_definition::ModDefinition::default(),
             &crate::util::ini_roots::IniRootConfig::default(),
         )
         .unwrap();

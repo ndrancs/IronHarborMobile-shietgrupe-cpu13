@@ -1048,10 +1048,12 @@ mod tests {
         assert!(mapper.tracks_finger(1));
         assert!(!mapper.drag_active());
 
-        // Passing the drag threshold activates drag while keeping finger 1 tracked.
+        // Past the hold window a move is the select/UI drag, not the quick
+        // in-game swipe that pans the camera (the IronHarbor touch contract).
+        let later = now + BOX_HOLD;
         let _ = mapper.translate(
             &touch(1, TouchPhase::Moved, 40.0 + STEP, 40.0),
-            now,
+            later,
             true,
             1.0,
         );
@@ -1061,14 +1063,14 @@ mod tests {
 
         // A second finger transitions to pan (no longer a single-finger drag)
         // while keeping both fingers tracked.
-        let _ = mapper.translate(&touch(2, TouchPhase::Started, 200.0, 200.0), now, true, 1.0);
+        let _ = mapper.translate(&touch(2, TouchPhase::Started, 200.0, 200.0), later, true, 1.0);
         assert_eq!(mapper.tracked_count(), 2);
         assert!(mapper.tracks_finger(1));
         assert!(mapper.tracks_finger(2));
         assert!(!mapper.drag_active());
 
         // Lifting finger 1 removes only finger 1.
-        let _ = mapper.translate(&touch(1, TouchPhase::Ended, 40.0 + STEP, 40.0), now, true, 1.0);
+        let _ = mapper.translate(&touch(1, TouchPhase::Ended, 40.0 + STEP, 40.0), later, true, 1.0);
         assert_eq!(mapper.tracked_count(), 1);
         assert!(!mapper.tracks_finger(1));
         assert!(mapper.tracks_finger(2));

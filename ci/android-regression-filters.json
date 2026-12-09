@@ -20,9 +20,9 @@
     "filter": "util::archive_names::tests::"
   },
   {
-    "package": "vera20k-util",
-    "features": "test-support,tests-util",
-    "filter": "util::mod_definition::tests::"
+    "package": "vera20k-assets",
+    "features": "test-support,tests-assets",
+    "filter": "assets::mod_definition::tests::"
   },
   {
     "package": "vera20k-map",
@@ -45,8 +45,8 @@
     "filter": "sim::world::tests::navigation_tests::"
   },
   {
-    "package": "vera20k-sim",
-    "features": "dev-overlays,test-support,tests-sim-h-o",
+    "package": "vera20k-sim-bridge",
+    "features": "test-support,tests-sim-bridge",
     "filter": "sim::overlay_grid::tests::"
   },
   {

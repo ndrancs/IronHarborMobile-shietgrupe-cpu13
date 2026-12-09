@@ -3976,6 +3976,7 @@ dependencies = [
  "rodio",
  "serde",
  "serde_json",
+ "vera20k-assets",
  "vera20k-map",
  "vera20k-rules",
  "vera20k-sim",
@@ -4084,6 +4085,7 @@ dependencies = [
  "serde_json",
  "tempfile",
  "thiserror 2.0.18",
+ "vera20k-assets",
  "vera20k-rules",
  "vera20k-util",
 ]
