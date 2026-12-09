@@ -1543,7 +1543,7 @@ impl<Room: RoomIniSources> AssetStore<Room> {
     }
 
     /// Whether a nested selected-mod music file exists on disk without reading it.
-    pub(crate) fn has_nested_mod_music_asset(&self, name: &str) -> bool {
+    pub fn has_nested_mod_music_asset(&self, name: &str) -> bool {
         self.nested_mod_music_asset(name)
             .is_some_and(|asset| !asset.case_collision)
     }

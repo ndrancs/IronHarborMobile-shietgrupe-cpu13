@@ -38,7 +38,6 @@ pub mod import_status;
 pub mod ini_roots;
 pub mod ini_writer;
 pub mod ironharbor_settings;
-pub mod ra2_launch;
 pub mod kratos_launch;
 #[cfg(target_os = "android")]
 pub mod lan_network;

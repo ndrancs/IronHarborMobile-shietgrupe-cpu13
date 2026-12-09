@@ -2237,6 +2237,7 @@ mod tests {
                 );
             }
         }
+    }
 
     /// With the experimental switch off its features' boxes grey: their
     /// captions take the disabled colour, which the painter needs to dim them.
