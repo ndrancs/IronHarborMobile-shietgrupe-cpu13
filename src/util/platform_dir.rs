@@ -80,7 +80,7 @@ pub fn packaged_resource_dir(program_dir: &Path, name: &str) -> Option<PathBuf> 
         .find(|dir| dir.is_dir())
 }
 
-#[cfg(test)]
+#[cfg(all(test, tests_util))]
 mod session_pointer_tests {
     use super::parse_session_pointer;
 

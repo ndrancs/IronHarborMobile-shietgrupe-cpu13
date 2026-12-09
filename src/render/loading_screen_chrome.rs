@@ -1138,7 +1138,7 @@ mod tests {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, tests_render_a_r))]
 mod pcx_name_tests {
     use super::is_pcx_name;
 

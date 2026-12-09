@@ -2159,7 +2159,7 @@ mod tests {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, tests_render_a_r))]
 mod packed_snapshot_policy_tests {
     /// Android's tile GPUs take the two-pass packed snapshot; desktop keeps the merged pass.
     #[test]
