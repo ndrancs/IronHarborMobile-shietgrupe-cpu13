@@ -1240,6 +1240,7 @@ jobs:
           # never used as an asset identity.
           # Fixed name: the release's direct download link is permanent.
           final_name="IronHarborMobile.testing.apk"
+          manifest="dist/build-manifest.txt"
           # The release checksum file names the permanent asset, not the
           # local build artifact.
           canonical_sums="$RUNNER_TEMP/SHA256SUMS.txt"
