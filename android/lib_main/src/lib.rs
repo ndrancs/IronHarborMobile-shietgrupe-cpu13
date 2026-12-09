@@ -927,12 +927,26 @@ pub extern "system" fn Java_org_vera20k_VeraActivity_nativeConfigForImport(
 ) -> jstring {
     let result = (|| -> anyhow::Result<jstring> {
         let directory: String = env.get_string(&directory)?.into();
-        let config_path = vera20k::util::platform_dir::get()
-            .ok_or_else(|| anyhow::anyhow!("The app data directory is unavailable"))?
-            .join("config.toml");
-        let previous = match std::fs::read_to_string(config_path) {
+        let game_dir = std::path::Path::new(&directory);
+        anyhow::ensure!(
+            vera20k::util::case_insensitive_path::find(game_dir, "ra2.mix").is_some()
+                || vera20k::util::case_insensitive_path::find(game_dir, "ra2md.mix").is_some(),
+            "The selected folder has neither ra2.mix nor ra2md.mix"
+        );
+        let config_path = vera20k::util::config::config_write_path()
+            .ok_or_else(|| anyhow::anyhow!("The app data directory is unavailable"))?;
+        if let Some(parent) = config_path.parent() {
+            std::fs::create_dir_all(parent)?;
+        }
+        let previous = match std::fs::read_to_string(&config_path) {
             Ok(contents) => contents,
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => String::new(),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+                // A build before the path was unified wrote this legacy file.
+                let legacy = vera20k::util::platform_dir::get()
+                    .map(|dir| dir.join("config.toml"))
+                    .unwrap_or_default();
+                std::fs::read_to_string(legacy).unwrap_or_default()
+            }
             Err(error) => return Err(error.into()),
         };
         let contents = vera20k::util::config::set_paths_key(&previous, "ra2_dir", &directory);
@@ -944,6 +958,22 @@ pub extern "system" fn Java_org_vera20k_VeraActivity_nativeConfigForImport(
             let _ = env.throw_new("java/io/IOException", error.to_string());
             std::ptr::null_mut()
         }
+    }
+}
+
+/// The config.toml this process writes. Kotlin publishes an import's config
+/// here so it agrees with the engine's read order.
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_org_vera20k_VeraActivity_nativeConfigPath(
+    mut env: jni::JNIEnv,
+    _activity: JObject,
+) -> jstring {
+    match vera20k::util::config::config_write_path() {
+        Some(path) => env
+            .new_string(path.to_string_lossy())
+            .map(|value| value.into_raw())
+            .unwrap_or(std::ptr::null_mut()),
+        None => std::ptr::null_mut(),
     }
 }
 
@@ -1005,6 +1035,11 @@ fn register_folder_picker_native() -> bool {
                 sig: "(Ljava/lang/String;)Ljava/lang/String;".into(),
                 fn_ptr: Java_org_vera20k_VeraActivity_nativeConfigForImport
                     as *mut std::ffi::c_void,
+            },
+            jni::NativeMethod {
+                name: "nativeConfigPath".into(),
+                sig: "()Ljava/lang/String;".into(),
+                fn_ptr: Java_org_vera20k_VeraActivity_nativeConfigPath as *mut std::ffi::c_void,
             },
             jni::NativeMethod {
                 name: "nativeOnLanNetworkChanged".into(),
@@ -1152,6 +1187,7 @@ fn android_main(app: AndroidApp) {
             // (FUSE, os error 38); the app-private folder supports them and
             // the :mappic helper sets the same path.
             vera20k::util::platform_dir::set_app_files_dir(internal_dir.clone());
+            let internal_files = internal_dir.clone();
             let (dir, root_ok, detail) = match ironharbor_jni::android_user_data_root(&internal_dir) {
                 Ok(Some(shared_dir)) => (shared_dir, true, String::from("shared data root")),
                 Ok(None) => (internal_dir, true, String::from("app-private data root")),
@@ -1168,6 +1204,7 @@ fn android_main(app: AndroidApp) {
                 Ok(()) => {
                     filesystem_ok = root_ok;
                     filesystem_detail = detail;
+                    ironharbor_jni::migrate_config(&internal_files);
                 }
                 Err(error) => {
                     filesystem_ok = false;

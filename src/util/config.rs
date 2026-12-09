@@ -921,6 +921,17 @@ fn config_candidates_for(
     Ok(candidates)
 }
 
+/// The config.toml this process writes: the first read candidate under the
+/// adopted data root. Android callers (import, folder selection) must use it
+/// instead of guessing `filesDir`, or the engine reads a different file.
+pub fn config_write_path() -> Option<PathBuf> {
+    Some(
+        crate::util::platform_dir::get()?
+            .join("Config")
+            .join(CONFIG_FILE_NAME),
+    )
+}
+
 /// Fallback game folder Android names when no `config.toml` has been written
 /// yet (`<data_dir>/ra2`, outside the settings files). Shared with the startup
 /// card and import dialog so an unconfigured install still displays

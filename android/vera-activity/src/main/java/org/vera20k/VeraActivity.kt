@@ -1380,6 +1380,7 @@ class VeraActivity : GameActivity() {
 
     /** Uses the engine's config editor, retaining the player's other settings. */
     private external fun nativeConfigForImport(directory: String): String
+    private external fun nativeConfigPath(): String?
 
     fun cancelImport(): Boolean = AssetImportJob.cancelActive()
 
@@ -1624,7 +1625,11 @@ class VeraActivity : GameActivity() {
                     if (contents.startsWith("ERROR:")) {
                         throw IOException(contents.removePrefix("ERROR:").trim())
                     }
-                    val temporary = Files.createTempFile(filesDir.toPath(), ".config-", ".tmp")
+                    val configPathText = nativeConfigPath()
+                        ?: throw IOException("the engine config path is unavailable")
+                    val configPath = File(configPathText)
+                    configPath.parentFile?.mkdirs()
+                    val temporary = Files.createTempFile(configPath.parentFile!!.toPath(), ".config-", ".tmp")
                     try {
                         FileOutputStream(temporary.toFile()).use { output ->
                             output.write(contents.toByteArray(Charsets.UTF_8))
@@ -1632,7 +1637,7 @@ class VeraActivity : GameActivity() {
                         }
                         Files.move(
                             temporary,
-                            File(filesDir, "config.toml").toPath(),
+                            configPath.toPath(),
                             StandardCopyOption.ATOMIC_MOVE,
                             StandardCopyOption.REPLACE_EXISTING,
                         )
@@ -1670,6 +1675,7 @@ class VeraActivity : GameActivity() {
                         job.run(filesDir, { staging -> unzipInto(source, staging, job) }, config)
                     }
                 }
+                if (direct == null) publishConfigForEngine()
                 "ok:${target.absolutePath}"
             } catch (_: AssetImportJob.Cancelled) {
                 "cancelled"
@@ -1690,8 +1696,22 @@ class VeraActivity : GameActivity() {
         }
     }
 
-    /** Recursively copies one SAF directory into [dir]. */
-    private fun copyTree(treeUri: Uri, dir: File, job: AssetImportJob) {
+    /**
+     * After a copied import, put config.toml where the engine reads it. The
+     * import job writes beside filesDir; the engine prefers
+     * SharedDataRoot/Config/config.toml.
+     */
+    private fun publishConfigForEngine() {
+        val targetText = nativeConfigPath() ?: return
+        val source = File(filesDir, "config.toml")
+        if (!source.isFile) return
+        val target = File(targetText)
+        if (target.canonicalFile == source.canonicalFile) return
+        target.parentFile?.mkdirs()
+        Files.copy(source.toPath(), target.toPath(), StandardCopyOption.REPLACE_EXISTING)
+    }
+
+    /** Recursively copies one SAF directory into [dir]. */    private fun copyTree(treeUri: Uri, dir: File, job: AssetImportJob) {
         val rootId = DocumentsContract.getTreeDocumentId(treeUri)
         copyChildren(treeUri, rootId, dir, job)
     }
