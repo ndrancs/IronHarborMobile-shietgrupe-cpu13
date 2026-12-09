@@ -15,6 +15,7 @@ pub mod android_credentials;
 pub mod android_editable;
 pub mod android_ime;
 pub mod android_memory;
+pub mod android_storage;
 #[cfg(target_os = "android")]
 pub mod app_icon;
 pub mod archive_names;

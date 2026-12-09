@@ -925,11 +925,9 @@ fn config_candidates_for(
 /// adopted data root. Android callers (import, folder selection) must use it
 /// instead of guessing `filesDir`, or the engine reads a different file.
 pub fn config_write_path() -> Option<PathBuf> {
-    Some(
-        crate::util::platform_dir::get()?
-            .join("Config")
-            .join(CONFIG_FILE_NAME),
-    )
+    Some(crate::util::android_storage::config_path(
+        crate::util::platform_dir::get()?,
+    ))
 }
 
 /// Fallback game folder Android names when no `config.toml` has been written

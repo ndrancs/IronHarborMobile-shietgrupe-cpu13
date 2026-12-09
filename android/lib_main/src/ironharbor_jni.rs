@@ -8,17 +8,7 @@ pub(crate) fn android_user_data_root(
     let pointer = internal_dir.join("launcher-data-root.txt");
     let value = match std::fs::read_to_string(&pointer) {
         Ok(value) => value,
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
-            // A new package (debug -> release) has no pointer yet. Adopt the
-            // standard shared root when this app may read it.
-            let default = PathBuf::from("/storage/emulated/0/Documents/RA2Harbor");
-            if !default.is_dir() {
-                return Ok(None);
-            }
-            let _ = std::fs::write(&pointer, default.to_string_lossy().as_bytes());
-            log::info!("Adopted the existing shared data root {}", default.display());
-            default.to_string_lossy().into_owned()
-        }
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
         Err(error) => return Err(error.into()),
     };
     let path = PathBuf::from(value.trim());
@@ -47,31 +37,6 @@ pub(crate) fn adopt_diagnostics_session(internal_dir: &Path) {
     };
     if std::fs::create_dir_all(&dir).is_ok() {
         vera20k::util::platform_dir::set_diagnostics_session_dir(dir);
-    }
-}
-
-/// Move a config.toml an older build wrote beside the data root (or in the
-/// package's files directory) into the Config folder the engine reads first.
-pub(crate) fn migrate_config(internal_dir: &Path) {
-    let Some(data_dir) = vera20k::util::platform_dir::get() else {
-        return;
-    };
-    let canonical = data_dir.join("Config").join("config.toml");
-    if canonical.is_file() {
-        return;
-    }
-    for legacy in [data_dir.join("config.toml"), internal_dir.join("config.toml")] {
-        if !legacy.is_file() {
-            continue;
-        }
-        if let Some(parent) = canonical.parent() {
-            let _ = std::fs::create_dir_all(parent);
-        }
-        match std::fs::copy(&legacy, &canonical) {
-            Ok(_) => log::info!("Migrated {} to {}", legacy.display(), canonical.display()),
-            Err(error) => log::warn!("Could not migrate {}: {error}", legacy.display()),
-        }
-        return;
     }
 }
 

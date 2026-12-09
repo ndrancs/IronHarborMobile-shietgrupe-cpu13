@@ -1595,9 +1595,6 @@ class VeraActivity : GameActivity() {
      * `content://` document and must still be copied.
      */
     private fun directTreePath(tree: Uri): File? {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R || !Environment.isExternalStorageManager()) {
-            return null
-        }
         if (tree.authority != "com.android.externalstorage.documents") return null
         val id = runCatching { DocumentsContract.getTreeDocumentId(tree) }.getOrNull() ?: return null
         val parts = id.split(':', limit = 2)
@@ -1607,7 +1604,11 @@ class VeraActivity : GameActivity() {
             File("/storage/${parts[0]}")
         }
         val folder = if (parts.size == 2 && parts[1].isNotEmpty()) File(base, parts[1]) else base
-        return folder.takeIf { it.isDirectory }
+        // Use it in place only when this process can actually read it; an
+        // ungranted tree falls back to the transactional importer.
+        val readable = runCatching { folder.isDirectory && folder.canRead() && folder.list() != null }
+            .getOrDefault(false)
+        return folder.takeIf { readable }
     }
 
     fun startImport(picked: String) {

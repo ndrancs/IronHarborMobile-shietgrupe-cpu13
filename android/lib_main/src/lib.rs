@@ -1204,7 +1204,11 @@ fn android_main(app: AndroidApp) {
                 Ok(()) => {
                     filesystem_ok = root_ok;
                     filesystem_detail = detail;
-                    ironharbor_jni::migrate_config(&internal_files);
+                    if let Some(config) =
+                        vera20k::util::android_storage::discover_installation(&dir, &internal_files)
+                    {
+                        log::info!("Android installation config: {}", config.display());
+                    }
                 }
                 Err(error) => {
                     filesystem_ok = false;
