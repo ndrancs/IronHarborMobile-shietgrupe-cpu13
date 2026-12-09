@@ -58,7 +58,7 @@ use crate::sim::world::client_world;
 use crate::sim::world::damage_consequences::commit_work_pending;
 use crate::sim::world::gated::LifecycleTestEvents;
 use crate::sim::world::sim_house_ownership::owner_is_human;
-use crate::sim::world::sim_navigation_rebuild::rebuild_dynamic_navigation;
+use crate::sim::world::sim_navigation_rebuild::rebuild_dynamic_navigation_full;
 use crate::sim::world::sim_object_admission::admit_wave;
 use crate::sim::world::sim_state_access::effective_shared_cell_dummy;
 use crate::sim::world::techno_ai::wave_update_context;
@@ -67,8 +67,8 @@ impl Simulation {
     /// The live CellClass level of a cell in the terrain the simulation owns,
     /// or `None` without terrain or off the map. Bridge-body and cliff writes
     /// update it, so readers never see a load-time copy.
-    #[cfg(test)]
-    pub(crate) fn terrain_cell_level(&self, rx: u16, ry: u16) -> Option<u8> {
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn terrain_cell_level(&self, rx: u16, ry: u16) -> Option<u8> {
         terrain_cell_level(self.map.resolved_terrain.as_ref(), rx, ry)
     }
 }
@@ -76,7 +76,7 @@ impl Simulation {
 /// The live CellClass level of a cell in the terrain the simulation owns,
 /// or `None` without terrain or off the map. Bridge-body and cliff writes
 /// update it, so readers never see a load-time copy.
-pub(crate) fn terrain_cell_level(
+pub fn terrain_cell_level(
     terrain: Option<&ResolvedTerrainGrid>,
     rx: u16,
     ry: u16,
@@ -471,7 +471,7 @@ impl Simulation {
         );
         let terrain_navigation_changed_cells = run.finish();
 
-        #[cfg(test)]
+        #[cfg(any(test, feature = "test-support"))]
         if let Some(fixture) = self.receiver_fixture.as_mut() {
             let changed = commit.effects.bridge_state_changed;
             fixture
@@ -790,6 +790,8 @@ impl Simulation {
     ) -> bool {
         let mut bridge_state_changed = false;
         let mut index = 0;
+        let prev_deferred = self.substrate.logic.is_deferred_removals();
+        self.substrate.logic.flush_deferred_removals();
         while index < self.substrate.logic.len() {
             let stable_id = self.substrate.logic.as_slice()[index];
             if stable_id >= first_tail_id && !self.substrate.entities.contains(stable_id) {
@@ -806,6 +808,9 @@ impl Simulation {
                     .bridge_state_changed;
             }
             index += 1;
+        }
+        if prev_deferred {
+            self.substrate.logic.begin_deferred_removals();
         }
         bridge_state_changed
     }
@@ -1071,7 +1076,7 @@ impl Simulation {
                                 zone_grid: &mut self.map.zone_grid,
                                 path_grid: &mut self.map.path_grid,
                                 bridge_state: self.map.bridge_state.as_ref(),
-                                playfield_bounds: *self.playfield_bounds,
+                                playfield_bounds: self.playfield_bounds,
                             };
                             crate::sim::overlay_grid::damage_wall_overlay_with_runtime_host(
                                 grid,
@@ -1104,7 +1109,7 @@ impl Simulation {
 
         let terrain_navigation_changed_cells = run.finish();
         if let Some(terrain) = self.map.resolved_terrain.as_ref() {
-            *self.map.real_cell_bridge_flags_0x1180 =
+            self.map.real_cell_bridge_flags_0x1180 =
                 terrain.capture_real_cell_bridge_flags_0x1180();
         }
         self.absorb_noncombat_damage_effects(
@@ -1179,7 +1184,15 @@ impl Simulation {
                 // two sparse stamps and before its three footprint
                 // passes. The Rust navigation owner rebuilds all
                 // movement zones as the corresponding single unit.
-                rebuild_dynamic_navigation(
+                if let (Some(zones), Some(terrain)) = (
+                    self.map.zone_grid.as_mut(),
+                    self.map.resolved_terrain.as_ref(),
+                ) {
+                    for &(rx, ry) in &mutation.recalculated_cells {
+                        let _ = zones.refresh_base_cell_attributes_at(terrain, rx, ry);
+                    }
+                }
+                rebuild_dynamic_navigation_full(
                     self.playfield_bounds(),
                     &self.substrate.entities,
                     &self.interner,
@@ -1304,7 +1317,7 @@ impl Simulation {
     /// Unlike Apply_area_damage, a direct call has no collected area or area-wide
     /// Iron Curtain isolation decision. Nested deaths, world mutations and their
     /// publication finish before a live cell-list caller reads its successor.
-    pub(crate) fn commit_direct_damage_receiver(
+    pub fn commit_direct_damage_receiver(
         &mut self,
         rules: &RuleSet,
         overlay_registry: Option<&crate::rules::overlay_types::OverlayTypeRegistry>,
@@ -1396,7 +1409,7 @@ pub fn receive_own_health_c4(
 impl Simulation {
     /// Terrain counterpart of a direct object receiver. Native bridge fallout
     /// forces Object damage, while Terrain's Wood/Immune gate still applies.
-    pub(crate) fn commit_direct_terrain_damage_receiver(
+    pub fn commit_direct_terrain_damage_receiver(
         &mut self,
         rules: &RuleSet,
         overlay_registry: Option<&crate::rules::overlay_types::OverlayTypeRegistry>,
@@ -1432,7 +1445,7 @@ impl Simulation {
     /// CellClass/object-list order; the combat helper enters a nested
     /// DeathWeapon before advancing to the next hit.
     #[cfg(any(test, feature = "test-support"))]
-    pub(crate) fn commit_noncombat_aoe_hits(
+    pub fn commit_noncombat_aoe_hits(
         &mut self,
         rules: &RuleSet,
         overlay_registry: Option<&crate::rules::overlay_types::OverlayTypeRegistry>,
@@ -1449,7 +1462,7 @@ impl Simulation {
 
     /// World-owned entry for a complete non-combat Apply_area_damage receiver
     /// vector, including TerrainClass records in captured object-list order.
-    pub(crate) fn commit_noncombat_aoe_receivers(
+    pub fn commit_noncombat_aoe_receivers(
         &mut self,
         rules: &RuleSet,
         overlay_registry: Option<&crate::rules::overlay_types::OverlayTypeRegistry>,

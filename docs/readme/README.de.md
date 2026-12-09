@@ -31,6 +31,8 @@ das Projekt entwickelt.
 
 Kommst du nicht weiter? Schau auf der [Hilfeseite](https://vera20k.org/de/help) nach.
 
+Spielst du auf einem Android-Smartphone oder -Tablet mit 64-Bit-ARM-Chip? Ab v0.4.8 gibt es das APK bei den [Android-Releases](https://github.com/YuriPlanet/vera20k-shell/releases).
+
 Spielst du auf einer Nintendo Switch? Probier die inoffizielle [Homebrew-Portierung](https://gitee.com/chumenzuoguai/vera20k-switch/releases) von chumenzuoguai aus.
 
 Spielst du auf einem HarmonyOS-PC? Probier die inoffizielle [HRA20K-Portierung](https://github.com/IChuJianI/HRA20K/releases) von IChuJianI aus.
@@ -66,6 +68,15 @@ Diese Trennung unterstützt einen deterministischen Spielablauf.
 Die Pfeile zeigen den Datenfluss:
 
 ![Die Anwendung sendet Befehle an die Simulation, die den Weltzustand zurückgibt; die Anwendung sendet Zeichendaten an das Rendering.](../images/architecture.de.png)
+
+### Engine und Plattform-Shells
+
+Dieses Repository ist die Engine. Für jede Plattform enthält es nur den Rust-Einstiegspunkt und die native Hälfte der Brücke zur Plattform, keine Plattform-App. Eine Plattform-Shell baut die App um die Engine herum: das Plattformprojekt, den Code in der Plattformsprache, den die Engine aufruft (Kotlin, Swift, ArkTS usw.), Symbole und andere App-Assets, Paketierung, Signatur und die Releases der App.
+
+- [vera20k-shell](https://github.com/YuriPlanet/vera20k-shell) enthält die offiziellen Shells: derzeit Android; iOS, HarmonyOS, Nintendo Switch und Linux auf ARM sind geplant.
+- Andere Apps, die die Engine einbetten, etwa die Android-App des VERA20K-Launchers, sind eigene Shells und bauen direkt gegen dieses Repository.
+
+Die Desktop-Installer für Windows, macOS und Linux werden weiterhin hier gebaut.
 
 ## Kompilieren und starten
 
@@ -140,15 +151,16 @@ Auszahlungen an Mitwirkende:
 <p>
   <img src="../images/cnc-vietnam.webp" width="64" height="64" align="left" alt="Command &amp; Conquer Vietnam (YouTube)">
   Command &amp; Conquer Vietnam stellt VERA20K vor.<br>
-  <a href="https://www.youtube.com/watch?v=njpQRCTZ_MY">1 gegen 29 Brutal-KIs auf Arctic Circle 30</a><br>
-  <a href="https://www.youtube.com/watch?v=7r_z_7w0InA&amp;t=1440s">Survival Fortress 5.0</a><br>
+  <a href="https://www.youtube.com/watch?v=njpQRCTZ_MY">1 gegen 29 Brutal-KIs auf Arctic Circle 30</a>&nbsp;·
+  <a href="https://www.youtube.com/watch?v=7r_z_7w0InA&amp;t=1440s">Survival Fortress 5.0</a>&nbsp;·
   <a href="https://www.youtube.com/watch?v=wHDX_ixacF0&amp;t=329s">FlyingZ Elite Survival Map</a><br clear="all">
 </p>
 
 <p>
-  <img src="../images/haojun0823.webp" width="64" height="64" align="left" alt="HaoJun Yang">
-  HaoJun Yang stellt VERA20K vor.<br>
-  <a href="https://www.youtube.com/watch?v=ucz-EiMeW88">Red Alert 2 in VERA20K 0.41</a><br clear="all">
+  <img src="../images/haojun0823.webp" width="64" height="64" align="left" alt="HaoJun0823">
+  HaoJun0823 stellt VERA20K vor.<br>
+  <a href="https://www.youtube.com/watch?v=ucz-EiMeW88">Red Alert 2 in VERA20K 0.41</a>&nbsp;·
+  <a href="https://www.youtube.com/watch?v=VSY0hmheC1Y">Download- und Installationsanleitung &amp; FAQ</a><br clear="all">
 </p>
 
 ## Karteneditoren

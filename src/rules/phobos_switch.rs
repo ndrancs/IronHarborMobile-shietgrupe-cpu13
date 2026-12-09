@@ -30,8 +30,18 @@
 //! `HealthBar.Hide`, `HealthBar.HidePips` and
 //! `HealthBar.Permanent.PipScale`), and Phobos Shields (`[ShieldTypes]`, a
 //! TechnoType's `ShieldType=`, the shield globals and the warhead shield
-//! keys).
+//! keys), and AttachEffects and critical hits (`[AttachEffectTypes]`, the
+//! attach/remove lists and blocks on a TechnoType, WarheadType and WeaponType,
+//! and a WarheadType's `Crit.*` block with `[CombatDamage]`'s crit globals),
+//! and optional self-damage (`[General] AllowDamageOnSelf` and a WarheadType's
+//! `AllowDamageOnSelf`, with the airborne `DamageSelf` fix), and the optional
+//! superweapon sidebar (`[GlobalControls]` and `[AudioVisual]` sidebar keys and
+//! a SuperWeaponType's sidebar keys).
 //! `AllowParallelAIQueues`, which Ares reads too, turns neither switch on.
+//! A semantic `Locomotor=` alias is a Phobos input value rather than an INI
+//! key: the shared locomotor resolver notes `[Locomotor] Alias` when it selects
+//! one, and the resolver's owner clears the aliases again if the master switch
+//! says no.
 //! Retail data holds none of these keys, so a retail game plays as gamemd.
 //!
 //! The game's own `[General] Phobos=` is the data master switch: `yes` plays
@@ -65,9 +75,17 @@ use crate::util::phobos_launch::PhobosSetting;
 /// reader's, so its key turns Phobos on (see the module notes). The scope is
 /// noted by the reader recorder both switches share
 /// (`ares_switch::phobos_reads`).
-pub(crate) fn phobos_read<T>(read: impl FnOnce() -> T) -> T {
+pub fn phobos_read<T>(read: impl FnOnce() -> T) -> T {
     let _phobos = crate::rules::ares_switch::phobos_reads();
     read()
+}
+
+/// Note that a `Locomotor=` value selected a Phobos semantic alias rather than
+/// a CLSID. The synthetic key makes the alias one of the game's Phobos inputs;
+/// `RuleSet::from_processed_rules` clears the alias-selected kinds again when
+/// the master switch or the player's setting keeps Phobos off.
+pub(crate) fn note_locomotor_alias() {
+    crate::rules::ares_switch::note_phobos_key("Locomotor", "Alias");
 }
 
 /// The Phobos-only keys the processing passes found and the launch's setting.
@@ -76,7 +94,7 @@ pub(crate) fn phobos_read<T>(read: impl FnOnce() -> T) -> T {
 /// rules: saved with them, a loaded game decides the same answer from the same
 /// files.
 #[derive(Debug, Clone, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-pub(crate) struct PhobosInputs {
+pub struct PhobosInputs {
     /// `(section, key)` pairs only a Phobos reader of the passes found. A save
     /// made with this PR's master switches also carries
     /// [`Self::CURRENT_SAVE_KEY`], so a save from before them (whose missing
@@ -106,7 +124,7 @@ impl PhobosInputs {
         (section, key) == Self::CURRENT_SAVE_KEY
     }
 
-    pub(crate) fn from_passes(reads: &KeyReads, setting: PhobosSetting) -> Self {
+    pub fn from_passes(reads: &KeyReads, setting: PhobosSetting) -> Self {
         let mut keys: BTreeSet<(String, String)> = reads
             .phobos_only()
             .map(|(section, key)| (section.to_owned(), key.to_owned()))
@@ -130,7 +148,7 @@ impl PhobosInputs {
     /// reads: the launch's setting when it says, else `[General] Phobos=`, else
     /// a key only Phobos readers found in either. The deciding input goes to
     /// the log, so a modder can see why.
-    pub(crate) fn decide(&self, global: Option<bool>, projection: &KeyReads) -> bool {
+    pub fn decide(&self, global: Option<bool>, projection: &KeyReads) -> bool {
         let key = || {
             self.keys
                 .iter()

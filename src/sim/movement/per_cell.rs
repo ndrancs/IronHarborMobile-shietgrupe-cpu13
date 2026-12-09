@@ -99,7 +99,7 @@ fn nav_com_is(entity: &crate::sim::game_entity::GameEntity, object: u64) -> bool
 
 /// The reason a `Per_Cell_Process` call passes.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum PerCellReason {
+pub enum PerCellReason {
     /// Drive/Ship turn completion: the Foot body and Techno tail skip it
     /// (`0x004D85DE`, `0x006F509D`).
     TurnComplete,
@@ -164,7 +164,7 @@ fn foot_is_leaving_map(
 impl Simulation {
     /// The virtual call: the Unit or Infantry override, else the Foot body.
     /// Returns whether the Infantry override changed a bridge.
-    pub(crate) fn per_cell_process(
+    pub fn per_cell_process(
         &mut self,
         id: u64,
         reason: PerCellReason,
@@ -172,20 +172,36 @@ impl Simulation {
         registry: Option<&OverlayTypeRegistry>,
         effects: &mut FrameEffects<'_>,
     ) -> Result<bool, FrameAdvanceError> {
-        match self
+        let category = self
             .substrate
             .entities
             .get(id)
-            .map(|entity| entity.category())
-        {
+            .map(|entity| entity.category());
+        #[cfg(feature = "unit-ai-split")]
+        if category.is_some() && reason == PerCellReason::Arrival {
+            crate::sim::world::per_cell_profile::count_arrival();
+        }
+        match category {
             Some(EntityCategory::Unit) => {
+                #[cfg(feature = "unit-ai-split")]
+                let _unit_guard = crate::sim::world::per_cell_profile::Guard::new(
+                    crate::sim::world::per_cell_profile::UNIT,
+                );
                 self.unit_per_cell_process(id, reason, rules, registry, effects);
                 Ok(false)
             }
             Some(EntityCategory::Infantry) => {
+                #[cfg(feature = "unit-ai-split")]
+                let _infantry_guard = crate::sim::world::per_cell_profile::Guard::new(
+                    crate::sim::world::per_cell_profile::INFANTRY,
+                );
                 self.infantry_per_cell_process(id, reason, rules, registry, effects)
             }
             Some(_) => {
+                #[cfg(feature = "unit-ai-split")]
+                let _foot_guard = crate::sim::world::per_cell_profile::Guard::new(
+                    crate::sim::world::per_cell_profile::FOOT,
+                );
                 self.foot_per_cell_process(id, reason, rules, registry, effects);
                 Ok(false)
             }
@@ -371,6 +387,7 @@ impl Simulation {
             &self.substrate.occupancy,
             &self.substrate.raw_cell_occupation,
             &self.substrate.entities,
+            &self.substrate.slave_managers,
             &self.interner,
             &self.terrain_objects,
             &self.session,
@@ -639,11 +656,13 @@ impl Simulation {
         // This promotes only: it does not dispatch a mission handler or
         // repeat the object AI prefix. mission_host_promote retains its
         // documented unavailable locomotor/height fallback for other inputs.
-        let promote =
-            reason == PerCellReason::Arrival
-                && self.substrate.entities.get(id).is_some_and(|entity| {
-                    !entity.miner().is_some_and(|miner| miner.unload_active())
-                });
+        let promote = reason == PerCellReason::Arrival
+            && self.substrate.entities.get(id).is_some()
+            && !self
+                .substrate
+                .miners
+                .get(id)
+                .is_some_and(|miner| miner.unload_active());
         if promote {
             self.mission_host_promote(id, self.session.binary_frame(), rules);
         }
@@ -773,6 +792,8 @@ impl Simulation {
                 crusher_mover_facts.regular_crusher(),
                 crusher_mover_facts.omni_crusher(),
             );
+            #[cfg(feature = "unit-ai-split")]
+            crate::sim::world::per_cell_profile::count_crush_test();
             if !super::bump_crush::crushes(
                 victim,
                 &self.substrate.entities,
@@ -1189,7 +1210,7 @@ impl Simulation {
                 self.session.binary_frame(),
                 &LiveReadyInputProvider { rules },
             );
-        } else if unit.slave_manager().is_some() {
+        } else if self.substrate.slave_managers.get(id).is_some() {
             //73A9CA..73A9D9: a Slave Miner's manager (+2D8) starts its hunt
             // (6B0CC0) in place of the rally or post.
             begin_slave_hunt(&mut self.substrate, id);
@@ -1211,6 +1232,7 @@ impl Simulation {
                     &self.substrate.occupancy,
                     &self.substrate.raw_cell_occupation,
                     &mut self.substrate.entities,
+                    &self.substrate.miners,
                     &mut self.substrate.call_follow_ups,
                     &self.interner,
                     &self.terrain_objects,
@@ -1331,6 +1353,7 @@ fn unit_factory_post(
     occupancy: &OccupancyGrid,
     raw_occupation: &RawCellOccupationGrid,
     entities: &mut EntityStore,
+    miners: &crate::sim::miner::MinerStore,
     call_follow_ups: &mut CallFollowUps,
     interner: &StringInterner,
     terrain_objects: &TerrainObjectStore,
@@ -1373,6 +1396,7 @@ fn unit_factory_post(
     let _ = mission_queue_exact(
         occupancy,
         &mut *entities,
+        miners,
         interner,
         houses,
         terrain,
@@ -2407,6 +2431,10 @@ impl Simulation {
         if reason != PerCellReason::Arrival {
             return;
         }
+        #[cfg(feature = "unit-ai-split")]
+        let _foot_body_guard = crate::sim::world::per_cell_profile::Guard::new(
+            crate::sim::world::per_cell_profile::FOOT_BODY,
+        );
         // Ares 3.0 10049280 (hook 0x4D85E4): tiberium damage first; a Foot it
         // kills leaves the whole call (0x4D8F29), Techno tail included.
         let ares = rules.ares_form();
@@ -2868,7 +2896,7 @@ mod discovery_tests {
             .register(HouseState::new(player, 0, None, true, 0, 10));
         sim.houses
             .register(HouseState::new(enemy, 1, None, false, 0, 10));
-        *sim.fog = crate::sim::vision::FogState::new(32, 32);
+        sim.fog = crate::sim::vision::FogState::new(32, 32);
         let type_ref = sim.interner.intern("TEST");
         sim.substrate
             .entities

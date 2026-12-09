@@ -468,12 +468,11 @@ fn building_object_arms(
         // Original43CD01: Begin_Mode(IDLE) precedes the common teardown.
         // Human PLACE reaches this while the child's body is Construction0.
         RadioMessage::Break => {
-            if let Some(entity) = substrate.entities.get_mut(building) {
-                entity.begin_building_body(
-                    crate::sim::building_construction::BuildingBodyMode::Idle,
-                    binary_frame as i32,
-                );
-            }
+            substrate.entities.begin_building_body(
+                building,
+                crate::sim::building_construction::BuildingBodyMode::Idle,
+                binary_frame as i32,
+            );
             let _ = techno_object_arms(
                 substrate,
                 interner,
@@ -1322,6 +1321,7 @@ fn building_dock_now(
         let _ = mission_queue_exact(
             &substrate.occupancy,
             &mut substrate.entities,
+            &mut substrate.miners,
             interner,
             &*houses,
             resolved_terrain.as_ref(),
@@ -1335,6 +1335,7 @@ fn building_dock_now(
         let _ = mission_queue_exact(
             &substrate.occupancy,
             &mut substrate.entities,
+            &mut substrate.miners,
             interner,
             &*houses,
             resolved_terrain.as_ref(),
@@ -1356,6 +1357,7 @@ fn building_dock_now(
         let _ = mission_queue_exact(
             &substrate.occupancy,
             &mut substrate.entities,
+            &mut substrate.miners,
             interner,
             &*houses,
             resolved_terrain.as_ref(),
@@ -1373,6 +1375,7 @@ fn building_dock_now(
         let _ = mission_queue_exact(
             &substrate.occupancy,
             &mut substrate.entities,
+            &mut substrate.miners,
             interner,
             &*houses,
             resolved_terrain.as_ref(),
@@ -1446,6 +1449,7 @@ fn unit_receive(
                 run_away_queue_harvest(
                     &sim.substrate.occupancy,
                     &mut sim.substrate.entities,
+                    &sim.substrate.miners,
                     &sim.interner,
                     &sim.houses,
                     sim.map.resolved_terrain.as_ref(),
@@ -1494,6 +1498,7 @@ fn unit_object_arms(
                 let _ = mission_queue_exact(
                     &substrate.occupancy,
                     &mut substrate.entities,
+                    &mut substrate.miners,
                     interner,
                     houses,
                     terrain,
@@ -2098,7 +2103,10 @@ fn run_away_unlatch(
     rules: &RuleSet,
 ) -> bool {
     let latched_harvester = substrate.entities.get(unit).is_some_and(|entity| {
-        entity.miner().is_some_and(|miner| miner.unload_active())
+        substrate
+            .miners
+            .get(unit)
+            .is_some_and(|miner| miner.unload_active())
             && interner
                 .object_type(entity.type_ref(), rules)
                 .is_some_and(|object| object.harvester || object.weeder)
@@ -2115,6 +2123,7 @@ fn run_away_unlatch(
 fn run_away_queue_harvest(
     occupancy: &OccupancyGrid,
     entities: &mut EntityStore,
+    miners: &crate::sim::miner::MinerStore,
     interner: &StringInterner,
     houses: &Houses,
     resolved_terrain: Option<&ResolvedTerrainGrid>,
@@ -2126,6 +2135,7 @@ fn run_away_queue_harvest(
     let _ = mission_queue_exact(
         occupancy,
         &mut *entities,
+        miners,
         interner,
         houses,
         resolved_terrain,
@@ -2139,6 +2149,7 @@ fn run_away_queue_harvest(
     mission_host_promote(
         occupancy,
         entities,
+        miners,
         interner,
         houses,
         resolved_terrain,
@@ -2629,6 +2640,7 @@ fn aircraft_move_here(
     let _ = mission_queue_exact(
         &sim.substrate.occupancy,
         &mut sim.substrate.entities,
+        &mut sim.substrate.miners,
         &sim.interner,
         &sim.houses,
         sim.map.resolved_terrain.as_ref(),
@@ -2694,6 +2706,7 @@ fn foot_receive(
             let response = foot_move_here(
                 &sim.substrate.occupancy,
                 &mut sim.substrate.entities,
+                &sim.substrate.miners,
                 &mut sim.substrate.call_follow_ups,
                 &sim.substrate.voxel_anims,
                 &sim.interner,
@@ -2860,6 +2873,7 @@ fn foot_object_arms(
 fn foot_move_here(
     occupancy: &OccupancyGrid,
     entities: &mut EntityStore,
+    miners: &crate::sim::miner::MinerStore,
     call_follow_ups: &mut CallFollowUps,
     voxel_anims: &VoxelAnimStore,
     interner: &StringInterner,
@@ -2899,6 +2913,7 @@ fn foot_move_here(
         let _ = mission_queue_exact(
             occupancy,
             &mut *entities,
+            miners,
             interner,
             houses,
             resolved_terrain,
@@ -2918,6 +2933,7 @@ fn foot_move_here(
         mission_host_promote(
             occupancy,
             &mut *entities,
+            miners,
             interner,
             houses,
             resolved_terrain,
@@ -3011,6 +3027,7 @@ fn foot_run_away(sim: &mut Simulation, foot: u64, rules: &RuleSet, effects: &mut
         let _ = mission_queue_exact(
             &sim.substrate.occupancy,
             &mut sim.substrate.entities,
+            &mut sim.substrate.miners,
             &sim.interner,
             &sim.houses,
             sim.map.resolved_terrain.as_ref(),
@@ -3024,6 +3041,7 @@ fn foot_run_away(sim: &mut Simulation, foot: u64, rules: &RuleSet, effects: &mut
         mission_host_promote(
             &sim.substrate.occupancy,
             &mut sim.substrate.entities,
+            &sim.substrate.miners,
             &sim.interner,
             &sim.houses,
             sim.map.resolved_terrain.as_ref(),
@@ -3038,6 +3056,7 @@ fn foot_run_away(sim: &mut Simulation, foot: u64, rules: &RuleSet, effects: &mut
         let _ = mission_queue_exact(
             &sim.substrate.occupancy,
             &mut sim.substrate.entities,
+            &mut sim.substrate.miners,
             &sim.interner,
             &sim.houses,
             sim.map.resolved_terrain.as_ref(),

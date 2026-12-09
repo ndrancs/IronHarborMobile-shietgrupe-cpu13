@@ -53,12 +53,12 @@ const CONTROLS: [(u16, Target); 19] = [
         Target::OwnerDrawButton(OwnerDrawButton::StartGame0x617),
     ),
     (
-        0x7101,
-        Target::OwnerDrawButton(OwnerDrawButton::GameOptions),
-    ),
-    (
         0x5AA,
         Target::OwnerDrawButton(OwnerDrawButton::ChooseMap0x5aa),
+    ),
+    (
+        0x7101,
+        Target::OwnerDrawButton(OwnerDrawButton::GameOptions),
     ),
     (0x7102, Target::OwnerDrawButton(OwnerDrawButton::Setups)),
     (
@@ -99,7 +99,7 @@ const COMBO: u16 = 0x7200;
 
 /// Whether control `id` is a row slot's Start or Team combo, whose short
 /// captions VERA's wide page centres as its game room does.
-pub(crate) fn is_start_or_team(id: i32) -> bool {
+pub fn is_start_or_team(id: i32) -> bool {
     let first = i32::from(COMBO);
     (first + 3 * 0x20..first + 5 * 0x20).contains(&id)
         && (id - first) % 0x20 < SKIRMISH_LONG_ROW_COUNT as i32
@@ -624,6 +624,11 @@ fn handle(
                 });
                 if let (Some(combo), Some(item)) = (combo, item) {
                     apply_combo_selection(state, combo, item);
+                    // VERA: playing again after Observer gives the map's
+                    // extra computer row back to its starts.
+                    if combo == SkirmishComboId::Side(0) {
+                        super::state::fit_rows_to_selected_map(state, maps);
+                    }
                 }
             }
             // A pointer-driven change clicks (`0x0061E6DD`); the dialog has no
@@ -699,7 +704,6 @@ pub fn route(controller: &mut DialogController, at: Pointer, x: i32, y: i32) -> 
 /// The pointer at `x`, `y` on the page's widgets, VERA's scrollbar beside
 /// the computer rows among them. Returns the cues to play and the button
 /// the user activated.
-#[allow(clippy::too_many_arguments)]
 pub fn pointer(
     controller: &mut DialogController,
     state: &mut SkirmishShellState,

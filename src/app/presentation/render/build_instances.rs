@@ -146,17 +146,12 @@ pub(super) struct SidebarInstances {
     pub label_overlay: Vec<SpriteInstance>,
     pub label_text: Vec<SpriteInstance>,
     pub text: Vec<SpriteInstance>,
-    #[cfg(feature = "phobos")]
     pub sw_sidebar_chrome: Vec<SpriteInstance>,
-    #[cfg(feature = "phobos")]
     pub sw_sidebar_cameo: Vec<SpriteInstance>,
-    #[cfg(feature = "phobos")]
+    pub sw_sidebar_darken: Vec<SpriteInstance>,
     pub sw_sidebar_gclock: Vec<SpriteInstance>,
-    #[cfg(feature = "phobos")]
     pub sw_sidebar_hover: Vec<SpriteInstance>,
-    #[cfg(feature = "phobos")]
     pub sw_sidebar_overlay: Vec<SpriteInstance>,
-    #[cfg(feature = "phobos")]
     pub sw_sidebar_text: Vec<SpriteInstance>,
     pub minimap: Vec<SpriteInstance>,
     pub viewport_rect: Vec<SpriteInstance>,
@@ -573,6 +568,12 @@ pub(super) fn build_world_instances(
         let stats = Some(&mut particle_build);
         #[cfg(not(feature = "perf"))]
         let stats = None;
+        super::building_anim_depth::constrain_tesla_body_anims(
+            input.sim,
+            input.frame,
+            &planned_objects,
+            &mut prepared_building_anims,
+        );
         particle_draws = instances::build_display_effect_instances_with_stats(
             input,
             &mut planned_objects,
@@ -2047,7 +2048,6 @@ pub(super) fn build_sidebar_instances(
             )
         })
         .unwrap_or_default();
-    #[cfg(feature = "phobos")]
     let sw_sidebar = crate::app::presentation::sw_sidebar_build::build(
         renderer,
         match_state,
@@ -2238,17 +2238,12 @@ pub(super) fn build_sidebar_instances(
         label_overlay: cameo_layers.label_overlay,
         label_text,
         text: status_text,
-        #[cfg(feature = "phobos")]
         sw_sidebar_chrome: sw_sidebar.chrome,
-        #[cfg(feature = "phobos")]
         sw_sidebar_cameo: sw_sidebar.cameo,
-        #[cfg(feature = "phobos")]
+        sw_sidebar_darken: sw_sidebar.darken,
         sw_sidebar_gclock: sw_sidebar.gclock,
-        #[cfg(feature = "phobos")]
         sw_sidebar_hover: sw_sidebar.hover,
-        #[cfg(feature = "phobos")]
         sw_sidebar_overlay: sw_sidebar.overlay,
-        #[cfg(feature = "phobos")]
         sw_sidebar_text: sw_sidebar.text,
         minimap,
         viewport_rect,

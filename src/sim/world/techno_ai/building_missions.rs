@@ -111,7 +111,6 @@ use crate::sim::combat::combat_weapon::{self, WeaponSlot};
 use crate::sim::combat::fire_error::FireError;
 use crate::sim::combat::gattling::{StageCall, is_elite};
 use crate::sim::combat::{BuildingShot, fire_coord};
-use crate::sim::game_entity::GameEntity;
 use crate::sim::intern::StringInterner;
 use crate::sim::mission::authority::LiveReadyInputProvider;
 use crate::sim::mission::{MISSION_STUB_FRAMES, MissionId, MissionType};
@@ -293,7 +292,7 @@ const SPECIAL_ANIM_SLOT: u8 = 10;
 
 ///4509D0 runs once before Techno AI. The native type/control owner decides
 /// Stage/ready, including idle and sale; neither mission steps its own clock.
-pub(super) fn update_animation(
+pub fn update_animation(
     object_placement_scope_depth: u32,
     substrate: &mut ObjectSubstrate,
     interner: &mut StringInterner,
@@ -333,11 +332,13 @@ pub(super) fn update_animation(
         crate::sim::production::archive_less_sale(rules.into(), &object.id, entity);
     let now = session.binary_frame() as i32;
     let options = session.game_options();
-    if let Some(entity) = substrate
+    if let Some((entity, stage)) = substrate
         .entities
-        .get_mut_if(id, |entity| entity.building_body_advances(now, has_turret))
+        .get_mut_if_with_stage(id, |entity, stage| {
+            entity.building_body_advances(stage, now, has_turret)
+        })
     {
-        entity.advance_building_body(now, archive_less_sale, has_turret, options);
+        entity.advance_building_body(stage, now, archive_less_sale, has_turret, options);
     }
     // 450F9E..451145, between the step and the ready admission, which it
     // does not touch.
@@ -401,11 +402,15 @@ pub(super) fn apply_queued_body(
     substrate: &mut ObjectSubstrate,
     id: u64,
 ) {
-    if let Some(entity) = substrate
+    if let Some((entity, stage)) = substrate
         .entities
-        .get_mut_if(id, GameEntity::building_body_queued)
+        .get_mut_if_with_stage(id, |entity, _| entity.building_body_queued())
     {
-        entity.apply_queued_building_body(session.binary_frame() as i32, session.game_options());
+        entity.apply_queued_building_body(
+            stage,
+            session.binary_frame() as i32,
+            session.game_options(),
+        );
     }
 }
 
@@ -536,9 +541,7 @@ fn mission_construction(
     if status == 0 {
         sim.substrate
             .entities
-            .get_mut(id)
-            .unwrap()
-            .begin_building_body(BuildingBodyMode::Construction, now as i32);
+            .begin_building_body(id, BuildingBodyMode::Construction, now as i32);
         transmit_to_contact(sim, id, RadioMessage::DockApproach, rules, &mut ctx.effects);
         let sound = sim
             .substrate
@@ -569,9 +572,9 @@ fn mission_construction(
     } else if status == 1 && entity.building_ready_latch() != 0 {
         transmit_to_contact(sim, id, RadioMessage::DockArrived, rules, &mut ctx.effects);
         transmit_to_contact(sim, id, RadioMessage::Break, rules, &mut ctx.effects);
-        if let Some(entity) = sim.substrate.entities.get_mut(id) {
-            entity.begin_building_body(BuildingBodyMode::Idle, now as i32);
-        }
+        sim.substrate
+            .entities
+            .begin_building_body(id, BuildingBodyMode::Idle, now as i32);
         sim.grand_opening(
             id,
             false,
@@ -716,6 +719,7 @@ fn mission_unload(
     let _ = mission_queue_exact(
         &sim.substrate.occupancy,
         &mut sim.substrate.entities,
+        &mut sim.substrate.miners,
         &sim.interner,
         &sim.houses,
         sim.map.resolved_terrain.as_ref(),
@@ -862,6 +866,7 @@ fn mission_factory_unload(
                 let _ = mission_queue_exact(
                     &sim.substrate.occupancy,
                     &mut sim.substrate.entities,
+                    &mut sim.substrate.miners,
                     &sim.interner,
                     &sim.houses,
                     sim.map.resolved_terrain.as_ref(),
@@ -967,9 +972,10 @@ fn mission_factory_unload(
             building_enter_idle_mode(
                 &sim.substrate.occupancy,
                 &mut sim.substrate.entities,
+                &sim.substrate.miners,
                 &sim.interner,
                 sim.object_placement_scope.depth(),
-                *sim.buildup_bypass,
+                sim.buildup_bypass,
                 &sim.houses,
                 sim.map.resolved_terrain.as_ref(),
                 sim.session.binary_frame(),
@@ -1114,6 +1120,7 @@ pub(crate) fn queue_and_commence(
     let _ = mission_queue_exact(
         &substrate.occupancy,
         &mut substrate.entities,
+        &mut substrate.miners,
         interner,
         houses,
         terrain,
@@ -1137,7 +1144,7 @@ fn rate_delay(scenario_rng: &mut SimRng, frames: i32, multiplier: i32) -> i32 {
 }
 
 /// Where [`mission_guard`] left `BuildingClass::Mission_Guard`.
-enum GuardVisit {
+pub enum GuardVisit {
     /// It returned this delay.
     Done(i32),
     /// It goes on to the reload query and the Rate tail
@@ -1148,7 +1155,7 @@ enum GuardVisit {
 
 /// `BuildingClass::Mission_Guard` (`0x004496B0`) up to the reload query
 /// (`0x00449970`).
-fn mission_guard(
+pub fn mission_guard(
     substrate: &mut ObjectSubstrate,
     interner: &StringInterner,
     terrain_objects: &TerrainObjectStore,
@@ -1226,10 +1233,11 @@ fn mission_guard(
     }
     let status = entity.mission.handler_state();
     if status == 0
-        && let Some(entity) = substrate.entities.get_mut(id)
+        && let Some((entity, stage)) = substrate.entities.get_mut_with_stage(id)
     {
         // `0x0044995D..0x00449966`: the idle body, then status 1.
         entity.begin_building_body(
+            stage,
             crate::sim::building_construction::BuildingBodyMode::Idle,
             session.binary_frame() as i32,
         );
@@ -1292,6 +1300,7 @@ fn mission_guard(
                 let _ = mission_queue_exact(
                     &substrate.occupancy,
                     &mut substrate.entities,
+                    &mut substrate.miners,
                     interner,
                     houses,
                     map.resolved_terrain.as_ref(),
@@ -1334,7 +1343,7 @@ fn mission_guard(
 
 /// `BuildingClass::Mission_Guard`'s tail (`0x00449970..0x00449A36`): the
 /// reload query, then the Rate draw.
-fn mission_guard_rate_tail(
+pub fn mission_guard_rate_tail(
     substrate: &mut ObjectSubstrate,
     interner: &StringInterner,
     terrain_objects: &TerrainObjectStore,
@@ -1404,6 +1413,7 @@ fn mission_guard_rate_tail(
             let _ = mission_queue_exact(
                 &substrate.occupancy,
                 &mut substrate.entities,
+                &mut substrate.miners,
                 interner,
                 houses,
                 map.resolved_terrain.as_ref(),
@@ -1507,7 +1517,7 @@ fn mission_attack(
 /// which answers `None`;
 /// otherwise SelectWeapon (`0x0044AFF2`) and `+0x6DD = 1` (`0x0044B008`),
 /// answering the target and weapon.
-fn attack_prelude(
+pub fn attack_prelude(
     substrate: &mut ObjectSubstrate,
     interner: &StringInterner,
     terrain_objects: &TerrainObjectStore,
@@ -1542,6 +1552,7 @@ fn attack_prelude(
         planning_enter_idle(
             &substrate.occupancy,
             &mut substrate.entities,
+            &substrate.miners,
             interner,
             session,
             houses,
@@ -1585,7 +1596,7 @@ fn attack_prelude(
 
 /// Mission_Attack's arm for GetFireError's `code` (the table at
 /// `0x0044B728`): its actions, then its return.
-fn attack_arm(
+pub fn attack_arm(
     sim: &mut Simulation,
     id: u64,
     rules: &RuleSet,
@@ -1655,6 +1666,7 @@ fn attack_arm(
             planning_enter_idle(
                 &sim.substrate.occupancy,
                 &mut sim.substrate.entities,
+                &sim.substrate.miners,
                 &sim.interner,
                 &sim.session,
                 &sim.houses,
@@ -1911,8 +1923,8 @@ fn gattling_step(
     }
     let Some(ticks) = substrate
         .entities
-        .get(id)
-        .map(|entity| entity.mission.ai_counter() as i32)
+        .mission_ai_counter(id)
+        .map(|count| count as i32)
     else {
         return false;
     };
@@ -1973,7 +1985,7 @@ fn advance_turret_anim(substrate: &mut ObjectSubstrate, id: u64) {
 ///   shot (`0x0043FEE9..0x0043FF67`: `Frame - LastFireFrame`, signed, whatever
 ///   the target), then `+0x148` again while the value is above 0
 ///   (`0x0043FF6C..0x0043FF8B`).
-pub(super) fn gattling_idle(
+pub fn gattling_idle(
     interner: &StringInterner,
     session: &ScenarioSession,
     substrate: &mut ObjectSubstrate,
@@ -2786,7 +2798,7 @@ fn aim_turret(
 /// (`vt+0x3AC`, `0x006F7780`) is dropped; an aircraft only while it is low
 /// (`AircraftClass 0x0041B980`, the V3 and Dreadnought rockets asking their
 /// locomotor: [`crate::sim::movement::air_movement::is_low_flying`]).
-pub(super) fn range_drop(
+pub fn range_drop(
     occupancy: &OccupancyGrid,
     entities: &EntityStore,
     bombs: &crate::sim::bomb::BombList,
@@ -2887,7 +2899,7 @@ pub(super) fn range_drop(
 /// (vt+0x3AC), including its overlay line-of-fire checks. Other objects
 /// admit every target here.
 ///
-pub(crate) fn building_admits_target(
+pub fn building_admits_target(
     occupancy: &OccupancyGrid,
     entities: &EntityStore,
     bombs: &crate::sim::bomb::BombList,
@@ -3025,16 +3037,8 @@ impl crate::sim::world::ObjectSubstrate {
 }
 
 #[cfg(all(test, tests_sim_world_techno))]
-#[path = "building_missions_tests.rs"]
-mod tests;
-
-#[cfg(all(test, tests_sim_world_techno))]
 #[path = "prism_support_tests.rs"]
 mod prism_tests;
-
-#[cfg(all(test, tests_sim_world_techno))]
-#[path = "building_gattling_tests.rs"]
-mod gattling_tests;
 
 #[cfg(all(test, tests_sim_world_techno))]
 #[path = "building_construction_tests.rs"]

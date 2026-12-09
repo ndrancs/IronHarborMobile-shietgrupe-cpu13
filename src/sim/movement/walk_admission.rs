@@ -115,7 +115,7 @@ impl Simulation {
         if tube? {
             return Ok(None);
         }
-        #[cfg(test)]
+        #[cfg(any(test, feature = "test-support"))]
         self.export_bridge_engineer_entry_inputs(id, rules, "walk-prehead");
         let actor = self
             .substrate
@@ -184,7 +184,7 @@ impl Simulation {
             self.object_placement_scope_depth(),
             &self.substrate.occupancy,
             &self.substrate.raw_cell_occupation,
-            &self.substrate.entities,
+            &self.substrate.entities, &self.substrate.slave_managers,
             &self.interner,
             &self.terrain_objects,
             &self.session,

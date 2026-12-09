@@ -27,6 +27,8 @@ VERA20K 由玩家打造、为玩家而做，项目的方向由玩家说了算。
 
 遇到问题？请看[帮助页面](https://vera20k.org/zh/help)。
 
+想在 Android 手机或平板（64 位 ARM）上玩？从 v0.4.8 起，可以在 [Android 版发布页](https://github.com/YuriPlanet/vera20k-shell/releases)下载 APK。
+
 想在 Nintendo Switch 上玩？可以试试 chumenzuoguai 制作的非官方[自制软件移植版](https://gitee.com/chumenzuoguai/vera20k-switch/releases)。
 
 想在鸿蒙电脑上玩？可以试试 IChuJianI 制作的非官方 [HRA20K 移植版](https://github.com/IChuJianI/HRA20K/releases)。
@@ -60,6 +62,15 @@ VERA20K 由玩家打造、为玩家而做，项目的方向由玩家说了算。
 箭头表示数据流向：
 
 ![应用层向模拟层发送指令并接收世界状态，再向渲染层发送绘制数据。](../images/architecture.zh-CN.png)
+
+### 引擎与平台壳
+
+本仓库是引擎。对每个平台，它只包含 Rust 入口和与平台桥接的原生一侧，不包含平台应用。平台壳负责把引擎做成应用：平台工程、引擎调用的平台语言代码（Kotlin、Swift、ArkTS 等）、图标等应用素材、打包、签名和应用发布。
+
+- [vera20k-shell](https://github.com/YuriPlanet/vera20k-shell) 存放官方的各平台壳：目前是 Android，iOS、鸿蒙、Nintendo Switch 和 ARM Linux 在计划中。
+- 其他嵌入引擎的应用（例如 VERA20K 启动器的 Android 版）是各自独立的壳，直接基于本仓库构建。
+
+Windows、macOS 和 Linux 的桌面安装包目前仍在本仓库构建。
 
 ## 编译与运行
 
@@ -130,15 +141,16 @@ VERA20K 默认使用《尤里的复仇》原版规则。你可以在 **Options**
 <p>
   <img src="../images/cnc-vietnam.webp" width="64" height="64" align="left" alt="Command &amp; Conquer Vietnam (YouTube)">
   Command &amp; Conquer Vietnam 频道介绍了 VERA20K。<br>
-  <a href="https://www.youtube.com/watch?v=njpQRCTZ_MY">Arctic Circle 30：1 对 29 个冷酷 AI</a><br>
-  <a href="https://www.youtube.com/watch?v=7r_z_7w0InA&amp;t=1440s">Survival Fortress 5.0</a><br>
+  <a href="https://www.youtube.com/watch?v=njpQRCTZ_MY">Arctic Circle 30：1 对 29 个冷酷 AI</a>&nbsp;·
+  <a href="https://www.youtube.com/watch?v=7r_z_7w0InA&amp;t=1440s">Survival Fortress 5.0</a>&nbsp;·
   <a href="https://www.youtube.com/watch?v=wHDX_ixacF0&amp;t=329s">FlyingZ Elite Survival Map</a><br clear="all">
 </p>
 
 <p>
-  <img src="../images/haojun0823.webp" width="64" height="64" align="left" alt="HaoJun Yang">
-  HaoJun Yang 频道介绍了 VERA20K。<br>
-  <a href="https://www.youtube.com/watch?v=ucz-EiMeW88">在 VERA20K 0.41 中玩《红色警戒 2》</a><br clear="all">
+  <img src="../images/haojun0823.webp" width="64" height="64" align="left" alt="HaoJun0823">
+  HaoJun0823 频道介绍了 VERA20K。<br>
+  <a href="https://www.youtube.com/watch?v=ucz-EiMeW88">在 VERA20K 0.41 中玩《红色警戒 2》</a>&nbsp;·
+  <a href="https://www.youtube.com/watch?v=VSY0hmheC1Y">下载与安装指南及常见问题</a><br clear="all">
 </p>
 
 ## 地图编辑器

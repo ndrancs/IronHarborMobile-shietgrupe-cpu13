@@ -251,11 +251,11 @@ impl Default for HouseStrategyEmergencyState {
 }
 
 impl HouseStrategyEmergencyState {
-    pub(crate) const fn mode(&self) -> i32 {
+    pub const fn mode(&self) -> i32 {
         self.mode
     }
 
-    pub(crate) const fn all_to_hunt_bias(&self) -> bool {
+    pub const fn all_to_hunt_bias(&self) -> bool {
         self.all_to_hunt_bias
     }
 
@@ -323,7 +323,7 @@ impl HouseStrategyEmergencyState {
     /// Trigger action9 (6DEAFF) and Team script30 (6E99E5) write only
     /// House+250=4; the existing strategy timer and eventual FireSale/Hunt
     /// remain untouched.
-    pub(crate) fn set_state_four(&mut self) {
+    pub fn set_state_four(&mut self) {
         self.mode = 4;
     }
 
@@ -1031,8 +1031,22 @@ pub struct HouseState {
     /// incremental rounding/clamping and diplomacy history.
     #[serde(default)]
     spatial_threat: crate::sim::house_threat::HouseSpatialThreat,
+    /// Transient monotonic counter bumped on every `spatial_threat` mutation
+    /// so pass-scoped `ThreatPrecheckMemo` caches invalidate automatically.
+    /// Never saved or hashed.
+    #[serde(skip)]
+    spatial_threat_generation: u64,
     #[serde(default)]
     super_weapon_targets: HouseSuperWeaponTargets,
+    /// Phobos `HouseExt::ForceOnlyTargetHouseEnemyMode`: `None` is native
+    /// `-1` (disabled), `Some(0..=2)` forces false/true/random for Phobos'
+    /// attack actions. Appended after the legacy save fields so old saves
+    /// default both values.
+    #[serde(default)]
+    force_only_target_house_enemy_mode: Option<i32>,
+    /// The resolved boolean of the mode above; mode 2 stores its draw.
+    #[serde(default)]
+    force_only_target_house_enemy: bool,
 }
 
 /// The super weapon targeting state a House keeps: where its nuclear missile flies
@@ -1156,6 +1170,31 @@ impl HouseState {
         self.enemy_house = None;
     }
 
+    /// Phobos `HouseExt::SetForceOnlyTargetHouseEnemy`: invalid modes disable
+    /// the force; mode 2 stores the caller's random draw.
+    pub(crate) fn set_force_only_target_house_enemy(
+        &mut self,
+        mode: Option<i32>,
+        random_value: bool,
+    ) {
+        let mode = mode.filter(|mode| (0..=2).contains(mode));
+        self.force_only_target_house_enemy_mode = mode;
+        self.force_only_target_house_enemy = match mode {
+            Some(0) => false,
+            Some(1) => true,
+            Some(2) => random_value,
+            _ => false,
+        };
+    }
+
+    pub const fn force_only_target_house_enemy_mode(&self) -> Option<i32> {
+        self.force_only_target_house_enemy_mode
+    }
+
+    pub const fn force_only_target_house_enemy(&self) -> bool {
+        self.force_only_target_house_enemy
+    }
+
     /// UpdateAngerNodes' node update: `delta` joins the peer's grudge,
     /// creating the node unless `delta` is zero.
     pub(crate) fn add_anger(&mut self, peer: InternedId, delta: i32) {
@@ -1165,7 +1204,7 @@ impl HouseState {
         }
     }
 
-    pub(crate) fn has_scouted_house(&self, peer: InternedId) -> bool {
+    pub fn has_scouted_house(&self, peer: InternedId) -> bool {
         self.scouted_houses.contains(&peer)
     }
 
@@ -1340,7 +1379,7 @@ impl HouseState {
 
     /// The House factors TechnoType `Cost_Of` (`0x00711F00`) reads: its
     /// country's `Cost*Mult=` and its FactoryPlant products.
-    pub(crate) fn cost_factors(&self) -> crate::rules::ruleset::HouseCostFactors {
+    pub fn cost_factors(&self) -> crate::rules::ruleset::HouseCostFactors {
         crate::rules::ruleset::HouseCostFactors {
             country: self.country_cost_mults.0,
             factory_plant: self.base_projection.factory_plant_factors(),
@@ -1360,7 +1399,7 @@ impl HouseState {
         &mut self.base_projection
     }
 
-    pub(crate) fn economy_mut(&mut self) -> &mut Economy {
+    pub fn economy_mut(&mut self) -> &mut Economy {
         &mut self.economy
     }
 
@@ -1794,7 +1833,7 @@ impl HouseState {
     }
 
     /// VERA AI's commander state (docs/en/vera-ai.md).
-    pub(crate) fn vera_commander(&self) -> Option<&crate::sim::vera_commander::CommanderState> {
+    pub fn vera_commander(&self) -> Option<&crate::sim::vera_commander::CommanderState> {
         self.vera_commander.as_deref()
     }
 
@@ -1830,7 +1869,7 @@ impl HouseState {
     /// ([`CommanderState::delay_first_think`]).
     ///
     /// [`CommanderState::delay_first_think`]: crate::sim::vera_commander::CommanderState::delay_first_think
-    pub(crate) fn play_ai_profile(
+    pub fn play_ai_profile(
         &mut self,
         profile: crate::rules::vera_ai::AiProfile,
         rules: &crate::rules::ruleset::RuleSet,
@@ -1912,7 +1951,7 @@ impl HouseState {
         })
     }
 
-    pub(crate) const fn base_projection(&self) -> &crate::sim::world::HouseBaseState {
+    pub const fn base_projection(&self) -> &crate::sim::world::HouseBaseState {
         &self.base_projection
     }
 
@@ -2026,7 +2065,7 @@ impl HouseState {
     /// CreateHouses688072/688238. The original copies at most20 narrow bytes;
     /// parsed INI names use one widened scalar per native byte. No case/space
     /// normalization or mutable human/owner classification chooses this name.
-    pub(crate) fn initialize_scenario_name(&mut self, name: &str) {
+    pub fn initialize_scenario_name(&mut self, name: &str) {
         assert!(
             self.native_scenario_name.is_none(),
             "fresh House name installed once"
@@ -2374,7 +2413,7 @@ impl HouseState {
     /// (`0x00446382..0x004463B4`) and the arrival half of `ChangeOwner`
     /// (`0x00448B0A..`): a plain 32-bit add of the built type's
     /// `InfantryGainSelfHeal` / `UnitsGainSelfHeal`, with no clamp.
-    pub(crate) fn grant_self_heal(&mut self, infantry: i32, units: i32) {
+    pub fn grant_self_heal(&mut self, infantry: i32, units: i32) {
         self.self_heal_infantry = self.self_heal_infantry.wrapping_add(infantry);
         self.self_heal_units = self.self_heal_units.wrapping_add(units);
     }
@@ -2383,7 +2422,7 @@ impl HouseState {
     /// `0x004459E0`) and the departure half of `ChangeOwner`
     /// (`0x00448AFC..0x00448B04`, `0x00448B3E..0x00448B46`): subtract, then
     /// raise a negative count to zero.
-    pub(crate) fn revoke_self_heal(&mut self, infantry: i32, units: i32) {
+    pub fn revoke_self_heal(&mut self, infantry: i32, units: i32) {
         self.self_heal_infantry = self.self_heal_infantry.wrapping_sub(infantry).max(0);
         self.self_heal_units = self.self_heal_units.wrapping_sub(units).max(0);
     }
@@ -2535,7 +2574,7 @@ impl HouseState {
 
     /// The module `BuildTimeMultiplier` a build's time is scaled by, raw
     /// `fixed` (Q16.16): 1.0 without one.
-    pub(crate) fn module_build_time_factor(&self) -> i64 {
+    pub fn module_build_time_factor(&self) -> i64 {
         self.module_build_time.unwrap_or(1 << 16)
     }
 
@@ -2552,11 +2591,11 @@ impl HouseState {
         self.tech_recheck = true;
     }
 
-    pub(crate) fn take_tech_recheck(&mut self) -> bool {
+    pub fn take_tech_recheck(&mut self) -> bool {
         std::mem::take(&mut self.tech_recheck)
     }
 
-    pub(crate) fn tech_recheck_pending(&self) -> bool {
+    pub fn tech_recheck_pending(&self) -> bool {
         self.tech_recheck
     }
 
@@ -2849,6 +2888,7 @@ impl HouseState {
 
     pub(crate) fn configure_spatial_threat_grid(&mut self, grid: crate::map::cell_index::CellGrid) {
         self.spatial_threat.configure(grid);
+        self.spatial_threat_generation = self.spatial_threat_generation.wrapping_add(1);
     }
 
     pub(crate) fn spatial_threat_values(&self) -> &[i32] {
@@ -2864,19 +2904,24 @@ impl HouseState {
         self.spatial_threat.at_padded_index(index)
     }
 
-    /// `ares` is the caller's `rules.ares_form()`, for the index the writers
-    /// take (`HouseSpatialThreat::caller_index`).
-    pub(crate) fn adjust_spatial_threat(
-        &mut self,
-        cell: (i16, i16),
-        delta: i32,
-        ares: bool,
-    ) -> Result<(), String> {
-        self.spatial_threat.adjust(cell, delta, ares)
+    /// Monotonic counter bumped on every `spatial_threat` mutation on this
+    /// House (transient, never saved or hashed).
+    #[inline]
+    pub(crate) fn spatial_threat_generation(&self) -> u64 {
+        self.spatial_threat_generation
     }
 
-    pub(crate) fn clear_spatial_threat(&mut self) {
+    /// `ares` is the caller's `rules.ares_form()`, for the index the writers
+    /// take (`HouseSpatialThreat::caller_index`). An off-grid kernel is
+    /// skipped ([`crate::sim::house_threat::HouseSpatialThreat`]'s `adjust`).
+    pub fn adjust_spatial_threat(&mut self, cell: (i16, i16), delta: i32, ares: bool) {
+        self.spatial_threat.adjust(cell, delta, ares);
+        self.spatial_threat_generation = self.spatial_threat_generation.wrapping_add(1);
+    }
+
+    pub fn clear_spatial_threat(&mut self) {
         self.spatial_threat.clear();
+        self.spatial_threat_generation = self.spatial_threat_generation.wrapping_add(1);
     }
     /// The HouseType this House was made from (HouseClass `+0x34`): its
     /// `Country=`, else its own name, which a map House shares with its type.
@@ -3066,7 +3111,7 @@ impl HouseState {
     /// The house's entry of a per-difficulty Rules vector, indexed by
     /// `+0x184` (hardest first). Native reads past a short vector's end;
     /// VERA reads 0 there (retail vectors hold three entries).
-    pub(crate) fn difficulty_value(&self, values: &[i32]) -> i32 {
+    pub fn difficulty_value(&self, values: &[i32]) -> i32 {
         values
             .get(self.difficulty.table_index())
             .copied()
@@ -3091,7 +3136,7 @@ impl HouseState {
     /// (`+0x5494`) unless it is the empty cell `(0, 0)` (`0xA8EF98`, zeroed
     /// by its static initializer `0x004F50A0`), else the primary (`+0x5490`,
     /// `(0, 0)` while unset); `(0, 0)` is none.
-    pub(crate) fn base_origin(&self) -> (u16, u16) {
+    pub fn base_origin(&self) -> (u16, u16) {
         if self.alternate_base_center != (0, 0) {
             self.alternate_base_center
         } else {
@@ -3109,7 +3154,7 @@ impl HouseState {
 
     /// Read-only snapshot of the four independent activation bytes. HouseState
     /// owns all runtime writes; consumers cannot replace the retained block.
-    pub(crate) const fn ai_activation(&self) -> HouseAiActivationLatches {
+    pub const fn ai_activation(&self) -> HouseAiActivationLatches {
         self.ai_activation
     }
 
@@ -3129,7 +3174,7 @@ impl HouseState {
     }
 
     #[cfg(any(test, feature = "test-support"))]
-    pub(crate) fn set_ai_activation_for_test(&mut self, latches: HouseAiActivationLatches) {
+    pub fn set_ai_activation_for_test(&mut self, latches: HouseAiActivationLatches) {
         self.ai_activation = latches;
     }
 
@@ -3220,8 +3265,8 @@ impl HouseState {
     }
 
     /// Read the sole House+298 countdown in the native signed frame domain.
-    #[cfg(test)]
-    pub(crate) const fn outcome_timer(&self) -> CdTimer {
+    #[cfg(any(test, feature = "test-support"))]
+    pub const fn outcome_timer(&self) -> CdTimer {
         self.allow_win_timer
     }
 
@@ -3354,6 +3399,8 @@ impl HouseState {
             grudge_scores: BTreeMap::new(),
             scouted_houses: BTreeSet::new(),
             enemy_house: None,
+            force_only_target_house_enemy_mode: None,
+            force_only_target_house_enemy: false,
             waypoint_edge: 0,
             stats: MatchStatistics::default(),
             building_capture_notified: false,
@@ -3382,6 +3429,7 @@ impl HouseState {
             repair_start_latch: false,
             repair_latch_timer: CdTimer::started(0, 0),
             spatial_threat: Default::default(),
+            spatial_threat_generation: 0,
             super_weapon_targets: HouseSuperWeaponTargets::default(),
         }
     }
@@ -3392,7 +3440,7 @@ impl crate::sim::world::Simulation {
     /// internal House identity. Only fully initialized scenario Houses take
     /// this path; generated preconsumed and partial diagnostic rows retain
     /// their explicit internal-key projection in the map constructor owner.
-    pub(crate) fn scenario_house_named(houses: &Houses, requested: &str) -> Option<InternedId> {
+    pub fn scenario_house_named(houses: &Houses, requested: &str) -> Option<InternedId> {
         let index = crate::map::houses::find_house_index(
             houses.order().iter().map(|owner| {
                 houses
@@ -3445,7 +3493,7 @@ pub struct MatchStatistics {
 mod statistics_tests;
 
 impl MatchStatistics {
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-support"))]
     pub const fn units_killed(&self) -> u32 {
         self.units_killed
     }

@@ -12,6 +12,7 @@ pub(in crate::sim) use construction::TypeProjectionWrite;
 pub(crate) use construction::{CrushableFacts, MoverFacts, TypeFacts};
 
 use crate::sim::house_tracking::HouseTracking;
+use crate::sim::miner::{Miner, MinerConfig, miner_kind_for_object};
 use crate::sim::world::FrameEffects;
 use std::collections::BTreeMap;
 use std::fmt;
@@ -97,7 +98,7 @@ use crate::sim::world::spotlight::set_spotlight_behavior;
 use crate::sim::world::world_spawn::construction::construct_resolved_runtime_techno;
 use crate::sim::world::world_spawn::construction::construct_runtime_techno;
 use crate::util::fixed_math::SimFixed;
-pub(crate) use construction::entity_object_type;
+pub use construction::entity_object_type;
 pub(crate) use construction::is_evacuation_civilian;
 
 #[derive(Clone, Copy)]
@@ -1091,6 +1092,7 @@ fn constructed_upgrade_host(
     occupancy: &OccupancyGrid,
     raw_occupation: &RawCellOccupationGrid,
     entities: &EntityStore,
+    slave_managers: &crate::sim::slave_manager::SlaveManagerStore,
     interner: &StringInterner,
     terrain_objects: &TerrainObjectStore,
     session: &ScenarioSession,
@@ -1128,6 +1130,7 @@ fn constructed_upgrade_host(
             occupancy,
             raw_occupation,
             entities,
+            slave_managers,
             interner,
             terrain_objects,
             session,
@@ -1251,6 +1254,7 @@ fn commit_map_placement_mission(
     let _ = mission_queue_exact(
         &substrate.occupancy,
         &mut substrate.entities,
+        &mut substrate.miners,
         interner,
         houses,
         terrain,
@@ -1265,6 +1269,7 @@ fn commit_map_placement_mission(
         && !mission_ready_to_commence(
             &substrate.occupancy,
             &substrate.entities,
+            &substrate.miners,
             interner,
             houses,
             terrain,
@@ -1290,9 +1295,10 @@ impl Simulation {
         building_enter_idle_mode(
             &self.substrate.occupancy,
             &mut self.substrate.entities,
+            &self.substrate.miners,
             &self.interner,
             self.object_placement_scope.depth(),
-            *self.buildup_bypass,
+            self.buildup_bypass,
             &self.houses,
             self.map.resolved_terrain.as_ref(),
             self.session.binary_frame(),
@@ -1313,9 +1319,10 @@ impl Simulation {
 /// body and queues Guard (`0x0044D6DC..0x0044D6F1`). Neither commences,
 /// and native returns false on both arms. Native execution:
 /// `tools/spatial_oracle/building_guard_attack.json` (`unlimbo` rows).
-pub(crate) fn building_enter_idle_mode(
+pub fn building_enter_idle_mode(
     occupancy: &OccupancyGrid,
     entities: &mut EntityStore,
+    miners: &crate::sim::miner::MinerStore,
     interner: &StringInterner,
     object_placement_scope_depth: u32,
     buildup_bypass: bool,
@@ -1337,13 +1344,12 @@ pub(crate) fn building_enter_idle_mode(
         (BuildingBodyMode::Idle, MissionType::Guard)
     };
     let now = binary_frame;
-    if let Some(entity) = entities.get_mut(stable_id) {
-        entity.begin_building_body(body, now as i32);
-    }
+    entities.begin_building_body(stable_id, body, now as i32);
     let mission = crate::sim::mission::MissionId::from_known(mission);
     let _ = mission_queue_exact(
         occupancy,
         entities,
+        miners,
         interner,
         houses,
         terrain,
@@ -2014,7 +2020,7 @@ impl Simulation {
     /// object, without repeating its constructor draw, manager initialization
     /// or Add_Tracking. Failure restores this same identity to limbo so a
     /// caller may try another coordinate.
-    pub(crate) fn reveal_constructed_object_at_height(
+    pub fn reveal_constructed_object_at_height(
         &mut self,
         stable_id: u64,
         rx: u16,
@@ -2182,6 +2188,7 @@ impl Simulation {
             &self.substrate.occupancy,
             &self.substrate.raw_cell_occupation,
             &self.substrate.entities,
+            &self.substrate.slave_managers,
             &self.interner,
             &self.terrain_objects,
             &self.session,
@@ -2256,6 +2263,7 @@ impl Simulation {
             &self.substrate.occupancy,
             &self.substrate.raw_cell_occupation,
             &mut self.substrate.entities,
+            &mut self.substrate.slave_managers,
             &self.interner,
             &self.terrain_objects,
             &self.session,
@@ -2756,9 +2764,16 @@ impl Simulation {
         substrate.entities.insert_with_hot(ge, hot);
         substrate.import_capture_manager_cache(stable_id);
         substrate.import_spawn_manager_cache(stable_id);
-        substrate.import_slave_manager_cache(stable_id);
         substrate.import_cloak_cache(stable_id);
-        substrate.import_miner_cache(stable_id);
+        if let Some(object) = obj
+            && let Some(kind) = miner_kind_for_object(object)
+        {
+            let storage = object.storage.max(0) as u16;
+            substrate.install_miner_record(
+                stable_id,
+                Miner::new(kind, &MinerConfig::default(), storage),
+            );
+        }
         // Phobos TechnoExt::InitializeState, hook 0x006F42F7: every Foot
         // requests the owner's existing tech-tree tail for Aux/NegTechnos.
         #[cfg(feature = "phobos")]
@@ -2959,6 +2974,7 @@ impl Simulation {
             &self.substrate.occupancy,
             &self.substrate.raw_cell_occupation,
             &self.substrate.entities,
+            &self.substrate.slave_managers,
             &self.interner,
             &self.terrain_objects,
             &self.session,
@@ -3033,6 +3049,7 @@ impl Simulation {
             &self.substrate.occupancy,
             &self.substrate.raw_cell_occupation,
             &mut self.substrate.entities,
+            &mut self.substrate.slave_managers,
             &self.interner,
             &self.terrain_objects,
             &self.session,
@@ -3089,9 +3106,9 @@ impl Simulation {
                 // building that is already idle, whose Begin_Mode only queued
                 // it. Trigger: every map building and convenience spawn.
                 // Effect on the body: none (same mode, same frame).
-                if let Some(entity) = self.substrate.entities.get_mut(stable_id) {
-                    entity.initialize_building_idle_body(self.session.binary_frame() as i32);
-                }
+                self.substrate
+                    .entities
+                    .initialize_building_idle_body(stable_id, self.session.binary_frame() as i32);
                 // BuildingUnlimbo440D25..440D6C lights a campaign building or
                 // discovers it for Player, and 440E5C..440E76 discovers it for
                 // an AI owner: the Unlimbo above already ran both through the
@@ -3118,6 +3135,7 @@ pub(crate) fn unlimbo_class_entry(
     occupancy: &OccupancyGrid,
     raw_occupation: &RawCellOccupationGrid,
     entities: &mut EntityStore,
+    slave_managers: &crate::sim::slave_manager::SlaveManagerStore,
     interner: &StringInterner,
     terrain_objects: &TerrainObjectStore,
     session: &ScenarioSession,
@@ -3163,6 +3181,7 @@ pub(crate) fn unlimbo_class_entry(
             occupancy,
             raw_occupation,
             &*entities,
+            slave_managers,
             interner,
             terrain_objects,
             session,
@@ -3200,6 +3219,7 @@ fn constructor_unlimbo_placement(
     occupancy: &OccupancyGrid,
     raw_occupation: &RawCellOccupationGrid,
     entities: &EntityStore,
+    slave_managers: &crate::sim::slave_manager::SlaveManagerStore,
     interner: &StringInterner,
     terrain_objects: &TerrainObjectStore,
     session: &ScenarioSession,
@@ -3263,6 +3283,7 @@ fn constructor_unlimbo_placement(
             occupancy,
             raw_occupation,
             entities,
+            slave_managers,
             interner,
             terrain_objects,
             session,
@@ -3290,6 +3311,7 @@ fn constructor_unlimbo_placement(
                     occupancy,
                     raw_occupation,
                     entities,
+                    slave_managers,
                     interner,
                     terrain_objects,
                     session,
@@ -3323,6 +3345,7 @@ fn constructor_unlimbo_placement(
         occupancy,
         raw_occupation,
         entities,
+        slave_managers,
         interner,
         terrain_objects,
         session,
@@ -3908,6 +3931,7 @@ impl Simulation {
             crate::sim::mcv_deploy::queue_guard(
                 &self.substrate.occupancy,
                 &mut self.substrate.entities,
+                &self.substrate.miners,
                 &self.interner,
                 &self.houses,
                 self.map.resolved_terrain.as_ref(),
@@ -3964,6 +3988,7 @@ impl Simulation {
             crate::sim::mcv_deploy::queue_guard(
                 &self.substrate.occupancy,
                 &mut self.substrate.entities,
+                &self.substrate.miners,
                 &self.interner,
                 &self.houses,
                 self.map.resolved_terrain.as_ref(),
@@ -4308,7 +4333,7 @@ impl Simulation {
             new_sid,
             rules,
         );
-        *self.mission_spawned_entities = true;
+        self.mission_spawned_entities = true;
         if recalc_context.is_some() {
             // The new Building's committed north-west anchor is the native
             // `+0x9C/+0xA0` source. This bounded write order is load-bearing:

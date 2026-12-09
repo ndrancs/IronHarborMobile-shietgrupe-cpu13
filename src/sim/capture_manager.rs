@@ -201,7 +201,7 @@ impl Clone for CaptureManagerState {
 /// World-owned controller managers. The entity's manager box is a derived
 /// read/save cache; this table is the only gameplay writer.
 #[derive(Debug, Clone, Default)]
-pub(crate) struct CaptureManagerStore {
+pub struct CaptureManagerStore {
     records: BTreeMap<u64, CaptureManagerState>,
 }
 
@@ -758,6 +758,18 @@ impl MindControlLink {
     /// or the Dominator's permanent control (`+0x2C4`).
     pub fn is_mind_controlled(&self) -> bool {
         self.controller.is_some() || self.permanent
+    }
+
+    /// Whether a ring anim (`+0x2C8`) is attached, whose visibility the
+    /// disguise update sets ([`update_disguise_ring_visibility`]).
+    pub(crate) fn has_ring_anim(&self) -> bool {
+        self.ring_anim.is_some()
+    }
+
+    /// Tests: hold `anim` as the ring anim (`+0x2C8`) without spawning it.
+    #[cfg(test)]
+    pub(crate) fn set_ring_anim_for_test(&mut self, anim: Option<AnimId>) {
+        self.ring_anim = anim;
     }
 
     /// `+0x2C0` MindControlledBy alone, which the deploy and repack tests
@@ -2824,6 +2836,7 @@ pub(crate) fn decide_unit_fate_tail(
         let _ = mission_queue_exact(
             &substrate.occupancy,
             &mut substrate.entities,
+            &mut substrate.miners,
             interner,
             &*houses,
             map.resolved_terrain.as_ref(),
@@ -2887,6 +2900,7 @@ pub(crate) fn decide_unit_fate_tail(
             &substrate.occupancy,
             &substrate.raw_cell_occupation,
             &mut substrate.entities,
+            &mut substrate.slave_managers,
             &mut substrate.call_follow_ups,
             &substrate.voxel_anims,
             interner,
@@ -2958,6 +2972,7 @@ pub(crate) fn decide_unit_fate_tail(
     let _ = mission_queue_exact(
         &substrate.occupancy,
         &mut substrate.entities,
+        &mut substrate.miners,
         interner,
         &*houses,
         map.resolved_terrain.as_ref(),

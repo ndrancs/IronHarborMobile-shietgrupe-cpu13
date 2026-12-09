@@ -89,9 +89,32 @@ impl RuleSet {
         rules.npatch = npatch_inputs.decide(npatch_global, &reads);
         rules.npatch_fixes = npatch_inputs.fixes(npatch_global);
         rules.clear_npatch_superweapon_actions();
+        if !rules.phobos {
+            rules.clear_phobos_locomotor_aliases();
+        }
         rules.reads_ares_way = processed.native_registry_state().reads_ares_way();
         rules.apply_ra2(crate::util::ra2_launch::enabled());
         Ok(rules)
+    }
+
+    /// A Phobos semantic `Locomotor=` alias is parsed in every build so the
+    /// switch can see it. If the setting, `[General] Phobos=no` or the absence
+    /// of any other Phobos input keeps Phobos off, the alias has no effect:
+    /// restore the type constructor's Teleport seed. Braced CLSIDs never carry
+    /// the flag and keep their value.
+    fn clear_phobos_locomotor_aliases(&mut self) {
+        for object in &mut self.object_list {
+            if object.locomotor_alias {
+                object.locomotor = crate::rules::locomotor_type::DEFAULT_INSTALLED_KIND;
+                object.locomotor_alias = false;
+            }
+        }
+        for warhead in &mut self.warhead_types {
+            if warhead.locomotor_alias {
+                warhead.locomotor = crate::rules::locomotor_type::DEFAULT_INSTALLED_KIND;
+                warhead.locomotor_alias = false;
+            }
+        }
     }
 
     /// A patch action name that survives in a game where NPatch does not play
@@ -124,7 +147,7 @@ impl RuleSet {
 
     /// Test-only: play this game in RA2 Mode, or not, as a load would decide.
     #[cfg(any(test, feature = "test-support"))]
-    pub(crate) fn set_ra2_for_test(&mut self, ra2: bool) {
+    pub fn set_ra2_for_test(&mut self, ra2: bool) {
         self.apply_ra2(ra2);
     }
 
@@ -938,7 +961,7 @@ impl RuleSet {
     }
 
     /// Set the ordered list and its per-building membership together.
-    pub(in crate::rules) fn set_build_const_types(&mut self, ids: &[String]) {
+    pub fn set_build_const_types(&mut self, ids: &[String]) {
         self.build_const_types = self.ids_with_objects(ids, ObjectCategory::Building);
         for object in &mut self.object_list {
             object.build_const_eligible = false;
@@ -1599,7 +1622,6 @@ impl RuleSet {
                 crate::rules::digital_display::DigitalDisplayGlobals::from_ini(ini),
             )
         };
-        #[cfg(feature = "phobos")]
         let (attach_effect_types, attach_effect_globals) = {
             let attach_effect_types = processed.attach_effect_types().cloned().unwrap_or_default();
             log::info!(
@@ -1643,7 +1665,6 @@ impl RuleSet {
                 })
             })
             .collect();
-        #[cfg(feature = "phobos")]
         let sw_sidebar = crate::rules::phobos_sw_sidebar::SuperWeaponSidebarGlobals::from_ini(ini);
         #[cfg(feature = "phobos")]
         let selection_flash =
@@ -1657,7 +1678,6 @@ impl RuleSet {
             crate::rules::phobos_power_plant_enhancer::PowerPlantEnhancerGlobals::from_ini(ini);
         #[cfg(feature = "phobos")]
         let phobos_airburst = crate::rules::phobos_airburst::PhobosAirburstGlobals::from_ini(ini);
-        #[cfg(feature = "phobos")]
         let side_sw_sidebar_art: Vec<
             crate::rules::phobos_sw_sidebar::SuperWeaponSidebarSideArt,
         > = country_side_registry
@@ -1665,7 +1685,13 @@ impl RuleSet {
             .iter()
             .map(|name| {
                 ini.section(name)
-                    .map(crate::rules::phobos_sw_sidebar::SuperWeaponSidebarSideArt::from_section)
+                    .map(|section| {
+                        crate::rules::phobos_switch::phobos_read(|| {
+                            crate::rules::phobos_sw_sidebar::SuperWeaponSidebarSideArt::from_section(
+                                section,
+                            )
+                        })
+                    })
                     .unwrap_or_default()
             })
             .collect();
@@ -2000,6 +2026,26 @@ impl RuleSet {
             &parse_registry(ini, "AIPersonalities"),
         );
 
+        // Phobos `RulesExt::Read` (`Ext/Rules/Body.cpp`): `[AITargetTypes]`
+        // keys in INI order, each a comma-separated type-name list. A value
+        // with no names contributes an empty list and admits no target.
+        let ai_target_types = ini
+            .section("AITargetTypes")
+            .map(|section| {
+                section
+                    .raw_entries()
+                    .map(|(_, value)| {
+                        value
+                            .split(',')
+                            .map(str::trim)
+                            .filter(|name| !name.is_empty())
+                            .map(str::to_owned)
+                            .collect()
+                    })
+                    .collect()
+            })
+            .unwrap_or_default();
+
         let mut rules = RuleSet {
             object_list,
             object_index,
@@ -2030,7 +2076,6 @@ impl RuleSet {
             ),
             #[cfg(feature = "phobos")]
             side_gdi_positions,
-            #[cfg(feature = "phobos")]
             sw_sidebar,
             #[cfg(feature = "phobos")]
             selection_flash,
@@ -2040,11 +2085,11 @@ impl RuleSet {
             power_plant_enhancer,
             #[cfg(feature = "phobos")]
             phobos_airburst,
-            #[cfg(feature = "phobos")]
             side_sw_sidebar_art,
             side_extensions: country_side_registry.side_extensions,
             side_indices: country_side_registry.side_indices,
             country_sides: country_side_registry.country_sides,
+            ai_target_types,
             color_schemes,
             enemy_team_palette,
             house_color_ramps,
@@ -2132,7 +2177,6 @@ impl RuleSet {
             #[cfg(feature = "phobos")]
             phobos_draw_globals,
             shield_globals,
-            #[cfg(feature = "phobos")]
             crit_globals: crate::rules::phobos_crit::CritGlobals::from_ini(ini),
             #[cfg(feature = "phobos")]
             invulnerability_globals:
@@ -2142,9 +2186,7 @@ impl RuleSet {
                 crate::rules::phobos_warhead_anim::PhobosWarheadAnimGlobals::from_ini(ini),
             digital_display_types,
             digital_display_globals,
-            #[cfg(feature = "phobos")]
             attach_effect_types,
-            #[cfg(feature = "phobos")]
             attach_effect_globals,
             #[cfg(feature = "phobos")]
             placement_preview_globals,
@@ -2238,7 +2280,7 @@ fn parse_registry(ini: &IniFile, section_name: &str) -> Vec<String> {
 }
 
 struct ProjectedCountrySideRegistry {
-    rules: HashMap<String, CountryRules>,
+    pub rules: HashMap<String, CountryRules>,
     country_ids: Vec<String>,
     country_indices: LookupMap<String, CountryIdx>,
     country_name_indices: LookupMap<String, CountryIdx>,

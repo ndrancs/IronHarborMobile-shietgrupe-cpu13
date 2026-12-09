@@ -26,6 +26,7 @@ VERA20K 为一部分 Phobos 扩展提供 Rust 原生行为。它不加载 Phobos
 - [Airstrike 目标资格](phobos-airstrike-targets.md)
 - [AlternateFLH 空间选择](phobos-alternate-flh.md)
 - [建筑提供的自愈](phobos-self-heal.md)
+- [弹头自伤](phobos-allow-damage-on-self.md)
 
 其余部分尚未移植，因此没有构建包含它。它的代码仍位于 `cfg(feature = "phobos")` 之后，而它已不再是 Cargo 特性；每个部分在移植时都会进入所有构建，并位于 Phobos 开关之后。该开关沿用 NPatch 的三层：上面的键、游戏数据总开关，以及启动设置。
 
@@ -50,7 +51,7 @@ Phobos v0.5.0.0-alpha1. Please test the build before shipping.
 
 ## 扩展页面索引
 
-下面的页面按 Phobos 功能索引。只有上面列出的八项已经进入每个构建；未列入这八项的页面记录尚未移植的键、原生位置和残留，暂不随构建提供。
+下面的页面按 Phobos 功能索引。只有上面列出的页面已经进入每个构建；其余页面记录尚未移植的键、原生位置和残留，暂不随构建提供。
 
 - [Custom radiation types](phobos-custom-radiation.md)
 - [Shields](phobos-shields.md)（伤害吸收、护盾条、护盾色调、破坏、重生和自我修复）
@@ -68,7 +69,7 @@ Phobos v0.5.0.0-alpha1. Please test the build before shipping.
 - [Skirmish AI dehardcoding](phobos-ai-dehardcode.md)（最后一站销售/狩猎切换和 MCV 部署重组）
 - [Parallel AI queue limits](phobos-parallel-ai-queues.md)（按类别和按类型的 AI 克隆禁止）
 - [AI spare power](phobos-power-surplus.md)（`[AI] EnablePowerSurplus`在AI基地规划中保留`PowerSurplus`备用电源）
-- [Target zone scan](phobos-target-zone.md)（`TargetZoneScanType`让狩猎单位在其移动区域外挑选目标）
+- [Target zone scan](phobos-target-zone.md)（`TargetZoneScanType`让狩猎单位和 Phobos 攻击脚本动作在其移动区域外挑选目标）
 - [Unlimited skirmish colours](phobos-skirmish-unlimited-colors.md)（生成器颜色索引可寻址任何`[Colors]`条目）
 - [Superweapon sidebar](phobos-superweapon-sidebar.md)（左边缘超级武器图标、切换和位置热键）
 - [Prone movement speed](phobos-prone-speed.md)（`ProneSpeed` 用于爬行和非爬行俯卧步兵）

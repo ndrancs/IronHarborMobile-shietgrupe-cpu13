@@ -378,6 +378,9 @@ impl App {
         // A `-SPAWN` launch file's `[Settings] Ares=`, which this launch plays
         // instead of VERA.INI's.
         spawn_ares: Option<crate::util::ares_launch::AresSetting>,
+        // An online room's pinned edition (`[Relay] Room`), which this launch
+        // plays instead of `-ra2` or VERA.INI's `[VERA] RA2Mode=`.
+        spawn_ra2: Option<bool>,
     ) -> Result<InitializationStep> {
         let mut android_timer = AndroidStartupTimer::start();
         android_timer.begin("config_and_writable_paths", "config.toml and VERA.INI");
@@ -432,6 +435,8 @@ impl App {
                 );
             }
             crate::map::source::set_downloaded_maps_dir(maps_dir);
+            // Bot modules (RFC 0001 6j); the folder need not exist.
+            crate::bot_files::set_bots_dir(Some(config.paths.bots_dir()));
         }
         android_timer.finish(
             "config_and_writable_paths",
@@ -443,7 +448,7 @@ impl App {
             config_file: GameConfig::path(),
             problem: startup_problem,
         };
-        let options_load = select_startup_options_load(
+        let mut options_load = select_startup_options_load(
             capture_dimensions,
             &startup_options,
             game_config
@@ -451,23 +456,51 @@ impl App {
                 .map(|config| config.paths.settings_dir()),
             RetailOptionsLoad::from_settings,
         );
+        if capture_dimensions.is_none()
+            && options_load.apply_lock_cursor_override()
+            && let Some(config) = game_config.as_ref()
+            && let Err(error) = options_load
+                .retained_profile
+                .commit_settings(config.paths.settings_dir())
+        {
+            log::warn!("Failed to persist LockCursorInMatch override to VERA.INI: {error}");
+        }
         let profile_screen = crate::app::persistence::options_profile::player_launch_window_size(
             options_load.startup_shell_screen,
         );
         let options_profile = options_load.retained_profile;
         android_timer.finish("settings_and_options_profile", true, format_args!(""));
         android_timer.begin("mod_initialization", "mod resolution and resource selection");
-        // RA2 mode holds for the whole launch, as the mod does: the `-ra2`
-        // switch or the saved edition, before any archive or CSF opens.
+        // RA2 mode holds for the whole launch, as the mod does: an online room's
+        // pinned edition overrides `-ra2` and VERA.INI's saved edition; outside
+        // a room, the `-ra2` switch or saved edition applies before any archive
+        // or CSF opens.
         if let Some(config) = game_config.as_mut() {
-            config.use_ra2_mode(
-                options_profile.ra2_mode()
-                    && !cfg!(all(target_arch = "wasm32", target_os = "unknown")),
-            );
+            if let Some(ra2) = spawn_ra2 {
+                config.force_ra2_mode(
+                    ra2 && !cfg!(all(target_arch = "wasm32", target_os = "unknown")),
+                );
+            } else {
+                config.use_ra2_mode(
+                    options_profile.ra2_mode()
+                        && !cfg!(all(target_arch = "wasm32", target_os = "unknown")),
+                );
+            }
         }
         if crate::util::ra2_launch::enabled() {
             log::info!("RA2 mode for this start");
         }
+        // The launcher's sign-in ticket, if any, is exchanged now in
+        // the background (it lives a minute), for this start's edition.
+        // Captures, `-SPAWN`, and `-REPLAY` runs never consume a launcher ticket.
+        let launcher_sign_in = if capture_dimensions.is_none()
+            && !external_launch
+            && replay_retail_directory.is_none()
+        {
+            crate::app::shell_wol::LauncherSignIn::start()
+        } else {
+            crate::app::shell_wol::LauncherSignIn::default()
+        };
         personal_rules.set_terrain_deformation(options_profile.terrain_deformation());
         personal_rules.set_superweapon_limit(i32::from(options_profile.superweapon_limit()));
         personal_rules.set_building_production_queue(options_profile.building_production_queue());
@@ -898,6 +931,7 @@ impl App {
                 personal_rules,
                 mods,
                 options_profile,
+                launcher_sign_in,
                 startup_options,
                 startup_audio,
                 capture_dimensions,
@@ -932,13 +966,14 @@ impl App {
         personal_rules: crate::rules::personal_rules::PersonalRules,
         mods: crate::app::mods::Mods,
         options_profile: RetailOptionsProfile,
+        launcher_sign_in: crate::app::shell_wol::LauncherSignIn,
         startup_options: RetailStartupOptions,
         startup_audio: StartupAudioDisposition,
         capture_dimensions: Option<(u32, u32)>,
         launch_window_size: ScreenSize,
         external_launch: bool,
         quickplay_allowed: bool,
-        resources: crate::util::mod_definition::ResourceConfig,
+        resources: crate::assets::mod_definition::ResourceConfig,
         ares_setting: crate::util::ares_launch::AresSetting,
         kratos_setting: crate::util::kratos_launch::KratosSetting,
         npatch_setting: crate::util::npatch_launch::NpatchSetting,
@@ -1047,8 +1082,14 @@ impl App {
         // returned success (`0x0052C5A1..A3`), and VERA plays nothing for a
         // sealed capture or a client-selected launch. A client-selected game
         // enters scenario loading directly, with no splash either.
-        let process_movies =
-            !external_launch && capture_dimensions.is_none() && main_menu_shell_error.is_none();
+        // `RA2_QUICKPLAY` starts its match as the load ends, so it plays no
+        // movie either: an unfinished logo would stay behind and take every
+        // click or touch on the score page as its skip.
+        let quickplay = quickplay_allowed && std::env::var_os("RA2_QUICKPLAY").is_some();
+        let process_movies = !external_launch
+            && !quickplay
+            && capture_dimensions.is_none()
+            && main_menu_shell_error.is_none();
         // `[VERA] SkipIntro=` starts straight at the main menu: no logo, no
         // splash and no first-run intro, which stays due for a later start.
         // The load then runs behind the black frame presented below.
@@ -1552,13 +1593,11 @@ impl App {
                                     .show_power_plant_enhancer_range,
                                 #[cfg(feature = "phobos")]
                                 placement_preview_art: Default::default(),
-                                #[cfg(feature = "phobos")]
                                 sw_sidebar: crate::app::presentation::sw_sidebar::SwSidebarState {
                                     required_significance: phobos_client
                                         .superweapon_sidebar_required_significance,
                                     ..Default::default()
                                 },
-                                #[cfg(feature = "phobos")]
                                 sw_sidebar_art: None,
                                 beacon_art: None,
                                 shroud_buffer: None,
@@ -1672,6 +1711,7 @@ impl App {
                         campaign_art: None,
                         wol: None,
                         online_cleanup: Default::default(),
+                        launcher_sign_in,
                         wol_account: Default::default(),
                         wol_test_credentials: Vec::new(),
                         wol_capture_provider: None,

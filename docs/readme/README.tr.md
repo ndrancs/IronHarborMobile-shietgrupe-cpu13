@@ -30,6 +30,8 @@ oyuncular söylüyor.
 
 Takıldınız mı? [Yardım sayfasına](https://vera20k.org/tr/help) göz atın.
 
+64 bit ARM işlemcili bir Android telefon veya tablet mi kullanıyorsunuz? v0.4.8'den itibaren APK'yı [Android sürümleri](https://github.com/YuriPlanet/vera20k-shell/releases) sayfasından indirebilirsiniz.
+
 Nintendo Switch kullanıyorsanız chumenzuoguai'nin resmî olmayan [homebrew sürümünü](https://gitee.com/chumenzuoguai/vera20k-switch/releases) deneyin.
 
 HarmonyOS PC kullanıyorsanız IChuJianI'nin resmî olmayan [HRA20K sürümünü](https://github.com/IChuJianI/HRA20K/releases) deneyin.
@@ -65,6 +67,15 @@ Bu ayrım deterministik oynanışı destekler.
 Oklar veri akışını gösterir:
 
 ![Uygulama simülasyona komut gönderir ve dünya durumunu alır; görüntülemeye çizim verilerini gönderir.](../images/architecture.tr.png)
+
+### Motor ve platform kabukları
+
+Bu depo motordur. Her platform için yalnızca Rust giriş noktasını ve platform köprüsünün yerel yarısını içerir; platform uygulaması içermez. Platform kabuğu, uygulamayı motorun etrafında oluşturur: platform projesi, motorun çağırdığı platform dilindeki kod (Kotlin, Swift, ArkTS vb.), simgeler ve diğer uygulama varlıkları, paketleme, imzalama ve uygulamanın sürümleri.
+
+- [vera20k-shell](https://github.com/YuriPlanet/vera20k-shell) resmî kabukları barındırır: şimdilik Android; iOS, HarmonyOS, Nintendo Switch ve ARM üzerinde Linux planlanıyor.
+- Motoru gömen diğer uygulamalar, örneğin VERA20K başlatıcısının Android uygulaması, kendi başına birer kabuktur ve doğrudan bu depoya göre derlenir.
+
+Windows, macOS ve Linux masaüstü yükleyicileri hâlâ burada derlenir.
 
 ## Derleme ve çalıştırma
 
@@ -139,15 +150,16 @@ Katkıda bulunanlara ödeme yöntemleri:
 <p>
   <img src="../images/cnc-vietnam.webp" width="64" height="64" align="left" alt="Command &amp; Conquer Vietnam (YouTube)">
   Command &amp; Conquer Vietnam kanalında VERA20K tanıtılıyor.<br>
-  <a href="https://www.youtube.com/watch?v=njpQRCTZ_MY">Arctic Circle 30 haritasında 1 oyuncuya karşı 29 Brutal yapay zekâ</a><br>
-  <a href="https://www.youtube.com/watch?v=7r_z_7w0InA&amp;t=1440s">Survival Fortress 5.0</a><br>
+  <a href="https://www.youtube.com/watch?v=njpQRCTZ_MY">Arctic Circle 30 haritasında 1 oyuncuya karşı 29 Brutal yapay zekâ</a>&nbsp;·
+  <a href="https://www.youtube.com/watch?v=7r_z_7w0InA&amp;t=1440s">Survival Fortress 5.0</a>&nbsp;·
   <a href="https://www.youtube.com/watch?v=wHDX_ixacF0&amp;t=329s">FlyingZ Elite Survival Map</a><br clear="all">
 </p>
 
 <p>
-  <img src="../images/haojun0823.webp" width="64" height="64" align="left" alt="HaoJun Yang">
-  HaoJun Yang kanalında VERA20K tanıtılıyor.<br>
-  <a href="https://www.youtube.com/watch?v=ucz-EiMeW88">VERA20K 0.41’de Red Alert 2</a><br clear="all">
+  <img src="../images/haojun0823.webp" width="64" height="64" align="left" alt="HaoJun0823">
+  HaoJun0823 kanalında VERA20K tanıtılıyor.<br>
+  <a href="https://www.youtube.com/watch?v=ucz-EiMeW88">VERA20K 0.41’de Red Alert 2</a>&nbsp;·
+  <a href="https://www.youtube.com/watch?v=VSY0hmheC1Y">İndirme ve kurulum kılavuzu ile SSS</a><br clear="all">
 </p>
 
 ## Harita düzenleyicileri

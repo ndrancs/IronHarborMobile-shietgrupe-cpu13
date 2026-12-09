@@ -139,19 +139,17 @@ impl SlaveScene {
     /// Slave Miner's deploy made of it.
     fn holder(&self) -> u64 {
         let sim = &self.scene.sim;
-        if sim
-            .substrate
-            .entities
-            .get(self.master)
-            .is_some_and(|entity| entity.slave_manager().is_some())
-        {
+        if sim.substrate.slave_managers.get(self.master).is_some() {
             return self.master;
         }
         sim.substrate
             .entities
             .values()
             .find(|entity| {
-                entity.slave_manager().is_some()
+                sim.substrate
+                    .slave_managers
+                    .get(entity.stable_id())
+                    .is_some()
                     && entity.stable_id() != self.refinery
                     && entity.stable_id() != self.master
             })
@@ -257,14 +255,11 @@ pub(super) fn row_scene_edited(
     // Construction and BState0 are distinct inputs to the manager.
     let owner_mission = input["owner_mission"].as_str().unwrap_or("guard");
     if owner_mission == "construction" || input["bstate"].as_i64() == Some(0) {
-        sim.substrate
-            .entities
-            .get_mut(master)
-            .unwrap()
-            .install_building_up(
-                crate::sim::components::BuildingUp::completing_in_ticks(30, 0),
-                0,
-            );
+        sim.substrate.entities.install_building_up_for_test(
+            master,
+            crate::sim::components::BuildingUp::completing_in_ticks(30, 0),
+            0,
+        );
     }
     let owner_mission = match owner_mission {
         "construction" => MissionType::Construction,
@@ -307,7 +302,7 @@ pub(super) fn row_scene_edited(
             );
         })
         .expect("Enslaves= builds the manager");
-    *sim.scenario_rng = SimRng::new(input["seed"].as_u64().unwrap_or(1));
+    sim.scenario_rng = SimRng::new(input["seed"].as_u64().unwrap_or(1));
     SlaveScene {
         scene,
         master,
@@ -379,6 +374,7 @@ fn place_slave(
         mission_queue_exact(
             &sim.substrate.occupancy,
             &mut sim.substrate.entities,
+            &mut sim.substrate.miners,
             &sim.interner,
             &sim.houses,
             sim.map.resolved_terrain.as_ref(),
@@ -472,13 +468,7 @@ fn compare_state(s: &SlaveScene, row: &Value, context: &str) {
     let native = &row["state"];
     let sim = &s.scene.sim;
     let holder = s.holder();
-    let manager = sim
-        .substrate
-        .entities
-        .get(holder)
-        .unwrap()
-        .slave_manager()
-        .unwrap();
+    let manager = sim.substrate.slave_managers.get(holder).unwrap();
     let frame = sim.session.binary_frame() as i64;
     let nodes: Vec<Value> = manager
         .nodes()
@@ -795,6 +785,7 @@ fn slave_mission_harvest_matches_the_original_dig() {
             mission_queue_exact(
                 &s.scene.sim.substrate.occupancy,
                 &mut s.scene.sim.substrate.entities,
+                &mut s.scene.sim.substrate.miners,
                 &s.scene.sim.interner,
                 &s.scene.sim.houses,
                 s.scene.sim.map.resolved_terrain.as_ref(),

@@ -188,6 +188,7 @@ impl MissionCom {
     }
 
     /// `+0xC4 += 1`, wrapping, for one AI visit (`0x006FA646..0x006FA64F`).
+    #[cfg(test)]
     pub(crate) fn count_ai_visit(&mut self) {
         self.ai_counter = self.ai_counter.wrapping_add(1);
     }
@@ -250,12 +251,12 @@ pub struct MissionTestFixture {
 impl MissionCom {
     /// A handler mid-mission: `current` holding Mission+0xBC `handler_state`,
     /// the other fields kept.
-    pub(crate) fn set_current_for_test(&mut self, current: MissionId, handler_state: u32) {
+    pub fn set_current_for_test(&mut self, current: MissionId, handler_state: u32) {
         self.current = current;
         self.handler_state = handler_state;
     }
 
-    pub(crate) fn apply_test_fixture(&mut self, fixture: MissionTestFixture) {
+    pub fn apply_test_fixture(&mut self, fixture: MissionTestFixture) {
         self.current = fixture.current;
         self.suspended = fixture.suspended;
         self.queued = fixture.queued;

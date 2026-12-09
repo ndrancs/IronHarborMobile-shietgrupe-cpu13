@@ -249,6 +249,10 @@ pub struct BrainTuning {
     /// infiltration, C4 sabotage, synced airstrikes, and defense-routed
     /// harvester hunts.
     pub multi_tactics: bool,
+    /// Virtual Ore Purifiers added to the Brutal commander's ore and gems
+    /// deposits (each adds `PurifierBonus=`), stacking with real Ore
+    /// Purifiers; `0` means no virtual purifiers.
+    pub virtual_purifiers: i32,
     /// For test opponents: the unit types (names) it builds, where a
     /// factory can build one of them; else what the fight model picks.
     /// Empty: no such limit.
@@ -320,6 +324,7 @@ impl Default for BrainTuning {
             smart_macro: true,
             expand_bases: true,
             multi_tactics: false,
+            virtual_purifiers: 0,
             favor_units: Vec::new(),
             turtle: false,
         }
@@ -393,6 +398,7 @@ impl BrainTuning {
             smart_macro: section.read_bool("SmartMacro", default.smart_macro),
             expand_bases: section.read_bool("ExpandBases", default.expand_bases),
             multi_tactics: section.read_bool("MultiTactics", default.multi_tactics),
+            virtual_purifiers: int("VirtualPurifiers", default.virtual_purifiers).max(0),
             favor_units: section
                 .read_list("FavorUnits", 512)
                 .map(|names| {
@@ -423,7 +429,7 @@ pub fn set_tuning_override(text: String) {
 /// --seat-vera-ai-ini SEAT:PATH` gives a computer house VERA AI values of
 /// its own, a whole `vera_ai.ini`, so two settings play each other in one
 /// build. A house reads the one its bench handicap names
-/// ([`crate::sim::house_state::BenchHandicap::vera_seat`]). The game never
+/// (`crate::sim::house_state::BenchHandicap::vera_seat`). The game never
 /// sets it.
 static SEAT_OVERRIDES: std::sync::OnceLock<Vec<VeraAiRules>> = std::sync::OnceLock::new();
 
@@ -439,7 +445,7 @@ pub fn set_seat_overrides(texts: &[String]) {
 }
 
 /// The values [`set_seat_overrides`] installed `index`th, counted from 1.
-pub(crate) fn seat_override(index: u8) -> Option<&'static VeraAiRules> {
+pub fn seat_override(index: u8) -> Option<&'static VeraAiRules> {
     SEAT_OVERRIDES
         .get()?
         .get(usize::from(index).checked_sub(1)?)
@@ -521,19 +527,19 @@ pub(crate) fn mod_scenario_root(root: Cow<'_, IniFile>) -> Cow<'_, IniFile> {
 /// and VERA AI sets the key, else the match's rules.
 #[derive(Clone, Copy)]
 pub struct AiRules<'a> {
-    rules: &'a RuleSet,
+    pub rules: &'a RuleSet,
     vera: Option<&'a VeraAiRules>,
 }
 
 impl<'a> AiRules<'a> {
-    pub(crate) fn new(rules: &'a RuleSet, profile: AiProfile) -> Self {
+    pub fn new(rules: &'a RuleSet, profile: AiProfile) -> Self {
         let vera = (profile == AiProfile::Vera).then(|| rules.vera_ai());
         Self { rules, vera }
     }
 
     /// A VERA AI house's values where `vera` stands for the built-in ones
     /// (a sim-bench seat's own, [`seat_override`]).
-    pub(crate) fn with_vera(rules: &'a RuleSet, vera: &'a VeraAiRules) -> Self {
+    pub fn with_vera(rules: &'a RuleSet, vera: &'a VeraAiRules) -> Self {
         Self {
             rules,
             vera: Some(vera),
@@ -683,5 +689,41 @@ mod tests {
         assert_ne!(vera(&rules), vec![1, 2, 3]);
         rules.set_ra2_for_test(true);
         assert_eq!(vera(&rules), vec![1, 2, 3]);
+    }
+
+    #[test]
+    fn virtual_purifiers_defaults_to_zero_built_in_is_one_and_clamps_invalid() {
+        assert_eq!(BrainTuning::default().virtual_purifiers, 0);
+        assert_eq!(VeraAiRules::built_in().brain_tuning().virtual_purifiers, 1);
+        assert_eq!(
+            VeraAiRules::from_text("[VeraAIBrain]\n")
+                .brain_tuning()
+                .virtual_purifiers,
+            0
+        );
+        assert_eq!(
+            VeraAiRules::from_text("[VeraAIBrain]\nVirtualPurifiers=0\n")
+                .brain_tuning()
+                .virtual_purifiers,
+            0
+        );
+        assert_eq!(
+            VeraAiRules::from_text("[VeraAIBrain]\nVirtualPurifiers=-3\n")
+                .brain_tuning()
+                .virtual_purifiers,
+            0
+        );
+        assert_eq!(
+            VeraAiRules::from_text("[VeraAIBrain]\nVirtualPurifiers=invalid\n")
+                .brain_tuning()
+                .virtual_purifiers,
+            0
+        );
+        assert_eq!(
+            VeraAiRules::from_text("[VeraAIBrain]\nVirtualPurifiers=2\n")
+                .brain_tuning()
+                .virtual_purifiers,
+            2
+        );
     }
 }

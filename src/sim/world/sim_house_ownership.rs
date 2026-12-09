@@ -26,7 +26,6 @@ use crate::sim::ares_tiberium_storage::ares_storage_removed_from_game;
 use crate::sim::ares_transports::ares_kick_out_hospital_armory;
 use crate::sim::ares_tunnel::AresTunnels;
 use crate::sim::ares_veterancy::update_ares_academy_membership;
-#[cfg(feature = "phobos")]
 use crate::sim::attach_effect::phobos_attach_effects_on_owner_change;
 use crate::sim::bounty::flush_bounty_display;
 use crate::sim::building_art::enable_building_after_owner_change;
@@ -80,10 +79,13 @@ impl Simulation {
 
 /// `HouseClass::IsControlledByHuman @ 0x0050B730` for `owner`'s house;
 /// false for an owner without one.
+#[inline]
 pub fn owner_is_human(session: &ScenarioSession, houses: &Houses, owner: InternedId) -> bool {
-    houses
-        .get(&owner)
-        .is_some_and(|house| house.is_controlled_by_human(session.rule_policy()))
+    let policy = session.rule_policy();
+    houses.any_human_controlled(policy)
+        && houses
+            .get(&owner)
+            .is_some_and(|house| house.is_controlled_by_human(policy))
 }
 
 /// `BuildingClass::OnConstructionComplete`'s self-heal grant
@@ -152,7 +154,7 @@ pub(crate) fn remove_house_self_heal(
 /// written the new owner by then, which is why an earlier version that read
 /// the entity's current owner back never took the counters off the house
 /// that lost the building.
-pub(crate) fn remove_old_owner_self_heal(
+pub fn remove_old_owner_self_heal(
     entities: &EntityStore,
     interner: &StringInterner,
     houses: &mut Houses,
@@ -293,12 +295,7 @@ pub(crate) fn finish_house_removed_from_game(
         ares_storage_removed_from_game(entities, houses, stable_id, owner);
     }
     if structure {
-        crate::sim::world::Simulation::invalidate_house_power(
-            houses,
-            power_states,
-            owner,
-            false,
-        );
+        crate::sim::world::Simulation::invalidate_house_power(houses, power_states, owner, false);
     }
 }
 
@@ -700,7 +697,7 @@ impl Simulation {
         );
     }
 
-    pub(crate) fn change_owner_with_rules(
+    pub fn change_owner_with_rules(
         &mut self,
         stable_id: u64,
         new_owner: InternedId,
@@ -716,7 +713,7 @@ impl Simulation {
     /// FreeUnit (`0x004720D5`), PsyDom's permanent capture, Ares'
     /// ApplyPermaMC and Dominator transfer. The transfer is the same; only
     /// the Wasm module `HouseTransferred` record says why (`value` 1).
-    pub(crate) fn change_owner_by_mind_control(
+    pub fn change_owner_by_mind_control(
         &mut self,
         stable_id: u64,
         new_owner: InternedId,
@@ -1258,13 +1255,22 @@ impl Simulation {
         }
         // `TechnoClass_Captured_UpdateTracking @ 0x7015C9`'s AutoDeath block
         // (`Ext/House/Hooks.cpp:231-259`), before the tracking transfer.
-        self.check_auto_death_owner_change(stable_id, new_owner, rules);
+        crate::sim::auto_death::check_auto_death_owner_change(
+            &mut self.substrate.entities,
+            &self.interner,
+            &self.session,
+            &self.houses,
+            rules,
+            stable_id,
+            new_owner,
+        );
         phobos_tracking_change_owner(
             &self.substrate.entities,
             &self.substrate.phobos_limbo_control,
             &mut self.houses,
             stable_id,
             new_owner,
+            rules.phobos(),
         );
         // 7015E6 adds the object to its new House before the actor's owner store.
         HouseTracking::transfer_registration(
@@ -1421,17 +1427,17 @@ impl Simulation {
             UninitContext::new(rules).with_effects(effects),
         );
         self.substrate.entities.change_owner(stable_id, new_owner);
-        #[cfg(feature = "phobos")]
         phobos_attach_effects_on_owner_change(
             &mut self.substrate.entities,
             &self.session,
+            &self.interner,
             &self.houses,
             stable_id,
             old_owner,
             new_owner,
             rules,
         );
-        *self.ownership_changed_since_output = true;
+        self.ownership_changed_since_output = true;
         spatial_threat_after_owner_change(
             &mut self.substrate.entities,
             &self.interner,

@@ -23,6 +23,7 @@ match reach the same answer from the same rules, mode and map
 - [Airstrike target eligibility](phobos-airstrike-targets.md)
 - [Alternate fire FLH](phobos-alternate-flh.md)
 - [Building-provided self-heal](phobos-self-heal.md)
+- [Warhead self-damage](phobos-allow-damage-on-self.md)
 
 The rest is not ported yet, so no build has it. Its code is still behind
 `cfg(feature = "phobos")`, which is no Cargo feature any more; each piece moves into every build
@@ -86,7 +87,7 @@ Supported extensions:
 - [Skirmish AI dehardcoding](phobos-ai-dehardcode.md) (last-legs sale/hunt switches and MCV deploy regroup)
 - [Parallel AI queue limits](phobos-parallel-ai-queues.md) (per-category and per-type AI clone forbids)
 - [AI spare power](phobos-power-surplus.md) (`[AI] EnablePowerSurplus` keeps `PowerSurplus` power spare in AI base planning)
-- [Target zone scan](phobos-target-zone.md) (`TargetZoneScanType` lets hunting units pick targets outside their movement zone)
+- [Target zone scan](phobos-target-zone.md) (`TargetZoneScanType` lets hunting units and Phobos' attack script actions pick targets outside their movement zone)
 - [Unlimited skirmish colours](phobos-skirmish-unlimited-colors.md) (spawner colour indices address any `[Colors]` entry)
 - [Superweapon sidebar](phobos-superweapon-sidebar.md) (left-edge superweapon cameos, toggle and positional hotkeys)
 - [Prone movement speed](phobos-prone-speed.md) (`ProneSpeed` for crawling and non-crawling prone infantry)

@@ -48,7 +48,6 @@
 //! text as the other guards do (`strip_test_items`).
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
-use std::path::Path;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use super::client_owners::{
@@ -258,7 +257,6 @@ const CLIENT_LAYERS: &[(&str, Layer)] = &[
     ("ui/", Layer::Ui),
     ("web.rs", Layer::Leaf),
     ("web/", Layer::Leaf),
-    ("web/graphics_loss.rs", Layer::Render),
     ("web/loop_wake.rs", Layer::Entry),
     ("web/sim_worker.rs", Layer::Render),
 ];
@@ -488,7 +486,7 @@ fn client_layer_items_are_defined() {
 /// count, so the pins only fall as the chains convert the files.
 #[test]
 fn client_code_names_only_its_layer_and_below() {
-    let src_root = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+    let src_root = super::src_root();
     let sources: HashMap<&str, &str> = source_files(&src_root)
         .iter()
         .map(|file| (file.rel.as_str(), file.source.as_str()))
@@ -732,8 +730,7 @@ const LAYER_PINS: &[(&str, Layer, usize)] = &[
     ("app/movie_playback.rs", Layer::Entry, 1),
     ("app/persistence/autosave.rs", Layer::Entry, 2),
     ("app/persistence/mod.rs", Layer::Entry, 2),
-    ("app/persistence/mod.rs", Layer::Presentation, 2),
-    ("app/persistence/mod.rs", Layer::Input, 1),
+    ("app/persistence/mod.rs", Layer::Presentation, 1),
     ("app/persistence/options.rs", Layer::Presentation, 1),
     ("app/persistence/options/launcher.rs", Layer::Entry, 3),
     ("app/presentation/ares_tactical_text.rs", Layer::Entry, 2),
@@ -879,7 +876,6 @@ const LAYER_PINS: &[(&str, Layer, usize)] = &[
     ("app/ui_modules/paint.rs", Layer::Entry, 2),
     ("app/updater/mod.rs", Layer::Entry, 7),
     ("app/updater/notes.rs", Layer::Entry, 1),
-    ("web/graphics_loss.rs", Layer::Leaf, 1),
     ("web/sim_worker.rs", Layer::Match, 1),
 ];
 

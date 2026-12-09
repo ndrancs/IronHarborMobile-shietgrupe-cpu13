@@ -1401,7 +1401,7 @@ fn garrison_parts<'a>(
 /// The class `PerCellProcess` arm that takes a passenger aboard. Each runs
 /// [`board_passenger`], which keeps their native differences.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum BoardingArm {
+pub enum BoardingArm {
     /// `InfantryClass::PerCellProcess`'s building arm, after the building
     /// answered DOCK_NOW (`0x0051A2AD..0x0051A39D`).
     InfantryBuilding,
@@ -1448,7 +1448,7 @@ impl BoardingArm {
 /// Every arm ends with the passenger's vt+0x11C, which repeats the
 /// discovery clear its Limbo already made, so nothing follows it here.
 /// Answers whether the passenger went in.
-pub(crate) fn board_passenger(
+pub fn board_passenger(
     sim: &mut Simulation,
     rules: &RuleSet,
     pax_id: u64,
@@ -2012,6 +2012,77 @@ pub(crate) fn remove_gunner(
     }
     if let Some(transport) = substrate.entities.get_mut(transport_id) {
         transport.set_gunner_weapon(0, object, rules.ares());
+    }
+}
+
+impl Simulation {
+    /// [`hand_gunner_to_cargo_tail`] for the call follow-up applier
+    /// ([`CallFollowUp::GunnerHandOff`]), which a Tag's spring chain nests,
+    /// so its arguments stay out of that frame.
+    pub(crate) fn hand_gunner_to_cargo_tail(
+        &mut self,
+        rules: &RuleSet,
+        transport_id: u64,
+        removed: Option<u64>,
+    ) {
+        hand_gunner_to_cargo_tail(
+            &mut self.substrate,
+            &self.interner,
+            &self.session,
+            &mut self.scenario_rng,
+            &mut self.houses,
+            &mut self.power_states,
+            rules,
+            transport_id,
+            removed,
+        );
+    }
+}
+
+/// A rider's gunner hand-off once it has left `transport_id` for good
+/// ([`crate::sim::world::CallFollowUp::GunnerHandOff`]): RemoveGunner
+/// ([`remove_gunner`]) of `removed`, then the cargo's last passenger takes
+/// the seat ([`receive_gunner`]), as Phobos' `KillSelf` limbo arm and
+/// `EatPassengers` make them. Both calls keep their own Unit-only and
+/// `Gunner=` guards.
+pub(crate) fn hand_gunner_to_cargo_tail(
+    substrate: &mut ObjectSubstrate,
+    interner: &StringInterner,
+    session: &ScenarioSession,
+    rng: &mut SimRng,
+    houses: &mut Houses,
+    power_states: &mut PowerStates,
+    rules: &RuleSet,
+    transport_id: u64,
+    removed: Option<u64>,
+) {
+    remove_gunner(
+        substrate,
+        interner,
+        session,
+        rng,
+        houses,
+        power_states,
+        rules,
+        transport_id,
+        removed,
+    );
+    let last = substrate
+        .entities
+        .get(transport_id)
+        .and_then(|entity| entity.passenger_role().cargo())
+        .and_then(|cargo| cargo.passengers().last().copied());
+    if let Some(last) = last {
+        receive_gunner(
+            interner,
+            session,
+            rng,
+            substrate,
+            houses,
+            rules,
+            transport_id,
+            last,
+        );
     }
 }
 

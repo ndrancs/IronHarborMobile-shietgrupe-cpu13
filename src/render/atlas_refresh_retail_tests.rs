@@ -17,7 +17,7 @@
 //! admits nearly every stock voxel model.
 //!
 //! Run (release, so timings resemble the shipped game):
-//! RA2_DIR=<retail root> cargo test -p vera20k --lib --release \
+//! RA2_DIR=<retail root> cargo test -p vera20k-render --lib --release \
 //!     retail_atlas_refresh_costs -- --ignored --nocapture
 
 use std::collections::{HashMap, HashSet};
@@ -40,7 +40,7 @@ fn retail_root() -> PathBuf {
         .filter(|path| !path.trim().is_empty())
         .map(PathBuf::from)
         .unwrap_or_else(|| {
-            crate::util::config::GameConfig::load()
+            crate::test_fixture::game_config()
                 .expect("set RA2_DIR or provide config.toml for this ignored test")
                 .paths
                 .ra2_dir
@@ -179,6 +179,7 @@ fn retail_atlas_refresh_costs() {
         &queue,
         &batch,
         sim.entities(),
+        false,
         &assets,
         &theater.unit_palette,
         theater_ext,
@@ -266,6 +267,7 @@ fn retail_atlas_refresh_costs() {
         let sprites_covered = sprite_atlas::atlas_covers_world(
             Some(sprites),
             sim.entities(),
+            false,
             &house_colors,
             &extra,
             &remaps,
@@ -477,6 +479,7 @@ fn retail_atlas_refresh_costs() {
         &queue,
         &batch,
         sim.entities(),
+        false,
         &assets,
         &theater.unit_palette,
         theater_ext,

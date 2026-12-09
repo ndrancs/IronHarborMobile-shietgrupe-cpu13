@@ -82,7 +82,7 @@ pub(crate) use lifecycle::anim_absolute_coord;
 pub(crate) use lifecycle::anim_display_layer;
 pub(crate) use lifecycle::anim_owner_coords;
 pub(crate) use lifecycle::destroy_anim;
-pub(crate) use lifecycle::destroy_anim_with_context;
+pub use lifecycle::destroy_anim_with_context;
 pub(crate) use lifecycle::presentation_anim_orphaned;
 #[cfg(test)]
 pub(crate) use lifecycle::presentation_anims;
@@ -96,6 +96,7 @@ pub use object::{AnimDrawRuntime, AnimObject, AnimRemap, AnimRuntime};
 pub use spawn::AnimConstructorDraws;
 pub(crate) use spawn::anim_stage_and_frames;
 pub(crate) use spawn::effect_anim_constructor;
+pub(crate) use spawn::pick_random_anim_type;
 pub(crate) use spawn::refresh_animated_tiberium_after_load;
 pub(crate) use spawn::scalar_delete_load_terrain_anims;
 pub(crate) use spawn::spawn_anim_at_world;
@@ -114,7 +115,7 @@ pub(crate) use spawn::trigger_play_anim_at_waypoint;
 pub(crate) use spawn::{AnimConstructorInput, anim_constructor_draws};
 pub use store::AnimStore;
 pub(crate) use store::effect_anims_presented;
-pub(crate) use store::present_effect_anims;
+pub use store::present_effect_anims;
 pub(crate) use store::{AnimTouchReader, EffectAnims, is_local_anim_id};
 
 #[cfg(all(test, tests_sim_a_b))]

@@ -151,7 +151,7 @@ impl Scene {
             off_108: 32,
         }));
         sim.set_playfield_size_height_for_test(Some(16));
-        *sim.scenario_rng = crate::sim::rng::SimRng::new(data["inputs"]["seed"].as_u64().unwrap());
+        sim.scenario_rng = crate::sim::rng::SimRng::new(data["inputs"]["seed"].as_u64().unwrap());
         Self {
             sim,
             firer,
@@ -275,6 +275,7 @@ fn magnetron_aircraft_hit_and_release_match_original_composition() {
                 assert!(!try_end_piggyback(
                     &scene.sim.substrate.occupancy,
                     &mut scene.sim.substrate.entities,
+            &scene.sim.substrate.miners,
                     &scene.sim.interner,
                     &scene.sim.houses,
                     scene.sim.map.resolved_terrain.as_ref(),
@@ -302,6 +303,7 @@ fn magnetron_aircraft_hit_and_release_match_original_composition() {
                 assert!(try_end_piggyback(
                     &scene.sim.substrate.occupancy,
                     &mut scene.sim.substrate.entities,
+            &scene.sim.substrate.miners,
                     &scene.sim.interner,
                     &scene.sim.houses,
                     scene.sim.map.resolved_terrain.as_ref(),

@@ -125,6 +125,7 @@ pub(crate) fn update_bunker(
         bunker_link::queue_guard(
             &sim.substrate.occupancy,
             &mut sim.substrate.entities,
+            &sim.substrate.miners,
             &sim.interner,
             &sim.houses,
             sim.map.resolved_terrain.as_ref(),
@@ -1184,7 +1185,7 @@ mod tests {
                     })
                 })
                 .collect();
-            *sim.map.resolved_terrain = Some(ResolvedTerrainGrid::from_cells(32, 32, cells));
+            sim.map.resolved_terrain = Some(ResolvedTerrainGrid::from_cells(32, 32, cells));
             sim.session.set_binary_frame_for_test(100);
             spawn_bunker(&mut sim.substrate.entities, &mut sim.interner, 2);
             spawn_tank_on(&mut sim.substrate.entities, &mut sim.interner, 1, 10, 10);
@@ -1377,7 +1378,7 @@ mod tests {
         );
 
         // Let the facing owner finish, then enter TrackStep even at the centre.
-        let session = &mut *sim.session;
+        let session = &mut sim.session;
         session.set_binary_frame_for_test(
             session.binary_frame()
                 + u32::from(

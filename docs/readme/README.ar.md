@@ -29,6 +29,8 @@ VERA20K هو إعادة تنفيذ مفتوحة المصدر بلغة Rust لم�
 
 هل واجهتك مشكلة؟ راجع [صفحة المساعدة](https://vera20k.org/ar/help).
 
+هل تلعب على هاتف أو جهاز لوحي بنظام Android بمعالج ARM ‏64 بت؟ بدءًا من الإصدار v0.4.8، نزّل ملف APK من [صفحة إصدارات Android](https://github.com/YuriPlanet/vera20k-shell/releases).
+
 هل تلعب على Nintendo Switch؟ جرّب [نسخة homebrew غير رسمية](https://gitee.com/chumenzuoguai/vera20k-switch/releases) من chumenzuoguai.
 
 هل تلعب على حاسوب بنظام HarmonyOS؟ جرّب [نسخة HRA20K غير الرسمية](https://github.com/IChuJianI/HRA20K/releases) من IChuJianI.
@@ -62,6 +64,15 @@ VERA20K هو إعادة تنفيذ مفتوحة المصدر بلغة Rust لم�
 توضح الأسهم تدفق البيانات:
 
 ![يرسل التطبيق الأوامر إلى المحاكاة التي تعيد حالة العالم، ويرسل بيانات الرسم إلى التصيير.](../images/architecture.ar.png)
+
+### المحرك وأغلفة المنصات
+
+هذا المستودع هو المحرك. لكل منصة يحتوي فقط على نقطة الدخول المكتوبة بلغة Rust والنصف الأصلي (native) من الجسر مع المنصة، ولا يحتوي على تطبيق المنصة. يبني غلاف المنصة التطبيق حول المحرك: مشروع المنصة، والشيفرة بلغة المنصة التي يستدعيها المحرك (Kotlin وSwift وArkTS وغيرها)، والأيقونات وموارد التطبيق الأخرى، والتحزيم، والتوقيع، وإصدارات التطبيق.
+
+- يضم [vera20k-shell](https://github.com/YuriPlanet/vera20k-shell) الأغلفة الرسمية: Android حاليًا، مع خطط لدعم iOS وHarmonyOS وNintendo Switch وLinux على ARM.
+- التطبيقات الأخرى التي تضمّن المحرك، مثل تطبيق Android لمشغّل VERA20K، أغلفة مستقلة تُبنى مباشرةً على هذا المستودع.
+
+لا تزال مثبّتات سطح المكتب لأنظمة Windows وmacOS وLinux تُبنى هنا.
 
 ## البناء والتشغيل
 
@@ -134,15 +145,16 @@ cargo run --release --bin vera20k
 <p>
   <img src="../images/cnc-vietnam.webp" width="64" height="64" align="right" alt="Command &amp; Conquer Vietnam (YouTube)">
   تسلّط قناة Command &amp; Conquer Vietnam الضوء على VERA20K.<br>
-  <a href="https://www.youtube.com/watch?v=njpQRCTZ_MY">1 ضد 29 خصمًا من مستوى Brutal على خريطة Arctic Circle 30</a><br>
-  <a href="https://www.youtube.com/watch?v=7r_z_7w0InA&amp;t=1440s">Survival Fortress 5.0</a><br>
+  <a href="https://www.youtube.com/watch?v=njpQRCTZ_MY">1 ضد 29 خصمًا من مستوى Brutal على خريطة Arctic Circle 30</a>&rlm;&nbsp;·
+  <a href="https://www.youtube.com/watch?v=7r_z_7w0InA&amp;t=1440s">Survival Fortress 5.0</a>&rlm;&nbsp;·
   <a href="https://www.youtube.com/watch?v=wHDX_ixacF0&amp;t=329s">FlyingZ Elite Survival Map</a><br clear="all">
 </p>
 
 <p>
-  <img src="../images/haojun0823.webp" width="64" height="64" align="right" alt="HaoJun Yang">
-  تسلّط قناة HaoJun Yang الضوء على VERA20K.<br>
-  <a href="https://www.youtube.com/watch?v=ucz-EiMeW88">Red Alert 2 في VERA20K 0.41</a><br clear="all">
+  <img src="../images/haojun0823.webp" width="64" height="64" align="right" alt="HaoJun0823">
+  تسلّط قناة HaoJun0823 الضوء على VERA20K.<br>
+  <a href="https://www.youtube.com/watch?v=ucz-EiMeW88">Red Alert 2 في VERA20K 0.41</a>&rlm;&nbsp;·
+  <a href="https://www.youtube.com/watch?v=VSY0hmheC1Y">دليل التنزيل والتثبيت والأسئلة الشائعة</a><br clear="all">
 </p>
 
 ## محررات الخرائط

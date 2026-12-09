@@ -844,8 +844,12 @@ mod map_wall_owner_candidate_tests {
         lamp.lifecycle.set_object_alive_for_test(true);
         lamp.lifecycle.set_in_limbo_for_test(false);
         lamp.lifecycle.set_cell_marked_for_test(false);
-        lamp.install_building_up(BuildingUp::completing_in_ticks(9, 0), 0);
         sim.entities_mut_for_test().insert(lamp);
+        sim.entities_mut_for_test().install_building_up_for_test(
+            41,
+            BuildingUp::completing_in_ticks(9, 0),
+            0,
+        );
         sim.add_entity_occupancy(41);
         sim.light_building_for_test(41, rules);
         owner
@@ -1009,13 +1013,11 @@ pub struct PresentationLoadAssets {
     /// The mod's `veraui.ini`, parsed; the match lays the player's own over
     /// it (`presentation::player_layout`).
     pub match_layout_ini: Option<crate::rules::ini_parser::IniFile>,
-    #[cfg(feature = "phobos")]
     pub sw_sidebar_ui: crate::rules::phobos_sw_sidebar::SuperWeaponSidebarUi,
     /// Phobos `uimd.ini [Sidebar] CenterPauseMenuBackground`, read from the
     /// same file as the superweapon sidebar settings.
     #[cfg(feature = "phobos")]
     pub center_pause_menu_background: bool,
-    #[cfg(feature = "phobos")]
     pub sw_sidebar_art: Option<crate::render::sw_sidebar_art::SwSidebarArt>,
     /// This match's Ares `GraphicalText.Image/Palette` overlay art. `None`
     /// keeps the process InitGame art.
@@ -3177,8 +3179,15 @@ fn load_map_first_step(
                                 services.themes,
                             );
                             // Wasm extension modules (RFC 0001), which ran
-                            // `on_rules` with the rules. One that cannot
-                            // start stops the match before it starts.
+                            // `on_rules` with the rules, and the launch's
+                            // bots (RFC 0001 6j), which never run there. One
+                            // that cannot start stops the match before it
+                            // starts.
+                            let mut ext_modules = ext_modules;
+                            if let Some(launch) = skirmish_launch_session {
+                                ext_modules.add_launch_bots(launch)
+                                    .map_err(|e| anyhow::anyhow!("Wasm bot module: {e}"))?;
+                            }
                             staged_simulation
                                 .install_scenario_ext_modules(
                                     &rules,

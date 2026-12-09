@@ -24,6 +24,7 @@ Diese Erweiterungen sind in jedem Build enthalten, auch im Release-Build, und sp
 - [Eignung für Luftangriffsziele](phobos-airstrike-targets.md)
 - [AlternateFLH-Raumwahl](phobos-alternate-flh.md)
 - [Selbstheilende Gebäude](phobos-self-heal.md)
+- [Sprengkopf-Selbstschaden](phobos-allow-damage-on-self.md)
 
 Der Rest ist noch nicht portiert, daher hat ihn kein Build. Sein Code liegt weiterhin hinter `cfg(feature = "phobos")`, was keine Cargo-Funktion mehr ist; jedes Stück wandert beim Portieren in jeden Build hinter den Phobos-Schalter. Dieser Schalter hat die drei Ebenen von NPatch: die Schlüssel oben, den Datenhauptschalter des Spiels und die Starteinstellung.
 
@@ -64,7 +65,7 @@ Unterstützte Erweiterungen:
 - [Skirmish AI dehardcoding](phobos-ai-dehardcode.md) (Sale/Hunt-Wechsel der letzten Legislative und MCV-Deployment-Neugruppierung)
 - [Parallel AI queue limits](phobos-parallel-ai-queues.md) (KI-Klon pro Kategorie und pro Typ verbietet)
 - [AI spare power](phobos-power-surplus.md) (`[AI] EnablePowerSurplus` hält `PowerSurplus` Stromreserve in der KI-Basisplanung)
-- [Target zone scan](phobos-target-zone.md) (`TargetZoneScanType` lässt Jagdeinheiten Ziele außerhalb ihrer Bewegungszone auswählen)
+- [Target zone scan](phobos-target-zone.md) (`TargetZoneScanType` lässt Jagdeinheiten und Phobos-Angriffsskriptaktionen Ziele außerhalb ihrer Bewegungszone auswählen)
 - [Unlimited skirmish colours](phobos-skirmish-unlimited-colors.md) (Spawner-Farbindizes adressieren jeden `[Colors]`-Eintrag)
 - [Superweapon sidebar](phobos-superweapon-sidebar.md) (Superwaffen-Cameos am linken Rand, Umschalt- und Positions-Hotkeys)
 - [Prone movement speed](phobos-prone-speed.md) (`ProneSpeed` für kriechende und nicht kriechende Infanterie)

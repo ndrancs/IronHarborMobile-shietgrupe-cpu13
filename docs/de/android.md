@@ -10,7 +10,9 @@ lang: de
 
 ## Aufbau
 
-Alles Android-Spezifische liegt in `android/`: Es ist zugleich das Cargo-Paket `vera20k-android` und das Gradle-Projektstammverzeichnis.
+Die Android-Portierung verteilt sich auf zwei Repositorys. Dieses, die Engine, enthält nur die Rust-Seite: die beiden nativen Bibliotheken in `android/lib_main/` und `android/lib_mappic/` sowie die plattformneutralen Warteschlangen, die sie befüllen (`src/util/android_*`); diese liegen im gemeinsamen Crate, damit Desktop-Builds sie ohne installierte Hooks kompilieren. Die [Android-Shell](https://github.com/YuriPlanet/vera20k-shell) enthält in ihrem `android/` das Gradle-Projekt: die Kotlin-Laufzeit, die der native Code aufruft (`android/vera-activity/`), das eigenständige APK (`android/app/`), Ressourcen und Branding sowie Build und Release des APK. In der Tabelle und im Folgenden liegen Pfade unter `android/vera-activity/`, `android/app/` und `android/tools/` im Shell-Repository.
+
+Beide Hälften verbindet ein Vertrag aus Namen: Die native Bibliothek exportiert JNI-Methoden, die an `org.vera20k.VeraActivity`, `MapPictureService` und `VeraHeadless` gebunden sind, und ruft benannte Kotlin-Methoden zurück. Eine Änderung an dieser Brücke landet zuerst hier, dann in der Shell und in jeder anderen App mit eigener Kopie der Kotlin-Laufzeit (die Android-App des VERA20K-Launchers hat eine).
 
 | Pfad | Was es ist |
 |---|---|
@@ -30,46 +32,27 @@ Der Bibliotheksname muss synchron bleiben: Das Crate heißt `vera20k-android`, d
 
 ## Bauen
 
-Für einen Test-Build in GitHub Actions **Android ARM64 APK** ausführen und `vera20k-android-arm64-debug.apk` aus den Artefakten des Laufs herunterladen. Jeder Lauf nutzt einen frischen Debug-Signaturschlüssel. Ein Wechsel zwischen diesen Builds erfordert das Deinstallieren der vorigen Kopie, was ihre App-Daten einschließlich der importierten Spieldateien entfernt.
+Dieses Repository baut die beiden nativen Bibliotheken; die [Android-Shell](https://github.com/YuriPlanet/vera20k-shell) packt sie in ein APK. Ihre `android/README.md` enthält das vollständige Rezept, ihr Workflow **Android ARM64 APK** baut ein Test-APK gegen jeden Engine-Branch, -Tag oder -Commit, und ihr `android/scripts/build-native.sh` führt die beiden folgenden Befehle im Engine-Checkout aus, den `VERA_ENGINE_DIR` nennt.
 
-Voraussetzungen: `platforms;android-36`, `build-tools;36.1.0`, `ndk;28.2.13676358`, `cargo-ndk` sowie ein JDK 17+, bei dem `JAVA_HOME` und `PATH` übereinstimmen. Der Gradle-Wrapper ist eingecheckt, eine separate Gradle-Installation ist also nicht nötig — der erste `gradlew`-Lauf lädt die festgelegte Distribution herunter.
+Voraussetzungen: `ndk;28.2.13676358`, `cargo-ndk` und das Rust-Target `aarch64-linux-android`. Im Stamm dieses Repositorys ausführen, mit `ANDROID_NDK_HOME` auf diesem NDK und `<jniLibs>` als Zielordner der Bibliotheken (in der Shell `android/vera-activity/src/main/jniLibs`):
 
-Alle folgenden Befehle im Repository-Stamm ausführen.
-
-```powershell
-# 0. Once per checkout. AGP only auto-generates a debug keystore at
-#    %USERPROFILE%\.android, and build.gradle.kts points it into the checkout
-#    instead, so it has to be created here. android/.android/ is git-ignored.
-New-Item -ItemType Directory -Force android\.android | Out-Null
-keytool -genkeypair -keystore android\.android\debug.keystore `
-  -storepass android -alias androiddebugkey -keypass android `
-  -keyalg RSA -keysize 2048 -validity 10000 `
-  -dname "CN=Android Debug,O=Android,C=US"
-rustup target add aarch64-linux-android
-
-# 1. Native library for one ABI. Shipping strips symbols: an unstripped Rust
-#    .so is commonly 100 MB+.
+```bash
+# 1. The game's library for one ABI. Shipping strips symbols (an unstripped
+#    Rust .so is commonly 100 MB+) and leaves the dev overlays out.
 #    --platform 26 is required, not cosmetic: cpal's AAudio backend links
 #    -laaudio, which only exists in the NDK sysroot from API 26, and
 #    cargo-ndk otherwise links at its default level (21) and fails with
 #    "ld.lld: error: unable to find library -laaudio".
-$env:CARGO_PROFILE_SHIPPING_STRIP = "symbols"
-cargo ndk -t arm64-v8a --platform 26 -o android\vera-activity\src\main\jniLibs build `
-  --profile shipping -p vera20k-android --no-default-features
+CARGO_PROFILE_SHIPPING_STRIP=symbols cargo ndk -t arm64-v8a --platform 26 -o <jniLibs> \
+  build --locked --profile shipping -p vera20k-android --no-default-features
 
-# 1b. The map-picture helper library, in a Cargo run of its own: in one with
-#     the game's library it would get that library's 27 MB of fallback fonts.
-cargo ndk -t arm64-v8a --platform 26 -o android\vera-activity\src\main\jniLibs build `
-  --profile shipping -p vera20k-mappic
-
-# 2. Package. Point android\local.properties at the SDK first:
-#    sdk.dir=D\:\\Programming\\android-sdk
-android\gradlew.bat -p android :app:assembleDebug
+# 2. The map-picture helper library, in a Cargo run of its own: in one with
+#    the game's library it would get that library's 27 MB of fallback fonts.
+cargo ndk -t arm64-v8a --platform 26 -o <jniLibs> \
+  build --locked --profile shipping -p vera20k-mappic
 ```
 
-Für die Iteration `--profile fast` und `:app:assembleDebug` bauen; das Rezept oben (Shipping plus Symbol-Strip) gilt für Releases. `android/app/build/outputs/apk` und `android/app/build/intermediates/merged_native_libs` löschen, wenn ein Rebuild die native Bibliothek neu packen muss: Sonst behält Gradle die vorige `.so`. Ein `cargo check`, das in unter einer Sekunde `Finished` druckt, heißt, Cargo hat die Änderung nicht gesehen — die Datei anfassen und erneut prüfen, bevor einem Geräte-Build getraut wird.
-
-`x86_64` ist nur für den Emulator; `x86_64-linux-android` mit `rustup` installieren und bei Bedarf `-t x86_64` ergänzen. Für Releases weglassen. Unter macOS/Linux `mkdir -p android/.android`, Vorwärtsschrägstriche, eine Shell-Umgebungszuweisung für `CARGO_PROFILE_SHIPPING_STRIP` und `./android/gradlew -p android :app:assembleDebug` verwenden.
+Für schnelle lokale Iteration `--profile fast` verwenden (und die Standard-Features behalten). Ein `cargo check`, das in unter einer Sekunde `Finished` meldet, hat die Änderung nicht gesehen — die Datei anfassen und erneut prüfen, bevor man einem Geräte-Build traut. `x86_64` ist nur für den Emulator; `x86_64-linux-android` mit `rustup` installieren und bei Bedarf `-t x86_64` ergänzen.
 
 ### Build-Caches über Checkouts hinweg
 
@@ -196,7 +179,7 @@ Eine Gegenseite braucht außerdem die Karte des Hosts in der eigenen Kartenbibli
 - **System-Auswahlen.** Der Importer liest nur den Baum oder die ZIP, die der Spieler wählt, und schreibt nur in app-privaten Speicher. Er braucht keine All-Files-Berechtigung.
 - **Import vor dem Wechsel der Installationen.** Jede Kopie geht in ein neues app-privates Verzeichnis. Nur eine erfolgreiche Kopie aktualisiert den Spielpfad über den Rust-Konfigurations-Owner und bewahrt andere Einstellungen sowie die vorige Installation. Ein Abbruch wartet, bis der Worker stoppt und aufräumt, bevor ein weiterer Versuch starten kann. Das Aufräumen, das ein getöteter Prozess versäumt, geschieht beim nächsten Import, nicht beim Start: Ein Sweep beim Start müsste die Importzulassung halten, und ein währenddessen begonnener Import würde nicht starten.
 
-Die Import-Regressionstests mit `./android/gradlew -p android :app:testDebugUnitTest` ausführen (unter Windows `android\gradlew.bat -p android :app:testDebugUnitTest`).
+Die Import-Regressionstests in der Android-Shell mit `./android/gradlew -p android :vera-activity:testDebugUnitTest` ausführen (unter Windows `android\gradlew.bat -p android :vera-activity:testDebugUnitTest`).
 
 ## Was noch offen ist
 
@@ -279,9 +262,39 @@ Mit ihm füllt das Schlachtfeld das Fenster, und das Radar schwebt in der Ecke. 
 
 Mit einem Finger über das Schlachtfeld ziehen, um einen Rahmen auszuwählen, auf eine eigene Einheit doppeltippen, um die sichtbaren Einheiten ihres Typs auszuwählen, oder eine Einheit halten, um sie zu inspizieren. Mit zwei Fingern ziehen bewegt die Karte, Zusammenziehen zoomt; das Zusammenziehen zoomt unabhängig davon, ob Mouse Wheel Zoom an ist. Der Stick unten links bewegt die Kamera ebenfalls, ohne die Auswahl zu ändern. **Teams** öffnen: eine Teamnummer halten, um die aktuelle Auswahl zuzuweisen, dann tippen, um sie zurückzurufen.
 
-**Orders** bietet Angriffsbewegung, erzwungenes Feuer und die übrigen Tastaturbefehle; Angriffsbewegung oder erzwungenes Feuer halten, um es bereit zu lassen. **Base** oder **Alert** antippen, um die Karte zu zentrieren. Die Touch-Steuerung tritt für das Menü im Spiel zur Seite, Maus und Eingabestift behalten weiterhin ihre bestehende Schlachtfeld-Eingabe.
+**Orders** bietet Angriffsbewegung, erzwungenes Feuer und die übrigen Tastaturbefehle; Angriffsbewegung oder erzwungenes Feuer halten, um es bereit zu lassen. Die Symbole **Base** oder **Alert** antippen, um die Karte zu zentrieren. Die Touch-Steuerung tritt für das Menü im Spiel zur Seite, Maus und Eingabestift behalten weiterhin ihre bestehende Schlachtfeld-Eingabe.
 
-Auf breiten Bildschirmen (`smallestScreenWidthDp >= 600`, bei Foldables und Split-Screen dynamisch neu ausgewertet) erhält die Kategorieleiste links einen Ziehgriff (`⋮⋮`, `DockLayout.kt`): 250 ms halten zieht die Leiste am Mittelpunkt des Griffs, und Loslassen in der oberen oder unteren Hälfte rastet sie unter der oberen Zeile oder wieder unten rechts ein (gespeichert in `SharedPreferences`); die Produktionslade rückt unter eine oben angedockte Leiste. Telefone behalten die untere Leiste und blenden den Griff aus; Beobachter- und Replay-Modus blenden ihn ebenfalls aus, und Zielen, Menüs oder abgebrochene Gesten beenden einen Zug. Ab API 31 fragt `TouchHud.kt` neben `displayCutout` auch `WindowInsets.getRoundedCorner` ab: Breite Bildschirme halten alle vier Ecken frei, während Telefone die vertikalen Insets auf die Aussparung beschränken, damit Eckradien keine Zeilen der Lade fressen. Nach dem Layout meldet das Overlay seine offene `drawer`-, `dock`- und vollständige `safe`-Fläche als Fensteranteile (`{"c":"drawer"}`, `{"c":"dock"}`, `{"c":"safe"}`, auch durch Menü- und Replay-Filter hindurch akzeptiert und beim Ausschalten der Touch Controls geleert), sodass `app::presentation::super_timers` Superwaffen-Timer links von einer offenen Lade, über einer unteren Leiste oder unten rechts im sicheren Bereich unterhalb einer oben angedockten Leiste hält; Overlays ohne Rechteckmeldungen (wie das Browser-Touch-HUD) fallen auf 52 dp unteren Abstand zurück, und die Faltgrenzen kompakter Timer bleiben plattformübergreifend unverändert.
+Auf breiten Bildschirmen (`smallestScreenWidthDp >= 600`, bei Foldables und Split-Screen dynamisch neu ausgewertet) erhält die Kategorieleiste links einen Ziehgriff (`⋮⋮`, `DockLayout.kt`): 250 ms halten zieht die Leiste am Mittelpunkt des Griffs, und Loslassen in der oberen oder unteren Hälfte rastet sie unter der oberen Zeile oder wieder unten rechts ein (gespeichert in `SharedPreferences`); die Produktionslade rückt unter eine oben angedockte Leiste. Telefone behalten die untere Leiste und blenden den Griff aus; Beobachter-, Replay- und Live-Zuschauermodus blenden ihn ebenfalls aus, und Zielen, Menüs oder abgebrochene Gesten beenden einen Zug. Ab API 31 fragt `TouchHud.kt` neben `displayCutout` auch `WindowInsets.getRoundedCorner` ab: Breite Bildschirme halten alle vier Ecken frei, während Telefone die vertikalen Insets auf die Aussparung beschränken, damit Eckradien keine Zeilen der Lade fressen. Nach dem Layout meldet das Overlay seine offene `drawer`-, `dock`- und vollständige `safe`-Fläche als Fensteranteile (`{"c":"drawer"}`, `{"c":"dock"}`, `{"c":"safe"}`, auch durch Menü- und Replay-Filter hindurch akzeptiert und beim Ausschalten der Touch Controls geleert), sodass `app::presentation::super_timers` Superwaffen-Timer links von einer offenen Lade, über einer unteren Leiste oder unten rechts im sicheren Bereich unterhalb einer oben angedockten Leiste hält; Overlays ohne Rechteckmeldungen (wie das Browser-Touch-HUD) fallen auf 52 dp unteren Abstand zurück, und die Faltgrenzen kompakter Timer bleiben plattformübergreifend unverändert.
+
+Obere Zeile, Kategorieleiste sowie die Tasten **Base** und **Alert** verwenden 44-dp-Vektorsymbole aus Material Symbols, während die Produktions-Tabs der Build-Lade gefüllte 44-dp-Vektorsymbole im RA2-Stil nutzen (`ic_hud_*.xml`); alle werden in der aktiven Fraktionspalette eingefärbt und behalten lokalisierte Beschreibungen (`contentDescription` und `tooltipText`). Guthaben und Energie sitzen in getrennten Symbolblöcken (`ic_hud_money` für Alliierte, `ic_hud_ruble` für Sowjets und Yuri, mit gebietsschemaabhängig formatiertem Guthaben; `ic_hud_power` mit `out / drain`, bei Energiemangel in Warnfarbe), und **Repair** sowie **Sell** liegen auf der Kategorieleiste neben den Kategorie-Schaltern. Im Replay- und Live-Zuschauermodus (`"replay"` / `"watching"`) werden **Chat**, Kategorieleiste und Lade ausgeblendet, die **Menu**-Taste oben rechts wechselt auf das Schließen-Symbol (`ic_hud_close`), und nur `Menu`, `CloseInfo`, `Pan`, `Base`, `Event` sowie Layout-Rechteckmeldungen passieren den Befehlsfilter; ein Tippen auf **Close** stellt eine `LeaveRequest` (`Replay` oder `Watching`) in `app::mobile_hud` ein, die `frame.rs` abholt, um zu den Replays zurückzukehren (`ReturnToReplays`) oder das Live-Zuschauen zu beenden (`keep_running_for_exit`).
+
+Ist ein Gebäude, eine Verteidigung oder eine betriebsbereite Superwaffe bereit zum Platzieren oder Auslösen, veröffentlicht `app::mobile_hud` `"factoryReady"` und `"superReady"`, und `TouchHud.kt` lässt das zugehörige Steuerelement in einem festen 1,33-s-Zyklus (665 ms aktiv, 665 ms inaktiv, über `SystemClock.uptimeMillis()` unabhängig von der Simulationsgeschwindigkeit) zwischen `PanelColor` und `ActiveColor` blinken. Bei geschlossener Lade blinkt die Build- (`ic_hud_factory`) bzw. Powers-Taste (`ic_hud_powers`) in der Leiste; bei geöffneter Build-Lade blinkt die Hintergrundbox einer bereiten Gebäude- oder Verteidigungszeile oder der inaktive Tab, der sie enthält; bei geöffneter Powers-Lade blinkt jede bereite Superwaffen-Zeile.
+
+| Bereich | Drawable | Funktion |
+|---|---|---|
+| Obere Zeile | `ic_hud_money.xml` | Guthaben-Anzeige der Alliierten (gebietsschemaabhängig formatiert). |
+| Obere Zeile | `ic_hud_ruble.xml` | Guthaben-Anzeige der Sowjets und Yuris (gebietsschemaabhängig formatiert). |
+| Obere Zeile | `ic_hud_power.xml` | Energie-Anzeige (`out / drain`, Warnfarbe bei Energiemangel; ohne Energiedaten ausgeblendet). |
+| Obere Zeile | `ic_hud_chat.xml` | Öffnet den Chat-Dialog im Match (im Replay und beim Live-Zuschauen ausgeblendet). |
+| Obere Zeile | `ic_hud_menu.xml` | Öffnet im normalen Match das Pausenmenü (`{"c":"menu"}`). |
+| Obere Zeile | `ic_hud_close.xml` | Ersetzt `ic_hud_menu.xml` im Replay und beim Live-Zuschauen, um zu den Replays zurückzukehren bzw. das Zuschauen zu beenden. |
+| Kartenwerkzeuge | `ic_hud_base.xml` | Zentriert die Kamera auf die eigene Basis (`{"c":"base"}`). |
+| Kartenwerkzeuge | `ic_hud_alert.xml` | Zentriert die Kamera auf den letzten Radaralarm (`{"c":"event"}`); nur sichtbar, solange der Alarm besteht. |
+| Kategorieleiste | `ic_hud_repair.xml` | Schaltet den Gebäudereparatur-Modus um (`{"c":"repair"}`, im aktiven Zustand hervorgehoben). |
+| Kategorieleiste | `ic_hud_sell.xml` | Schaltet den Gebäudeverkaufs-Modus um (`{"c":"sell"}`, im aktiven Zustand hervorgehoben). |
+| Kategorieleiste | `ic_hud_factory.xml` | Öffnet/schließt die **Build**-Produktionslade; blinkt bei geschlossener Lade, sobald ein Gebäude oder eine Verteidigung bereit ist. |
+| Kategorieleiste | `ic_hud_orders.xml` | Öffnet/schließt die **Orders**-Lade (Angriffsbewegung, erzwungenes Feuer, Einheitenbefehle, Reparatur/Verkauf und Gebäudeaktionen). |
+| Kategorieleiste | `ic_hud_teams.xml` | Öffnet/schließt die **Teams**-Lade (halten zum Zuweisen von Team 1–5, tippen zum Abrufen). |
+| Kategorieleiste | `ic_hud_units.xml` | Öffnet/schließt die **Units**-Lade (Auswahlübersicht, Kampfeinheiten nach Klasse auswählen, Auswahl aufheben). |
+| Kategorieleiste | `ic_hud_powers.xml` | Öffnet/schließt bei vorhandenen Superwaffen die **Powers**-Lade; blinkt bei geschlossener Lade, sobald eine Superwaffe bereit ist. |
+| Bau-Tabs | `ic_hud_structures.xml` | Wählt den Gebäude-Tab (`tab: 0`); blinkt im inaktiven Zustand bei einem bereiten Gebäude. |
+| Bau-Tabs | `ic_hud_defences.xml` | Wählt den Verteidigungs-Tab (`tab: 1`); blinkt im inaktiven Zustand bei einer bereiten Verteidigung. |
+| Bau-Tabs | `ic_hud_infantry.xml` | Wählt den Infanterie-Tab (`tab: 2`). |
+| Bau-Tabs | `ic_hud_vehicles.xml` | Wählt den Fahrzeug-Tab (`tab: 3`; umfasst im 4-Tab-Modus auch Luft- und Marineeinheiten, im 6-Tab-Modus nur Fahrzeuge). |
+| Bau-Tabs | `ic_hud_aircraft.xml` | Wählt den Flugzeug-Tab (`tab: 4`, im 6-Tab-Modus sichtbar). |
+| Bau-Tabs | `ic_hud_naval.xml` | Wählt den Marine-Tab (`tab: 5`, im 6-Tab-Modus sichtbar). |
+
+`DrawerWidth.kt` (`drawerWidthPx`) bemisst die Breite der Lade nach dem breitesten bisher im Match gezeigten Zeilentitel oder Detailtext, begrenzt durch mindestens 184 dp im 4-Tab-Modus (vier 44-dp-Symbol-Tabs plus Innenabstand) bzw. 272 dp im experimentellen 6-Tab-Modus (`[VERA] ExperimentalMaster=` + `[VERA] SidebarSixTabs=`, womit die Build-Lade live zwischen 4 und 6 Tabs wechselt) und eine weiche Obergrenze von 240 dp, skaliert mit `fontScale` und auf die verfügbare sichere Breite gekappt. Auf derselben Experimental-Seite belässt **Kompakte Nicht-Bau-Laden (6 Tabs)** (`[VERA] TouchHudCompactDrawers=`, standardmäßig an) die Laden Orders, Teams, Units und Powers auf den 4-Tab-Breitenregeln (184 dp Minimum / 240 dp weiche Obergrenze mit eigener monotoner Messung), während Abwählen alle Laden einheitlich auf 6-Tab-Breite hält. Die Breite wächst monoton, sodass Blättern oder das Freischalten neuer Einträge die Lade nie schmaler springen lässt, und wird bei Match-Start, Konfigurations-, Tab-Anzahl-/Kompakt- oder Sprachwechsel zurückgesetzt; lange Zeilentitel brechen auf bis zu zwei Zeilen mit ausgewogenem Umbruch und normaler Silbentrennung um, statt die Obergrenze zu überschreiten. Alle 49 Zeichenketten des Touch-HUD (`touch_hud.xml`) liegen in 13 Sprachen vor (`en`, `zh-CN`, `zh-TW`, `de`, `es`, `pt-BR`, `ru`, `ko`, `sv`, `tr`, `ar`, `th`, `vi`). Da die Spielsprache vom Android-Systemgebietsschema abweichen und zur Laufzeit wechseln kann, veröffentlicht `app::mobile_hud` `"lang"` (`i18n::selected_language()`), und `TouchHud.kt` erzeugt daraus einen lokalisierten `Context` (`createConfigurationContext`), um `layoutDirection` (RTL für Arabisch), alle Beschriftungen, Symbolbeschreibungen, das Label des Kamera-Sticks, den Chat-Dialog, die Zahlenformatierung des Guthabens und die Ladenbreite ohne Neustart zu aktualisieren. Unter Android speichert eine Sprachwahl in den Launcher-Optionen das Optionsprofil sofort auf Platte (`persist_options_profile`), während Seitentitel der Shell, zwischengespeicherte Optionsbeschriftungen, Sprachauswahlen sowie die Beschriftungen für Spielgeschwindigkeit und Ton im Spiel live mitziehen (und Zurück/Escape zuerst ein geöffnetes Dropdown der Launcher-Optionen schließt).
 
 Restpunkte:
 

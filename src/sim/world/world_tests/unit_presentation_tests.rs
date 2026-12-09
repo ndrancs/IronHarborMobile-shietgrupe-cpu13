@@ -27,7 +27,7 @@ fn a_jumpjet_cruising_over_water_leaves_no_wake() {
     for cell in terrain.cells_mut_for_test() {
         cell.land_type = crate::rules::terrain_rules::LandType::Water.as_index();
     }
-    *sim.map.resolved_terrain = Some(terrain);
+    sim.map.resolved_terrain = Some(terrain);
     let runtime = sim
         .substrate
         .entities
@@ -102,7 +102,7 @@ Rate=120
     for cell in terrain.cells_mut_for_test() {
         cell.land_type = crate::rules::terrain_rules::LandType::Water.as_index();
     }
-    *sim.map.resolved_terrain = Some(terrain);
+    sim.map.resolved_terrain = Some(terrain);
     {
         let boat = sim
             .substrate
@@ -151,7 +151,7 @@ fn a_drive_tube_turn_omits_the_wake_even_when_it_finishes_on_water() {
         .cloned()
         .collect();
     let tube = TubeFact::explicit((0, 0), (1, 0), 2, vec![2]);
-    *sim.map.resolved_terrain = Some(ResolvedTerrainGrid::from_cells_with_tubes(
+    sim.map.resolved_terrain = Some(ResolvedTerrainGrid::from_cells_with_tubes(
         2,
         1,
         cells,
@@ -161,11 +161,11 @@ fn a_drive_tube_turn_omits_the_wake_even_when_it_finishes_on_water() {
     sim.remove_entity_occupancy(id);
     let actor = sim.substrate.entities.get_mut(id).unwrap();
     actor.position.put_location(DriveCoord::cell(1, 0, 0));
-    actor.low_bridge_tube_state = Some(LowBridgeTubeMovementState::for_test(
+    actor.low_bridge_tube_state = Some(Box::new(LowBridgeTubeMovementState::for_test(
         TubeId(0),
         1,
         DriveCoord::cell(1, 0, 0),
-    ));
+    )));
     sim.session.set_binary_frame_for_test(10);
     sim.advance_tick(&[], Some(&rules), None, Some(rules.overlay_registry()), 33);
     assert!(

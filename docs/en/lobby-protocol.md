@@ -225,8 +225,11 @@ again, before anything but No Harvester Auto-Attack.
 is off, and every player's match plays it. A lobby from before it refuses options that
 carry it; such a lobby may list matches too, so the host's game turns it off on any
 refusal of options that carry it, says so and sends its options again, before anything
-else. A Quick Match room refuses it, as it refuses `host_rules`, with 400 `invalid_options`:
-Quick Match plays the original game. A
+else. A Quick Match room refuses it, as it refuses `host_rules`, `upgrade_crate_limit`, and
+`extra_upgrade_crates`, with 400 `invalid_options`: Quick Match plays the original game.
+`launch.options.upgrade_crate_limit` (integer `2..=1024`, left out at `0`) and
+`launch.options.extra_upgrade_crates` (`true`, left out while off) carry VERA's crate switches
+in custom rooms. A
 lobby from before the room's rules refuses them in the same way; the host's game then
 drops the room's rules, says so and sends its options again, before it stops queueing and
 then turns Teams Off if the lobby still refuses. `watching`, the room's Watching, is `off`,
@@ -1122,6 +1125,39 @@ password for the remembered username and can submit it without typing the passwo
 Unticking Remember password forgets it here and at the lobby, and so does a password
 sign-in of that name or a remembered sign-in of another account. A `wrong_password` or
 `no_account` answer to it forgets it too. Signing in under another name leaves it.
+
+### Launcher sign-in (optional)
+
+A launcher that has already signed its player in can start the game signed in too.
+Both halves are optional: a game started without a ticket, and a lobby without the
+endpoint, sign in exactly as above, with the player's own name and password.
+
+The launcher asks its lobby for a **launch ticket**: 32 random bytes, base64url without
+padding (43 characters), good for one use within 60 seconds, for one edition (`ra2` or
+`yr`), naming the account (or, where that lobby allows it, the guest name) it was minted
+for. How a launcher gets one is the lobby's own business; the lobby keeps only the
+ticket's hash. The launcher starts the game with the ticket in `VERA20K_LAUNCH_TICKET`
+and the lobby that minted it in `VERA20K_LOBBY_URL`, never on the command line.
+
+The game takes the variable out of its environment before anything else runs, so no
+process it starts inherits it, and keeps the ticket in memory only. At start-up, and
+only when its configured lobby is the one `VERA20K_LOBBY_URL` named, it exchanges the
+ticket in the background with `POST /v1/sign-in-tokens` `{launch_ticket,edition}`, the
+edition it was started as. The lobby spends the ticket on that call whatever the
+outcome and answers 200 `{nickname,sign_in_token,account}`, or 403 `invalid_ticket`
+for any ticket it will not take (unknown, used, expired, another edition, a banned or
+deleted account) and 429 `rate_limited`. A lobby without the endpoint answers 404.
+The `sign_in_token` works at `/v1/sessions` like a remembered sign-in of that name,
+but only for a few hours (the lobby's choice), and the lobby drops it whenever it drops
+the account's remembered sign-ins. A lobby that took a guest ticket accepts the token
+for that guest name until an account takes the name.
+
+The game keeps the name and token in memory for that run, never in `Account.json`, and
+logs neither. The first visit to VERA Online signs in with them straight to the lobby.
+After the player leaves online, the sign-in form offers that name like a remembered
+sign-in. A ticket that could not be exchanged, or a sign-in the lobby refused, opens the
+normal sign-in form with `VERA:LauncherSignInFailed` and drops the launcher's sign-in
+for the rest of the run; unticking Remember password drops it too.
 
 ## Ranked games
 

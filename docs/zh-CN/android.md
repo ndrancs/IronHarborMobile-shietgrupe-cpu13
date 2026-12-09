@@ -12,7 +12,9 @@ lang: zh-CN
 
 ## 目录结构
 
-Android 的 Activity、Java/Kotlin 桥接层与原生库位于 `android/` 下：它既是 `vera20k-android` 这个 Cargo 包，也是 Gradle 工程根目录。它们写入的平台无关队列（`src/util/android_*`）位于共享 crate 中，桌面构建在不安装钩子的情况下即可正常编译。
+Android 移植分布在两个仓库。本仓库（引擎）只保留 Rust 一侧：`android/lib_main/` 与 `android/lib_mappic/` 两个原生库，以及它们写入的平台无关队列（`src/util/android_*`），后者位于共享 crate 中，桌面构建在不安装钩子的情况下即可正常编译。[Android 壳仓库](https://github.com/YuriPlanet/vera20k-shell)的 `android/` 是 Gradle 工程：原生代码调用的 Kotlin 运行时（`android/vera-activity/`）、独立 APK（`android/app/`）、资源与品牌素材，以及 APK 的构建与发布。下表及后文中 `android/vera-activity/`、`android/app/`、`android/tools/` 下的路径都在壳仓库里。
+
+两边靠名字约定衔接：原生库导出绑定到 `org.vera20k.VeraActivity`、`MapPictureService`、`VeraHeadless` 的 JNI 方法，并按名字回调 Kotlin 方法。修改这座桥要先改本仓库，再改壳仓库，以及其他自带一份 Kotlin 运行时的应用（VERA20K 启动器的 Android 版就是这样）。
 
 | 路径 | 是什么 |
 |---|---|
@@ -37,46 +39,27 @@ Android 的 Activity、Java/Kotlin 桥接层与原生库位于 `android/` 下：
 
 ## 构建
 
-测试构建可运行 GitHub Actions 里的 **Android ARM64 APK**，从运行产物中下载 `vera20k-android-arm64-debug.apk`。每次运行都用新的调试签名密钥。在这些构建之间切换需要先卸载旧副本，这会连同应用数据（含已导入的游戏文件）一起删除。
+本仓库只构建两个原生库，由 [Android 壳仓库](https://github.com/YuriPlanet/vera20k-shell)打包成 APK。完整步骤见壳仓库的 `android/README.md`；它的 **Android ARM64 APK** 工作流可针对引擎任意分支、标签或提交构建测试 APK，`android/scripts/build-native.sh` 会在 `VERA_ENGINE_DIR` 指定的引擎检出中执行下面两条命令。
 
-前置条件：`platforms;android-36`、`build-tools;36.1.0`、`ndk;28.2.13676358`、`cargo-ndk`，以及 `JAVA_HOME` 与 `PATH` 一致的 JDK 17+。Gradle wrapper 已提交，无需另装 Gradle——首次 `gradlew` 会下载它固定的发行版。
+前置条件：`ndk;28.2.13676358`、`cargo-ndk` 与 Rust 目标 `aarch64-linux-android`。在本仓库根目录执行，`ANDROID_NDK_HOME` 指向该 NDK，`<jniLibs>` 为库的输出目录（壳仓库的 `android/vera-activity/src/main/jniLibs`）：
 
-以下命令都在仓库根目录执行。
-
-```powershell
-# 0. Once per checkout. AGP only auto-generates a debug keystore at
-#    %USERPROFILE%\.android, and build.gradle.kts points it into the checkout
-#    instead, so it has to be created here. android/.android/ is git-ignored.
-New-Item -ItemType Directory -Force android\.android | Out-Null
-keytool -genkeypair -keystore android\.android\debug.keystore `
-  -storepass android -alias androiddebugkey -keypass android `
-  -keyalg RSA -keysize 2048 -validity 10000 `
-  -dname "CN=Android Debug,O=Android,C=US"
-rustup target add aarch64-linux-android
-
-# 1. Native library for one ABI. Shipping strips symbols: an unstripped Rust
-#    .so is commonly 100 MB+.
+```bash
+# 1. The game's library for one ABI. Shipping strips symbols (an unstripped
+#    Rust .so is commonly 100 MB+) and leaves the dev overlays out.
 #    --platform 26 is required, not cosmetic: cpal's AAudio backend links
 #    -laaudio, which only exists in the NDK sysroot from API 26, and
 #    cargo-ndk otherwise links at its default level (21) and fails with
 #    "ld.lld: error: unable to find library -laaudio".
-$env:CARGO_PROFILE_SHIPPING_STRIP = "symbols"
-cargo ndk -t arm64-v8a --platform 26 -o android\vera-activity\src\main\jniLibs build `
-  --profile shipping -p vera20k-android --no-default-features
+CARGO_PROFILE_SHIPPING_STRIP=symbols cargo ndk -t arm64-v8a --platform 26 -o <jniLibs> \
+  build --locked --profile shipping -p vera20k-android --no-default-features
 
-# 1b. The map-picture helper library, in a Cargo run of its own: in one with
-#     the game's library it would get that library's 27 MB of fallback fonts.
-cargo ndk -t arm64-v8a --platform 26 -o android\vera-activity\src\main\jniLibs build `
-  --profile shipping -p vera20k-mappic
-
-# 2. Package. Point android\local.properties at the SDK first:
-#    sdk.dir=D\:\\Programming\\android-sdk
-android\gradlew.bat -p android :app:assembleDebug
+# 2. The map-picture helper library, in a Cargo run of its own: in one with
+#    the game's library it would get that library's 27 MB of fallback fonts.
+cargo ndk -t arm64-v8a --platform 26 -o <jniLibs> \
+  build --locked --profile shipping -p vera20k-mappic
 ```
 
-迭代时用 `--profile fast` 加 `:app:assembleDebug`；上面的配方（shipping 加符号剥离）用于发布。需要重新打包原生库时，先删 `android/app/build/outputs/apk` 与 `android/app/build/intermediates/merged_native_libs`：否则 Gradle 会保留旧的 `.so`。若 `cargo check` 在一秒内打印 `Finished`，说明 Cargo 没看到改动——碰一下文件再查，然后才可相信设备构建。
-
-`x86_64` 仅供模拟器；需要时用 `rustup` 安装 `x86_64-linux-android` 并加 `-t x86_64`，发布时去掉。macOS/Linux 上用 `mkdir -p android/.android`、正斜杠路径、shell 环境变量赋值给 `CARGO_PROFILE_SHIPPING_STRIP`，以及 `./android/gradlew -p android :app:assembleDebug`。
+本地迭代可改用 `--profile fast`（并保留默认 feature）。`cargo check` 不到一秒就打印 `Finished`，说明 Cargo 没看到改动——先 touch 文件再检查，然后才相信设备构建。`x86_64` 仅供模拟器；需要时用 `rustup` 安装 `x86_64-linux-android` 并加 `-t x86_64`。
 
 ### 跨检出的构建缓存
 
@@ -203,7 +186,7 @@ python android/tools/make_launcher_icons.py
 - **系统选择器。** 导入器只读玩家选中的树或 ZIP，只写应用私有存储，不需要全文件访问权限。
 - **先导入再切换安装。** 每份副本进入新的应用私有目录。只有成功副本才通过 Rust 配置所有者更新游戏路径，保留其他设置与上一个安装。取消会等工作线程停止并清理后才允许再次尝试。被杀进程漏掉的清理发生在下次导入而非启动时：启动时清扫必须持有导入准入，而期间开始的导入反而无法启动。
 
-用 `./android/gradlew -p android :app:testDebugUnitTest` 跑导入回归测试（Windows 上为 `android\gradlew.bat -p android :app:testDebugUnitTest`）。
+在 Android 壳仓库中用 `./android/gradlew -p android :vera-activity:testDebugUnitTest` 跑导入回归测试（Windows 上为 `android\gradlew.bat -p android :vera-activity:testDebugUnitTest`）。
 
 ## 仍未完成的事项
 
@@ -298,9 +281,39 @@ Android 上战场填满窗口，因此屏幕的挖孔与圆角弧覆盖游戏绘
 
 单指在战场上拖动框选，双击自己的某个单位选中同类型的可见单位，按住单位查看。双指拖动移图，捏合缩放；无论鼠标滚轮缩放是否开启，捏合都缩放。左下的摇杆也能移动镜头且不改变选择。打开 **Teams**：按住队伍编号分配当前选择，再点按召回。
 
-**Orders** 提供攻击移动、强制攻击与其他键盘命令；按住攻击移动或强制攻击可让其保持待发。点 **Base** 或 **Alert** 居中地图。触摸控制在游戏内菜单前让位，鼠标与触控笔仍保留各自的战场输入。
+**Orders** 提供攻击移动、强制攻击与其他键盘命令；按住攻击移动或强制攻击可让其保持待发。点 **Base** 或 **Alert** 图标居中地图。触摸控制在游戏内菜单前让位，鼠标与触控笔仍保留各自的战场输入。
 
-在宽屏设备上（`smallestScreenWidthDp >= 600`，折叠屏展开合盖与分屏缩放时动态重算），底部分类栏左侧会显示拖动手柄（`⋮⋮`，`DockLayout.kt`）：长按 250 ms 即可以手柄中心为锚点拖动分类栏，松手在上半屏或下半屏时分别吸附到顶部信息栏下方或右下角默认位置（偏好保存在 `SharedPreferences`），分类栏贴靠顶部时生产抽屉同步下移至其下方。手机端保持底部固定并隐藏手柄；观战与回放模式同样隐藏手柄，瞄准、菜单或手势取消会中止拖动。在 API 31+ 上，`TouchHud.kt` 会同时查询 `displayCutout` 与 `WindowInsets.getRoundedCorner`：宽屏避开四角圆角，手机端仅在左右避开圆角而垂直方向保持原挖孔内边距，避免圆角挤压抽屉行数。布局完成后，覆盖层以窗口比例上报打开的 `drawer`、`dock` 与完整 `safe` 安全区（`{"c":"drawer"}`、`{"c":"dock"}`、`{"c":"safe"}`，在菜单与回放期间照常放行、关闭触摸控制时清零），供 `app::presentation::super_timers` 将超武计时条保持在打开抽屉的左侧、底部分类栏的上方，或贴顶分类栏下方的安全区右下角；未上报矩形的覆盖层（如浏览器触摸 HUD）回退到 52 dp 底部抬升，紧凑计时条的折叠行数上限与各平台保持一致。
+在宽屏设备上（`smallestScreenWidthDp >= 600`，折叠屏展开合盖与分屏缩放时动态重算），底部分类栏左侧会显示拖动手柄（`⋮⋮`，`DockLayout.kt`）：长按 250 ms 即可以手柄中心为锚点拖动分类栏，松手在上半屏或下半屏时分别吸附到顶部信息栏下方或右下角默认位置（偏好保存在 `SharedPreferences`），分类栏贴靠顶部时生产抽屉同步下移至其下方。手机端保持底部固定并隐藏手柄；观战、回放与实时观战模式同样隐藏手柄，瞄准、菜单或手势取消会中止拖动。在 API 31+ 上，`TouchHud.kt` 会同时查询 `displayCutout` 与 `WindowInsets.getRoundedCorner`：宽屏避开四角圆角，手机端仅在左右避开圆角而垂直方向保持原挖孔内边距，避免圆角挤压抽屉行数。布局完成后，覆盖层以窗口比例上报打开的 `drawer`、`dock` 与完整 `safe` 安全区（`{"c":"drawer"}`、`{"c":"dock"}`、`{"c":"safe"}`，在菜单与回放期间照常放行、关闭触摸控制时清零），供 `app::presentation::super_timers` 将超武计时条保持在打开抽屉的左侧、底部分类栏的上方，或贴顶分类栏下方的安全区右下角；未上报矩形的覆盖层（如浏览器触摸 HUD）回退到 52 dp 底部抬升，紧凑计时条的折叠行数上限与各平台保持一致。
+
+顶部栏、分类栏与 **Base**、**Alert** 按钮采用 44 dp 的 Material Symbols 矢量图标，建造抽屉的生产标签页则采用 44 dp 的 RA2 风格实心矢量图标（`ic_hud_*.xml`），全部随当前阵营配色板着色并保留本地化的无障碍标签（`contentDescription` 与 `tooltipText`）。资金与电力拆分为独立图标块（盟军用 `ic_hud_money`，苏军与尤里用 `ic_hud_ruble`，资金按区域格式显示；电力用 `ic_hud_power` 显示 `out / drain`，低电时切为警告色），**Repair** 与 **Sell** 也置于分类栏中各分类切换键旁。在回放播放与实时观战期间（`"replay"` / `"watching"`），**Chat**、分类栏与抽屉都会隐藏，右上角 **Menu** 图标切为 **Close**（`ic_hud_close`），命令过滤器仅放行 `Menu`、`CloseInfo`、`Pan`、`Base`、`Event` 及布局矩形上报；点按 **Close** 会在 `app::mobile_hud` 中记下 `LeaveRequest`（`Replay` 或 `Watching`），由 `frame.rs` 消费以返回回放列表（`ReturnToReplays`）或退出实时观战（`keep_running_for_exit`）。
+
+当建筑、防御或在线超级武器就绪可放置或释放时，`app::mobile_hud` 会发布 `"factoryReady"` 与 `"superReady"`，`TouchHud.kt` 按固定 1.33 秒周期（亮 665 ms、暗 665 ms，基于 `SystemClock.uptimeMillis()`，不受模拟倍速影响）在 `PanelColor` 与 `ActiveColor` 之间闪烁对应控件。抽屉关闭时，分类栏中的建造（`ic_hud_factory`）或超武（`ic_hud_powers`）键闪烁；建造抽屉打开时，就绪的建筑/防御行闪烁自身背景框，若就绪项在另一标签页则对应未激活标签页闪烁；超武抽屉打开时，每个就绪的超武行闪烁。
+
+| 区域 | 图标资源 | 对应功能 |
+|---|---|---|
+| 顶部栏 | `ic_hud_money.xml` | 盟军资金显示块（按当前语言区域格式化整数）。 |
+| 顶部栏 | `ic_hud_ruble.xml` | 苏军与尤里资金显示块（按当前语言区域格式化整数）。 |
+| 顶部栏 | `ic_hud_power.xml` | 电力显示块（`out / drain`，低电时切换警告色；无电力数据时隐藏）。 |
+| 顶部栏 | `ic_hud_chat.xml` | 打开对局内聊天对话框（回放播放与实时观战期间隐藏）。 |
+| 顶部栏 | `ic_hud_menu.xml` | 正常对局中打开暂停菜单（`{"c":"menu"}`）。 |
+| 顶部栏 | `ic_hud_close.xml` | 在回放播放与实时观战期间替换 `ic_hud_menu.xml`，用于返回回放列表或退出实时观战。 |
+| 地图工具 | `ic_hud_base.xml` | 将镜头居中到己方基地（`{"c":"base"}`）。 |
+| 地图工具 | `ic_hud_alert.xml` | 将镜头居中到最近的雷达警报（`{"c":"event"}`）；仅在警报存在时显示。 |
+| 分类栏 | `ic_hud_repair.xml` | 切换建筑维修模式（`{"c":"repair"}`，激活时高亮）。 |
+| 分类栏 | `ic_hud_sell.xml` | 切换建筑变卖模式（`{"c":"sell"}`，激活时高亮）。 |
+| 分类栏 | `ic_hud_factory.xml` | 打开/关闭 **Build** 生产抽屉；抽屉关闭且有建筑或防御就绪时闪烁。 |
+| 分类栏 | `ic_hud_orders.xml` | 打开/关闭 **Orders** 命令抽屉（攻击移动、强制攻击、单位指令、维修/变卖及选中建筑操作）。 |
+| 分类栏 | `ic_hud_teams.xml` | 打开/关闭 **Teams** 编队抽屉（长按分配 1–5 队，点按召回）。 |
+| 分类栏 | `ic_hud_units.xml` | 打开/关闭 **Units** 单位抽屉（已选单位统计、按兵种选中作战单位、取消选择）。 |
+| 分类栏 | `ic_hud_powers.xml` | 存在超级武器时打开/关闭 **Powers** 超武抽屉；抽屉关闭且有超武就绪时闪烁。 |
+| 建造标签页 | `ic_hud_structures.xml` | 切换到建筑生产标签页（`tab: 0`）；未激活且有建筑就绪时闪烁。 |
+| 建造标签页 | `ic_hud_defences.xml` | 切换到防御生产标签页（`tab: 1`）；未激活且有防御就绪时闪烁。 |
+| 建造标签页 | `ic_hud_infantry.xml` | 切换到步兵生产标签页（`tab: 2`）。 |
+| 建造标签页 | `ic_hud_vehicles.xml` | 切换到载具生产标签页（`tab: 3`；四栏模式下同时包含空军与海军，六栏模式下仅含载具）。 |
+| 建造标签页 | `ic_hud_aircraft.xml` | 切换到飞行器生产标签页（`tab: 4`，六栏模式开启时显示）。 |
+| 建造标签页 | `ic_hud_naval.xml` | 切换到海军生产标签页（`tab: 5`，六栏模式开启时显示）。 |
+
+`DrawerWidth.kt`（`drawerWidthPx`）按本局已显示过的最宽行标题或详情测量抽屉宽度，四栏模式下限 184 dp（四个 44 dp 图标标签页加内边距），开启实验性六栏模式（`[VERA] ExperimentalMaster=` + `[VERA] SidebarSixTabs=`，建造抽屉在四栏与六栏间实时切换）时下限 272 dp，软上限 240 dp（随 `fontScale` 缩放且不超过可用安全宽度）。同页中的 **六栏模式非生产抽屉保持四栏宽**（`[VERA] TouchHudCompactDrawers=`，默认开启）可让命令、编队、单位与超武抽屉在六栏模式下继续沿用四栏宽度规则（184 dp 下限 / 240 dp 软上限，并与建造抽屉分开单调测量）以减少战场遮挡；取消勾选则全部抽屉保持统一的六栏宽度。宽度单调增长，翻页或解锁新项目时抽屉不会突然变窄，并在新对局、配置变化、标签数量/紧凑选项变化或语言切换时重置；较长的行标题最多折成两行（均衡换行并启用常规连字符），而不是突破软上限拉宽抽屉。全部 49 条触摸 HUD 字符串（`touch_hud.xml`）已提供 13 种语言本地化（`en`、`zh-CN`、`zh-TW`、`de`、`es`、`pt-BR`、`ru`、`ko`、`sv`、`tr`、`ar`、`th`、`vi`）。由于引擎所选语言可与 Android 系统语言不同且能在对局暂停菜单中实时切换，`app::mobile_hud` 会发布 `"lang"`（`i18n::selected_language()`），`TouchHud.kt` 据此构建本地化 `Context`（`createConfigurationContext`），无需重启即可即时刷新 `layoutDirection`（阿拉伯语切为 RTL）、所有按钮文本、图标说明、镜头摇杆标签、聊天对话框、资金数字格式与抽屉宽度。在 Android 上，于启动器选项页选择语言还会立即将选项配置落盘（`persist_options_profile`），外壳页面标题、缓存的选项标签、语言下拉项以及对局内游戏速度/音量标题也随之实时刷新（按返回键/Escape 会先关闭打开的启动器选项下拉列表）。
 
 残留：
 

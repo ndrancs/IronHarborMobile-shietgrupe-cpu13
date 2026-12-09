@@ -544,7 +544,7 @@ impl crate::sim::game_entity::GameEntity {
     }
 
     /// Techno `+0x27C`, the Chronosphere's warp latch.
-    pub(crate) fn chrono_warp_latch(&self) -> bool {
+    pub fn chrono_warp_latch(&self) -> bool {
         self.chrono_warp().is_some_and(ChronoWarp::latched)
     }
 
@@ -940,6 +940,7 @@ pub(crate) fn teleport_move_to(
         if mission_ready_to_commence(
             &substrate.occupancy,
             &substrate.entities,
+            &substrate.miners,
             &*interner,
             houses,
             resolved_terrain.as_ref(),
@@ -1024,6 +1025,7 @@ pub(crate) fn teleport_move_to(
             &substrate.occupancy,
             &substrate.raw_cell_occupation,
             &substrate.entities,
+            &substrate.slave_managers,
             &*interner,
             terrain_objects,
             session,
@@ -1443,6 +1445,7 @@ fn teleport_unit_marked(
             &substrate.occupancy,
             &substrate.raw_cell_occupation,
             &substrate.entities,
+            &substrate.slave_managers,
             interner,
             terrain_objects,
             session,

@@ -905,10 +905,13 @@ team's people on one start share its House, as players who pick the same start d
 each AI there starts in its own House beside them, its units on the cells nearby
 (`SkirmishLaunchSession::shares_bases`). The map then needs a start for each team.
 Start Game keeps the start each person picked, whatever their team: the people on one
-start play for its leader's team, and Team Starts seats the rest around them, or deals
-everyone a start again where the picks leave a team none. An AI keeps a start it shares
-only with its own team. Turning Teams Off, or picking a map or mode with fewer seats,
-makes the people past the seats watch rather than leave the room, and the AI there leave.
+start play for its leader's team, and Team Starts seats the rest around them. Where the
+picks would leave a team no start, a team that picked several gives up the one the fewest
+people picked, until every team has one: the players there move together to another of
+their team's starts, so people who share a start still share one. An AI keeps a start it
+shares only with its own team. Turning Teams Off, or picking a map or mode with fewer
+seats, makes the people past the seats watch rather than leave the room, and the AI there
+leave.
 Anyone who comes to watch holds no start. Nothing new travels: the
 host's options carry each player's row and start as before, and a room of mixed versions
 cannot start. Online the lobby checks the map's starts against the bases the room needs,
@@ -944,6 +947,30 @@ watch like any match ([Watching](#watching)), also when one person alone watches
 games that can watch it (`Vera-Watch-AI: 1`). Nothing new travels. A lobby from
 before this refuses to start it, and the host's game says the match could not start; an
 older game keeps its rule that someone plays, and a rollback does again.
+
+Offline Skirmish starts the same match (VERA's; gamemd's Skirmish page has no observer):
+the player's own Side list ends with Observer. An observing player holds no colour, start or
+team, and the page shows one more computer row, so the map seats a computer in each of its
+starts. Start Game asks for two computer players or more, not all on one team, and the
+match runs as a room's does until one AI, or one team of them, is left. The last setup
+(`SkirmishSetups.ini`, `Player=-3,...`) remembers that the player watched; the profile keeps
+the side and colour they last played. A single-player `spawn.ini` starts it too
+([external launches](spawn.md#spectators)).
+
+Bot modules can play the computers ([bot seats](rfcs/0001-wasm-extension-modules.md#6j-bot-seats)):
+a Skirmish computer row can pick a `.wasm` file from the Bots folder, and a launcher seats one with
+`spawn.ini`'s `[HouseBots]` ([external launches](spawn.md#bot-seats)), offline or in a network
+launch. The launch carries each seat's file name and SHA-256. Every game reads the file from its own
+Bots folder and refuses the match when the file is missing or differs, saying which seat and file.
+The bots' module slots and seat claims are part of the world state each network start compares, so
+games that seat different bots do not start together. A released game without bot seats does not
+read `[HouseBots]` and seats the game's own AI. Its start state differs from a newer game's, so a
+mixed match is refused at the start, and a rollback leaves bot seats unread again. No bytes travel.
+A launch file's `[Relay] Room` plays the room's `bot_seats` (the launch JSON names them only when
+there are some). v0.4.7 and older read no `[Relay] Room`: they play `spawn.ini`'s own seats with the
+game's AI, so the start refuses them as above. A build that reads rooms but has no bot seats refuses
+such a room file as invalid, and the launcher reports the failed start. No lobby or relay message changes. VERA's LAN and online room pages do not offer bot
+seats yet.
 
 A VERA room whose host leaves stays open when every game left in it said at sign-in that
 it can take over (`Vera-Host-Handover: 1`, sent by every game built with this): the

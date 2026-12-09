@@ -237,7 +237,7 @@ pub(crate) fn building_has_clear_foundation_exit(
 
 ///Read an actual retained pair, including sentinel/padding. Factory Unload
 ///reads element10 directly rather than walking the terminated exit list.
-pub(crate) fn foundation_exit_pair(
+pub fn foundation_exit_pair(
     foundation: &crate::rules::foundation::Foundation,
     index: usize,
 ) -> Option<(i32, i32)> {
@@ -973,6 +973,7 @@ pub(crate) fn building_dock_cell(
     occupancy: &OccupancyGrid,
     raw_occupation: &RawCellOccupationGrid,
     entities: &EntityStore,
+    slave_managers: &crate::sim::slave_manager::SlaveManagerStore,
     interner: &StringInterner,
     terrain_objects: &TerrainObjectStore,
     session: &ScenarioSession,
@@ -1006,6 +1007,7 @@ pub(crate) fn building_dock_cell(
                 occupancy,
                 raw_occupation,
                 entities,
+                slave_managers,
                 interner,
                 terrain_objects,
                 session,
@@ -1308,6 +1310,7 @@ pub(crate) fn try_pending_entry(
         let _ = mission_queue_exact(
             &substrate.occupancy,
             &mut substrate.entities,
+            &mut substrate.miners,
             &*interner,
             houses,
             map.resolved_terrain.as_ref(),
@@ -1343,6 +1346,7 @@ pub(crate) fn try_pending_entry(
         let _ = mission_queue_exact(
             &substrate.occupancy,
             &mut substrate.entities,
+            &mut substrate.miners,
             &*interner,
             houses,
             map.resolved_terrain.as_ref(),
@@ -1740,6 +1744,7 @@ fn release_contact(
             &sim.substrate.occupancy,
             &sim.substrate.raw_cell_occupation,
             &sim.substrate.entities,
+            &sim.substrate.slave_managers,
             &sim.interner,
             &sim.terrain_objects,
             &sim.session,
@@ -1861,12 +1866,11 @@ fn construction_yard_repair(
                         rules.general.condition_yellow,
                     )
                 });
-            if let Some(building) = substrate.entities.get_mut(yard) {
-                building.begin_building_body(
-                    crate::sim::building_construction::BuildingBodyMode::Active,
-                    now as i32,
-                );
-            }
+            substrate.entities.begin_building_body(
+                yard,
+                crate::sim::building_construction::BuildingBodyMode::Active,
+                now as i32,
+            );
             set_building_anim_slot(
                 object_placement_scope_depth,
                 substrate,
@@ -1906,6 +1910,7 @@ fn construction_yard_repair(
             let _ = mission_queue_exact(
                 &substrate.occupancy,
                 &mut substrate.entities,
+                &mut substrate.miners,
                 &*interner,
                 houses,
                 resolved_terrain.as_ref(),
@@ -2085,6 +2090,7 @@ pub(crate) fn mission_repair(
             let _ = mission_queue_exact(
                 &sim.substrate.occupancy,
                 &mut sim.substrate.entities,
+                &mut sim.substrate.miners,
                 &sim.interner,
                 &sim.houses,
                 sim.map.resolved_terrain.as_ref(),
@@ -2898,7 +2904,7 @@ mod tests {
         rules.mission_control = crate::sim::mission::MissionControl::from_ini(&IniFile::from_str(
             "[Enter]\nRate=.1\n[Guard]\nRate=.03\n",
         ));
-        *sim.scenario_rng = crate::sim::rng::SimRng::new(1);
+        sim.scenario_rng = crate::sim::rng::SimRng::new(1);
         sim.substrate
             .mission_assign_exact(1, MissionId::from_known(MissionType::Enter), 0)
             .unwrap();

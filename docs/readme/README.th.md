@@ -28,6 +28,8 @@ VERA20K สร้างโดยเกมเมอร์ เพื่อเก�
 
 ติดปัญหาอยู่ใช่ไหม ดูที่[หน้าช่วยเหลือ](https://vera20k.org/th/help)
 
+เล่นบนมือถือหรือแท็บเล็ต Android ที่ใช้ชิป ARM 64 บิตใช่ไหม ตั้งแต่ v0.4.8 ดาวน์โหลด APK ได้จาก[หน้ารีลีส Android](https://github.com/YuriPlanet/vera20k-shell/releases)
+
 เล่นบน Nintendo Switch ใช่ไหม ลองเล่น[เวอร์ชัน homebrew ที่ไม่เป็นทางการ](https://gitee.com/chumenzuoguai/vera20k-switch/releases)ของ chumenzuoguai
 
 เล่นบนคอมพิวเตอร์ HarmonyOS ใช่ไหม ลองเล่น[เวอร์ชัน HRA20K ที่ไม่เป็นทางการ](https://github.com/IChuJianI/HRA20K/releases)ของ IChuJianI
@@ -61,6 +63,15 @@ VERA20K สร้างโดยเกมเมอร์ เพื่อเก�
 ลูกศรแสดงการไหลของข้อมูล:
 
 ![แอปพลิเคชันส่งคำสั่งไปยังการจำลองและรับสถานะของโลกกลับมา แล้วส่งข้อมูลการวาดไปยังการเรนเดอร์](../images/architecture.th.png)
+
+### เอนจินและเชลล์ของแพลตฟอร์ม
+
+คลังโค้ดนี้คือเอนจิน สำหรับแต่ละแพลตฟอร์มจะมีเพียงจุดเริ่มต้นที่เขียนด้วย Rust และฝั่งเนทีฟของสะพานเชื่อมกับแพลตฟอร์ม ไม่มีแอปของแพลตฟอร์ม เชลล์ของแพลตฟอร์มทำหน้าที่สร้างแอปครอบเอนจิน ได้แก่ โปรเจกต์ของแพลตฟอร์ม โค้ดภาษาของแพลตฟอร์มที่เอนจินเรียกใช้ (Kotlin, Swift, ArkTS ฯลฯ) ไอคอนและทรัพยากรอื่นของแอป การแพ็กเกจ การเซ็นชื่อ และการออกรีลีสของแอป
+
+- [vera20k-shell](https://github.com/YuriPlanet/vera20k-shell) เก็บเชลล์อย่างเป็นทางการ ตอนนี้มี Android และมีแผนสำหรับ iOS, HarmonyOS, Nintendo Switch และ Linux บน ARM
+- แอปอื่นที่ฝังเอนจิน เช่น แอป Android ของตัวเปิดเกม VERA20K เป็นเชลล์ของตัวเองและบิลด์จากคลังโค้ดนี้โดยตรง
+
+ตัวติดตั้งเดสก์ท็อปสำหรับ Windows, macOS และ Linux ยังคงบิลด์ที่นี่
 
 ## บิลด์และรัน
 
@@ -123,15 +134,16 @@ VERA20K ใช้กติกาของ Yuri's Revenge ภาคต้นฉ�
 <p>
   <img src="../images/cnc-vietnam.webp" width="64" height="64" align="left" alt="Command &amp; Conquer Vietnam (YouTube)">
   ช่อง Command &amp; Conquer Vietnam นำเสนอ VERA20K<br>
-  <a href="https://www.youtube.com/watch?v=njpQRCTZ_MY">1 ปะทะ AI ระดับ Brutal 29 ฝ่ายบน Arctic Circle 30</a><br>
-  <a href="https://www.youtube.com/watch?v=7r_z_7w0InA&amp;t=1440s">Survival Fortress 5.0</a><br>
+  <a href="https://www.youtube.com/watch?v=njpQRCTZ_MY">1 ปะทะ AI ระดับ Brutal 29 ฝ่ายบน Arctic Circle 30</a>&nbsp;·
+  <a href="https://www.youtube.com/watch?v=7r_z_7w0InA&amp;t=1440s">Survival Fortress 5.0</a>&nbsp;·
   <a href="https://www.youtube.com/watch?v=wHDX_ixacF0&amp;t=329s">FlyingZ Elite Survival Map</a><br clear="all">
 </p>
 
 <p>
-  <img src="../images/haojun0823.webp" width="64" height="64" align="left" alt="HaoJun Yang">
-  ช่อง HaoJun Yang นำเสนอ VERA20K<br>
-  <a href="https://www.youtube.com/watch?v=ucz-EiMeW88">Red Alert 2 ใน VERA20K 0.41</a><br clear="all">
+  <img src="../images/haojun0823.webp" width="64" height="64" align="left" alt="HaoJun0823">
+  ช่อง HaoJun0823 นำเสนอ VERA20K<br>
+  <a href="https://www.youtube.com/watch?v=ucz-EiMeW88">Red Alert 2 ใน VERA20K 0.41</a>&nbsp;·
+  <a href="https://www.youtube.com/watch?v=VSY0hmheC1Y">คู่มือการดาวน์โหลดและติดตั้ง พร้อมคำถามที่พบบ่อย</a><br clear="all">
 </p>
 
 ## เครื่องมือแก้ไขแผนที่

@@ -638,7 +638,7 @@ mod tests {
         let mut sim = Simulation::from_descriptor(&descriptor);
         // Isolate the actual map-read reservation/constructor continuation;
         // the normal app launch capture covers selected Rules/House prefixes.
-        *sim.native_unique_ids =
+        sim.native_unique_ids =
             Some(build_noncampaign_fresh_id_prefix(0, 0, 0, 0, 0, 0, 40, 40).into_cursor());
         crate::sim::native_identity::construct_native_map_tubes(
             &mut sim.native_unique_ids,
@@ -1028,8 +1028,8 @@ where
 }
 
 /// Compatibility fixtures exercise object construction separately from the generator tail.
-#[cfg(test)]
-pub(crate) fn populate_staged_fixture<F>(
+#[cfg(any(test, feature = "test-support"))]
+pub fn populate_staged_fixture<F>(
     sim: &mut Simulation,
     map_data: &crate::map::map_file::MapFile,
     resolved_terrain: &crate::map::resolved_terrain::ResolvedTerrainGrid,
@@ -1135,7 +1135,7 @@ where
     // Keep this same grid and its Cell+122 history through post-map
     // finalization. Compatibility fixtures may have no overlays.
     if let Some(grid) = overlay_grid {
-        *sim.map.overlay_grid = Some(grid);
+        sim.map.overlay_grid = Some(grid);
     }
     // Wire the cliff/slope coefficients from [General] into the live World config;
     // it otherwise holds compiled vanilla defaults and never sees a modded INI.
@@ -1228,11 +1228,7 @@ where
             overlay_registry,
             generated_inits,
         )?;
-        let miner_count: usize = sim
-            .entities()
-            .values()
-            .filter(|e| e.miner().is_some())
-            .count();
+        let miner_count = sim.substrate.miners.records().len();
         log::info!("Miner components attached: {}", miner_count);
     }
     if authored_overlay_registry.is_none() && !resolved_terrain.tile_animations().is_empty() {
@@ -1250,7 +1246,7 @@ where
             map_data.header.width as i32,
             map_data.header.height as i32,
         );
-        let bounds = crate::sim::scenario_bootstrap::NativeStartBounds::from_session(
+        let bounds = crate::sim::scenario_bootstrap::native_start_bounds_from_session(
             sim.session(),
             sim.map
                 .resolved_terrain
@@ -1521,7 +1517,7 @@ where
     //read-only definition decision spends no RNG/native IDs and only ORs
     //line bits that neither tiberium valuation nor Recalc changes.
     let bounds =
-        crate::sim::scenario_bootstrap::NativeStartBounds::from_session(sim.session(), &terrain);
+        crate::sim::scenario_bootstrap::native_start_bounds_from_session(sim.session(), &terrain);
     sim.trigger_runtime.initialize_cell_trigger_lines(
         bounds,
         &mut terrain,
@@ -1580,7 +1576,7 @@ where
 
     let final_terrain = terrain.clone();
     sim.install_resolved_terrain_for_new_map(terrain);
-    *sim.map.overlay_grid = Some(overlay_grid);
+    sim.map.overlay_grid = Some(overlay_grid);
     install_bridge_runtime(&mut sim.map.bridge_state, bridge_state);
     Ok(final_terrain)
 }
@@ -1771,14 +1767,14 @@ fn finalization_keeps_populated_neighbor_counts() {
     let rules = SimResources::empty().rules;
     let roster = crate::map::houses::parse_house_roster(&map.ini, &[], Some(&rules));
     let mut sim = Simulation::new();
-    *sim.map.resolved_terrain = Some(ResolvedTerrainGrid::from_cells(
+    sim.map.resolved_terrain = Some(ResolvedTerrainGrid::from_cells(
         8,
         8,
         (0..8)
             .flat_map(|y| (0..8).map(move |x| test_flat_cell(x, y)))
             .collect(),
     ));
-    *sim.map.overlay_grid = Some(OverlayGrid::new(8, 8));
+    sim.map.overlay_grid = Some(OverlayGrid::new(8, 8));
     sim.map
         .overlay_grid
         .as_mut()

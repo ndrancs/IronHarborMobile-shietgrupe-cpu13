@@ -36,7 +36,7 @@ use crate::util::pixel_conversion::PixelConversionBounds;
 
 /// One shot's fire coordinate and the facts derived with it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) struct FireCoordinate {
+pub struct FireCoordinate {
     /// World leptons: the muzzle.
     pub coord: ProjectileCoord,
     /// The firer's own world Z, before any fire offset.
@@ -134,7 +134,7 @@ pub(crate) fn effect_z_adjust(
 
 /// The firer facts the fire coordinate reads.
 #[derive(Debug, Clone)]
-pub(crate) struct FireSource {
+pub struct FireSource {
     pub stable_id: u64,
     pub category: EntityCategory,
     pub rx: u16,
@@ -159,7 +159,7 @@ pub(crate) struct FireSource {
 impl FireSource {
     /// The fire facts of a stored object, read as the attacker snapshot
     /// reads them (`combat::build_attacker_snapshot`).
-    pub(crate) fn of_entity(entity: &crate::sim::game_entity::GameEntity) -> Self {
+    pub fn of_entity(entity: &crate::sim::game_entity::GameEntity) -> Self {
         Self {
             stable_id: entity.stable_id(),
             category: entity.category(),
@@ -416,7 +416,7 @@ pub fn turret_pivot_coordinate(
 /// (`0x006F3C1A`): identity, world-X TurretOffset, then one turn by vt+0x2A8
 /// ([`building_fire_facings`]) less a quarter. The authored body heading does
 /// not supply a second matrix rotation.
-pub(crate) fn fire_coordinate(
+pub fn fire_coordinate(
     entities: &EntityStore,
     interner: &StringInterner,
     terrain_objects: &TerrainObjectStore,
@@ -1552,7 +1552,7 @@ mod tests {
         entity.body_facing = crate::sim::movement::FacingClass::new(0x3FFF, 0);
         entity.barrel_facing = Some(crate::sim::movement::FacingClass::new(0xBE00, 0));
         world.substrate.entities.insert(entity);
-        *world.interner = crate::sim::intern::test_interner();
+        world.interner = crate::sim::intern::test_interner();
         let pivot = |world: &Simulation| {
             turret_pivot_coordinate(
                 &world.substrate.entities,
@@ -1976,7 +1976,7 @@ mod tests {
             .get_mut(RIDER_ID)
             .unwrap()
             .set_passenger_role_for_test(PassengerRole::boarded_for_test(INNER_ID, true));
-        *world.interner = crate::sim::intern::test_interner();
+        world.interner = crate::sim::intern::test_interner();
         let rider = world.substrate.entities.get(RIDER_ID).unwrap();
         let obj = world.interner.object_type(rider.type_ref(), rules).unwrap();
         let snap = FireSource::of_entity(rider);
@@ -2058,7 +2058,7 @@ mod tests {
                 .unwrap()
                 .set_passenger_role_for_test(PassengerRole::boarded_for_test(CARRIER_ID, true));
         }
-        *world.interner = crate::sim::intern::test_interner();
+        world.interner = crate::sim::intern::test_interner();
         (world, rider_ids[rider_slot])
     }
 

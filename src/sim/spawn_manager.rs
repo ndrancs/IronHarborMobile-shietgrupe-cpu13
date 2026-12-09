@@ -301,7 +301,7 @@ impl Clone for SpawnManagerState {
 /// World-owned parent spawn pools. The entity's manager box is a derived
 /// read/save cache; this table is the only gameplay writer.
 #[derive(Debug, Clone, Default)]
-pub(crate) struct SpawnManagerStore {
+pub struct SpawnManagerStore {
     records: BTreeMap<u64, SpawnManagerState>,
 }
 
@@ -1781,7 +1781,7 @@ impl SpawnHost for WorldSpawn<'_, '_> {
             self.sim.object_placement_scope_depth(),
             &self.sim.substrate.occupancy,
             &self.sim.substrate.raw_cell_occupation,
-            &mut self.sim.substrate.entities,
+            &mut self.sim.substrate.entities, &mut self.sim.substrate.slave_managers,
             &self.sim.interner,
             &self.sim.terrain_objects,
             &self.sim.session,

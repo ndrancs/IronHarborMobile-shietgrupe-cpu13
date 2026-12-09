@@ -50,9 +50,7 @@ pub(crate) mod sidebar_render;
 pub(crate) mod sidebar_surface;
 pub(crate) mod sidebar_text;
 pub(crate) mod state;
-#[cfg(feature = "phobos")]
 pub(crate) mod sw_sidebar;
-#[cfg(feature = "phobos")]
 pub(crate) mod sw_sidebar_build;
 pub(crate) mod super_timer_groups;
 pub(crate) mod super_timers;
@@ -71,6 +69,9 @@ mod ammo_pip_tests;
 
 #[cfg(all(test, tests_app_presentation))]
 mod spawn_pip_tests;
+
+#[cfg(all(test, tests_app_presentation_render))]
+mod renderer_tests;
 
 #[cfg(all(test, tests_app_presentation))]
 mod absorber_pip_tests;

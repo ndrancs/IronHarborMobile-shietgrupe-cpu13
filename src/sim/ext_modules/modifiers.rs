@@ -296,18 +296,10 @@ impl Stat {
     }
 
     /// Whether an owner reads this property in this build: crits and
-    /// Phobos' Unkillable arm exist only where Phobos is compiled.
-    #[cfg(feature = "phobos")]
+    /// Phobos' Unkillable arm run in every build and decide at run time
+    /// (`RuleSet::phobos`), so every property has a reader.
     const fn wired(self) -> bool {
         true
-    }
-
-    #[cfg(not(feature = "phobos"))]
-    const fn wired(self) -> bool {
-        !matches!(
-            self,
-            Self::CritMultiplier | Self::CritExtraChance | Self::Unkillable
-        )
     }
 
     const fn unit(self) -> Unit {
@@ -334,7 +326,7 @@ impl Stat {
     /// takes only an `Override` of its defined bits, a colour only an
     /// `Override` of `0xRRGGBB`, and `TintIntensity` only an `Add`
     /// (appendix 7.2).
-    pub(super) fn admits(self, op: ModifierOp, value: i64) -> bool {
+    pub fn admits(self, op: ModifierOp, value: i64) -> bool {
         match (self, self.unit()) {
             (_, Unit::Mask) => op == ModifierOp::Override && value & !IMMUNITY_MASK == 0,
             (_, Unit::Color) => op == ModifierOp::Override && value & !COLOR_MASK == 0,
@@ -370,10 +362,7 @@ impl Stat {
     fn phobos(self, entity: &GameEntity) -> f64 {
         let flag = |on: bool| if on { 1.0 } else { 0.0 };
         match self {
-            #[cfg(feature = "phobos")]
             Self::Firepower => entity.phobos_stat_multipliers().firepower,
-            #[cfg(not(feature = "phobos"))]
-            Self::Firepower => 1.0,
             Self::Armor => entity.phobos_armor_multiplier(),
             Self::Speed => entity.phobos_speed_multiplier(),
             Self::Rof => entity.phobos_rof_multiplier(),
@@ -540,7 +529,7 @@ impl GameEntity {
 
     /// The speed stage of GetCurrentSpeed: Phobos' AttachEffect product and
     /// the module modifiers.
-    pub(crate) fn effect_speed_multiplier(&self) -> f64 {
+    pub fn effect_speed_multiplier(&self) -> f64 {
         self.with_module_modifiers(Stat::Speed, self.phobos_speed_multiplier())
     }
 
@@ -581,7 +570,6 @@ impl GameEntity {
     }
 
     /// `Unkillable` from the active AttachEffects and the module modifiers.
-    #[cfg(feature = "phobos")]
     pub(crate) fn effect_unkillable(&self) -> bool {
         self.with_module_flag(Stat::Unkillable, self.phobos_unkillable())
     }
@@ -677,7 +665,6 @@ impl GameEntity {
 
     /// The module crit terms: the chance multiplier and the extra chance,
     /// or `None` when no modifier touches either.
-    #[cfg(feature = "phobos")]
     pub(crate) fn module_crit_terms(&self) -> Option<(f64, f64)> {
         let terms = self.module_terms()?;
         let multiplier = terms.applied(Stat::CritMultiplier, 1.0);
@@ -709,7 +696,7 @@ impl GameEntity {
 
     /// A wired property's effective value, raw: `fixed` for factors and
     /// amounts, leptons, or 0/1 for a flag.
-    pub(super) fn effective_stat(&self, stat: Stat) -> i64 {
+    pub fn effective_stat(&self, stat: Stat) -> i64 {
         let value = self.with_module_modifiers(stat, stat.phobos(self));
         (value * stat.scale()).round() as i64
     }
@@ -785,7 +772,7 @@ impl ModifierStore {
     /// Adds `modifier` as `handle`, replacing the member of its group that
     /// the same origin put on the same object. `None`, and nothing changed,
     /// when the origin holds its quota; else the replaced modifiers.
-    pub(super) fn insert(
+    pub fn insert(
         &mut self,
         entities: &mut EntityStore,
         houses: &mut Houses,
@@ -1023,7 +1010,7 @@ impl Modifier {
                 .map_or(-1, |at| i64::from(at.saturating_sub(frame))),
             "Source" => self.source,
             "Group" => i64::from(self.group),
-            "Origin" => self.origin as i64,
+            "Origin" => self.origin.tag() as i64,
             _ => return None,
         })
     }

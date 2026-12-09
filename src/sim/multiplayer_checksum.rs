@@ -279,7 +279,7 @@ pub(crate) fn compute_retail_multiplayer_checksum(
 /// [`TriggerRuntime::fold_match_checksum`](crate::sim::trigger_runtime::TriggerRuntime::fold_match_checksum).
 /// A world without Houses, Technos, triggers or set variables folds
 /// nothing more.
-pub(crate) fn compute_multiplayer_frame_checksum(
+pub fn compute_multiplayer_frame_checksum(
     logic: &LogicVector,
     display: &DisplayLayers,
     entities: &EntityStore,
@@ -413,7 +413,7 @@ fn fold_checksum_objects(
             &particles,
         )?);
     }
-    for &stable_id in logic.as_slice() {
+    for stable_id in logic.iter() {
         checksum.fold_object(checksum_object(
             logic,
             entities,
@@ -825,7 +825,7 @@ mod tests {
             Simulation::reveal_particle(&mut sim.substrate, id);
         }
         let bytes = GameSnapshot::save(&sim, 0, 0, "particles", 0);
-        let rng = (*sim.scenario_rng).clone();
+        let rng = sim.scenario_rng.clone();
         let mut reference = rng.clone();
 
         let frame = crate::sim::multiplayer_checksum::compute_retail_multiplayer_checksum(
@@ -859,7 +859,7 @@ mod tests {
         let mut restored = GameSnapshot::load(&bytes).unwrap().sim;
         restored.restore_after_snapshot_load().unwrap();
         // The loader reseeds Scenario; continue the saved stream.
-        *restored.scenario_rng = rng;
+        restored.scenario_rng = rng;
         assert_eq!(
             crate::sim::multiplayer_checksum::compute_retail_multiplayer_checksum(
                 &restored.substrate.logic,

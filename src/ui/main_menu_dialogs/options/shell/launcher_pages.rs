@@ -140,6 +140,7 @@ pub(super) fn controls(
                 check(&mut row, left, x, y);
                 check(&mut row, right_id, right, y);
             }
+            check(&mut row, Check::ScrollWheelQueue, x, 252 + 5 * 24);
         }
         Category::Experimental => {
             experimental_controls(cfg!(target_os = "android"), &mut row);
@@ -354,6 +355,12 @@ pub(super) fn experimental_controls(include_android: bool, row: &mut impl FnMut(
             RectPx::new(right, top + 105, 140, 24),
         );
     }
+    // The experimental features, under their master switch.
+    heading(&mut track, "VERA:ExperimentalFeaturesHeading", 224);
+    check_with_width(&mut track, Check::ExperimentalMaster, x, 250, 420);
+    check_with_width(&mut track, Check::SidebarSixTabs, x, 276, 420);
+    #[cfg(target_os = "android")]
+    check_with_width(&mut track, Check::TouchHudCompactDrawers, x, 302, 420);
     if include_android {
         track(
             Control::Button(LauncherButton::IronHarborSettings),

@@ -501,7 +501,7 @@ pub(crate) fn foot_pick_up(
 
 /// Mark(DOWN). `ObjectClass::Mark` (`0x005F5850`) refuses a Limbo
 /// (`+0x81`) or marked (`+0x74`) object, then stores `+0x74` (`0x005F58F7`).
-pub(crate) fn foot_mark_put(
+pub fn foot_mark_put(
     playfield_bounds: Option<PlayfieldBounds>,
     object_placement_scope_depth: u32,
     substrate: &mut ObjectSubstrate,
@@ -638,16 +638,20 @@ pub(crate) fn foot_place_down(
     else {
         return;
     };
-    let (sub_cell, insertion) = {
-        let entity = substrate.entities.get(id).expect("placed Foot");
+    let (slot, sub_cell, insertion) = {
+        let (slot, entity) = substrate
+            .entities
+            .get_in_hot_slot(id)
+            .expect("placed Foot");
         (
+            Some(slot),
             entity.sub_cell(),
             CellListInsertion::from_category(entity.category()),
         )
     };
     substrate
         .occupancy
-        .add(cell.0, cell.1, id, layer, sub_cell, insertion);
+        .add_with_slot(cell.0, cell.1, id, slot, layer, sub_cell, insertion);
     leave_player_discovery(
         object_placement_scope_depth,
         &mut substrate.entities,
@@ -874,7 +878,7 @@ impl crate::sim::world::ObjectSubstrate {
 #[cfg(any(test, feature = "test-support"))]
 impl Simulation {
     /// [`foot_mark_remove`] for a test holding the whole world.
-    pub(crate) fn foot_mark_remove_for_test(
+    pub fn foot_mark_remove_for_test(
         &mut self,
         id: u64,
         rules: &RuleSet,

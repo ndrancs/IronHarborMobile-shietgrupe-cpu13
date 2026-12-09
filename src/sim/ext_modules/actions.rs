@@ -628,6 +628,7 @@ impl Run<'_, '_, '_, '_> {
             frame_effects: &mut *self.ctx.frame_effects,
             rng: &mut rng,
             source: self.ctx.source,
+            name: None,
             orders: &mut orders,
             rules_ini: None,
         })
@@ -1474,7 +1475,7 @@ impl Run<'_, '_, '_, '_> {
                 self.sim.object_placement_scope_depth(),
                 &self.sim.substrate.occupancy,
                 &self.sim.substrate.raw_cell_occupation,
-                &self.sim.substrate.entities,
+                &self.sim.substrate.entities, &self.sim.substrate.slave_managers,
                 &self.sim.interner,
                 &self.sim.terrain_objects,
                 &self.sim.session,

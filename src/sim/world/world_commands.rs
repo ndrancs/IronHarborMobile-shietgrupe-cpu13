@@ -92,9 +92,9 @@ pub(crate) use records::encode_cheer_record;
 pub(crate) use records::encode_destruct_record;
 #[cfg(test)]
 pub(crate) use records::encode_detonate_record;
-pub(crate) use records::encode_megamission_record;
-#[cfg(test)]
-pub(crate) use records::encode_module_message_record;
+pub use records::encode_megamission_record;
+#[cfg(any(test, feature = "test-support"))]
+pub use records::encode_module_message_record;
 pub(crate) use records::encode_options_record;
 #[cfg(test)]
 pub(crate) use records::encode_place_building_record;
@@ -103,13 +103,13 @@ pub(crate) use records::encode_place_mobile_record;
 pub(crate) use records::encode_place_record;
 #[cfg(test)]
 pub(crate) use records::encode_production_record;
-#[cfg(test)]
-pub(crate) use records::encode_scatter_record;
+#[cfg(any(test, feature = "test-support"))]
+pub use records::encode_scatter_record;
 pub(crate) use records::encode_selected_production_record;
 #[cfg(test)]
 pub(crate) use records::encode_sell_wall_at_cell_record;
-#[cfg(test)]
-pub(crate) use records::encode_stop_record;
+#[cfg(any(test, feature = "test-support"))]
+pub use records::encode_stop_record;
 pub(crate) use records::house_cheer;
 pub(in crate::sim::world) use records::house_command_record;
 pub(crate) use records::house_record_command;
@@ -257,7 +257,7 @@ impl Selection {
     }
 
     /// `ObjectClass::Deselect`'s write.
-    fn deselect(&mut self) {
+    pub(in crate::sim) fn deselect(&mut self) {
         self.selected = false;
     }
 
@@ -388,7 +388,7 @@ impl Simulation {
     /// ([`CommandRefusal`], VERA-only: the reason a Wasm module's
     /// `OrderRefused` carries; a refusal changes nothing a refusal changed
     /// before the reason existed).
-    pub(crate) fn apply_command_with_overlays<'k>(
+    pub fn apply_command_with_overlays<'k>(
         &mut self,
         sender: CommandSender,
         command_owner: impl Into<InternKey<'k>>,
@@ -590,7 +590,7 @@ impl Simulation {
                 if !for_this_client {
                     return Err(CommandRefusal::Other);
                 }
-                if *self.replaying_recorded_commands {
+                if self.replaying_recorded_commands {
                     return Err(CommandRefusal::Other);
                 }
                 self.lifecycle_outputs
@@ -630,6 +630,7 @@ impl Simulation {
                 CommandRefusal::Other.unless(apply_planning_record(
                     &self.substrate.occupancy,
                     &mut self.substrate.entities,
+                    &self.substrate.miners,
                     &self.substrate.voxel_anims,
                     &self.interner,
                     &self.terrain_objects,
@@ -1760,10 +1761,10 @@ impl Simulation {
                     // The local sender's EventClass__Execute (0x004C7903)
                     // writes the termination byte at 0x004C7917. The app
                     // consumes the owner-tagged edge after this tail.
-                    if !*self.quit_requested {
-                        *self.executed_exit_owner = Some(owner);
+                    if !self.quit_requested {
+                        self.executed_exit_owner = Some(owner);
                     }
-                    *self.quit_requested = true;
+                    self.quit_requested = true;
                 } else {
                     // A remote sender never reaches Execute (0x0064C91B):
                     // DestroyConnection(house, 0) runs for it (0x0064C9B1).
@@ -2546,8 +2547,8 @@ impl Simulation {
     ///   and in its shared prefix; the Event9 DEPLOY route and the dormant
     ///   aircraft Unload arm bypass that prefix and keep a team member in
     ///   its team.
-    #[cfg(test)]
-    pub(crate) fn order_actor_admits(&self, stable_id: u64) -> bool {
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn order_actor_admits(&self, stable_id: u64) -> bool {
         order_actor_admits(&self.substrate.entities, stable_id)
     }
 }

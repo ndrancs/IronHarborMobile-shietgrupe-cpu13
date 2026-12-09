@@ -32,6 +32,7 @@ mod anim_translucency_gpu_tests;
 #[cfg(all(test, tests_app_presentation_render))]
 mod bridge_shadow_gpu_tests;
 mod build_instances;
+mod building_anim_depth;
 #[cfg(all(test, tests_app_presentation_render))]
 mod building_bracket_gpu_tests;
 #[cfg(all(test, tests_app_presentation_render))]
@@ -1788,10 +1789,10 @@ fn upload_to_gpu(
     pool.upload_following("sidebar_label_text", &sidebar.label_text, text_camera);
     pool.upload_following("sidebar_cameo_overlay", &sidebar.cameo_overlay, ui_camera);
     pool.upload_following("sidebar_text", &sidebar.text, text_camera);
-    #[cfg(feature = "phobos")]
     {
         pool.upload("sw_sidebar_chrome", &sidebar.sw_sidebar_chrome);
         pool.upload("sw_sidebar_cameo", &sidebar.sw_sidebar_cameo);
+        pool.upload("sw_sidebar_darken", &sidebar.sw_sidebar_darken);
         pool.upload("sw_sidebar_gclock", &sidebar.sw_sidebar_gclock);
         pool.upload("sw_sidebar_hover", &sidebar.sw_sidebar_hover);
         pool.upload("sw_sidebar_overlay", &sidebar.sw_sidebar_overlay);

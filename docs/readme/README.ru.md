@@ -29,6 +29,8 @@ VERA20K делают игроки для игроков, и последнее �
 
 Что-то не получается? Загляни на [страницу помощи](https://vera20k.org/ru/help).
 
+Играешь на Android-смартфоне или планшете с 64-битным ARM? Начиная с v0.4.8, APK можно скачать на [странице Android-релизов](https://github.com/YuriPlanet/vera20k-shell/releases).
+
 Играешь на Nintendo Switch? Попробуй неофициальный [homebrew-порт](https://gitee.com/chumenzuoguai/vera20k-switch/releases) от chumenzuoguai.
 
 Играешь на ПК с HarmonyOS? Попробуй неофициальный [порт HRA20K](https://github.com/IChuJianI/HRA20K/releases) от IChuJianI.
@@ -64,6 +66,15 @@ VERA20K делают игроки для игроков, и последнее �
 Стрелки показывают поток данных:
 
 ![Приложение передаёт команды симуляции и получает состояние мира; данные отрисовки передаются рендерингу.](../images/architecture.ru.png)
+
+### Движок и платформенные оболочки
+
+Этот репозиторий — движок. Для каждой платформы в нём есть только точка входа на Rust и нативная половина моста к платформе, но не само приложение. Платформенная оболочка собирает приложение вокруг движка: проект платформы, код на языке платформы, который вызывает движок (Kotlin, Swift, ArkTS и т. д.), значки и другие ресурсы приложения, упаковку, подпись и релизы приложения.
+
+- В [vera20k-shell](https://github.com/YuriPlanet/vera20k-shell) лежат официальные оболочки: пока Android, в планах iOS, HarmonyOS, Nintendo Switch и Linux на ARM.
+- Другие приложения со встроенным движком, например Android-приложение лаунчера VERA20K, — отдельные оболочки, которые собираются напрямую на основе этого репозитория.
+
+Установщики для Windows, macOS и Linux по-прежнему собираются здесь.
 
 ## Сборка и запуск
 
@@ -137,15 +148,16 @@ Phobos пока недоступны в игре: их ещё предстоит
 <p>
   <img src="../images/cnc-vietnam.webp" width="64" height="64" align="left" alt="Command &amp; Conquer Vietnam (YouTube)">
   Канал Command &amp; Conquer Vietnam показал VERA20K.<br>
-  <a href="https://www.youtube.com/watch?v=njpQRCTZ_MY">1 против 29 ИИ уровня Brutal на Arctic Circle 30</a><br>
-  <a href="https://www.youtube.com/watch?v=7r_z_7w0InA&amp;t=1440s">Survival Fortress 5.0</a><br>
+  <a href="https://www.youtube.com/watch?v=njpQRCTZ_MY">1 против 29 ИИ уровня Brutal на Arctic Circle 30</a>&nbsp;·
+  <a href="https://www.youtube.com/watch?v=7r_z_7w0InA&amp;t=1440s">Survival Fortress 5.0</a>&nbsp;·
   <a href="https://www.youtube.com/watch?v=wHDX_ixacF0&amp;t=329s">FlyingZ Elite Survival Map</a><br clear="all">
 </p>
 
 <p>
-  <img src="../images/haojun0823.webp" width="64" height="64" align="left" alt="HaoJun Yang">
-  Канал HaoJun Yang показал VERA20K.<br>
-  <a href="https://www.youtube.com/watch?v=ucz-EiMeW88">Red Alert 2 в VERA20K 0.41</a><br clear="all">
+  <img src="../images/haojun0823.webp" width="64" height="64" align="left" alt="HaoJun0823">
+  Канал HaoJun0823 показал VERA20K.<br>
+  <a href="https://www.youtube.com/watch?v=ucz-EiMeW88">Red Alert 2 в VERA20K 0.41</a>&nbsp;·
+  <a href="https://www.youtube.com/watch?v=VSY0hmheC1Y">Руководство по скачиванию и установке, а также FAQ</a><br clear="all">
 </p>
 
 ## Редакторы карт

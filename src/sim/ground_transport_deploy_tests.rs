@@ -87,7 +87,7 @@ fn supplied_fixture(rules: &RuleSet, fixture: &Value, row: &Value) -> (Simulatio
             }),
         ));
     }
-    *sim.scenario_rng =
+    sim.scenario_rng =
         SimRng::from_native_state_hex_for_test(row["scenario_rng_before_hex"].as_str().unwrap());
     (sim, id)
 }
@@ -171,6 +171,7 @@ fn ground_transport_deploy_event_and_empty_unload_match_native_state_and_rng() {
         mission_host_promote(
             &sim.substrate.occupancy,
             &mut sim.substrate.entities,
+            &sim.substrate.miners,
             &sim.interner,
             &sim.houses,
             sim.map.resolved_terrain.as_ref(),

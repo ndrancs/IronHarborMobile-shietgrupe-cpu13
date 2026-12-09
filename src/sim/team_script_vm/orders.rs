@@ -32,6 +32,7 @@ use crate::sim::world::CallFollowUps;
 pub(super) fn team_member_queue_mission(
     occupancy: &OccupancyGrid,
     entities: &mut EntityStore,
+    miners: &crate::sim::miner::MinerStore,
     interner: &StringInterner,
     houses: &Houses,
     terrain: Option<&ResolvedTerrainGrid>,
@@ -40,15 +41,47 @@ pub(super) fn team_member_queue_mission(
     mission: MissionType,
     rules: &RuleSet,
 ) {
-    team_member_queue_mission_id(
+    team_member_queue_mission_mode(
         occupancy,
         entities,
+        miners,
         interner,
         houses,
         terrain,
         binary_frame,
         id,
         MissionId::from_known(mission),
+        0,
+        rules,
+    );
+}
+
+/// `vt+0x1E8` `Queue_Mission(mission, 1)`: the same queue write, then the
+/// readiness check and `Commence` (`start_mission=true`). `Mission_Move`'s
+/// underwater arm uses this for `QueueMission(Area_Guard, true)`.
+pub(super) fn team_member_queue_mission_starting(
+    occupancy: &OccupancyGrid,
+    entities: &mut EntityStore,
+    miners: &crate::sim::miner::MinerStore,
+    interner: &StringInterner,
+    houses: &Houses,
+    terrain: Option<&ResolvedTerrainGrid>,
+    binary_frame: u32,
+    id: u64,
+    mission: MissionType,
+    rules: &RuleSet,
+) {
+    team_member_queue_mission_mode(
+        occupancy,
+        entities,
+        miners,
+        interner,
+        houses,
+        terrain,
+        binary_frame,
+        id,
+        MissionId::from_known(mission),
+        1,
         rules,
     );
 }
@@ -58,6 +91,7 @@ pub(super) fn team_member_queue_mission(
 pub(super) fn team_member_queue_mission_id(
     occupancy: &OccupancyGrid,
     entities: &mut EntityStore,
+    miners: &crate::sim::miner::MinerStore,
     interner: &StringInterner,
     houses: &Houses,
     terrain: Option<&ResolvedTerrainGrid>,
@@ -66,11 +100,10 @@ pub(super) fn team_member_queue_mission_id(
     mission: MissionId,
     rules: &RuleSet,
 ) {
-    let now = binary_frame;
-    let readiness = LiveReadyInputProvider { rules };
-    let _ = mission_queue_exact(
+    team_member_queue_mission_mode(
         occupancy,
         entities,
+        miners,
         interner,
         houses,
         terrain,
@@ -78,6 +111,36 @@ pub(super) fn team_member_queue_mission_id(
         id,
         mission,
         0,
+        rules,
+    );
+}
+
+fn team_member_queue_mission_mode(
+    occupancy: &OccupancyGrid,
+    entities: &mut EntityStore,
+    miners: &crate::sim::miner::MinerStore,
+    interner: &StringInterner,
+    houses: &Houses,
+    terrain: Option<&ResolvedTerrainGrid>,
+    binary_frame: u32,
+    id: u64,
+    mission: MissionId,
+    commence_now: i32,
+    rules: &RuleSet,
+) {
+    let now = binary_frame;
+    let readiness = LiveReadyInputProvider { rules };
+    let _ = mission_queue_exact(
+        occupancy,
+        entities,
+        miners,
+        interner,
+        houses,
+        terrain,
+        binary_frame,
+        id,
+        mission,
+        commence_now,
         now,
         &readiness,
     );
@@ -97,6 +160,7 @@ pub(super) fn team_member_commence(
     if mission_ready_to_commence(
         &substrate.occupancy,
         &substrate.entities,
+        &substrate.miners,
         interner,
         houses,
         terrain,
@@ -144,7 +208,7 @@ pub(super) fn team_member_clear_target(
 }
 
 /// `vt+0x3C8` `Assign_Target(target)`.
-pub(super) fn team_member_assign_target(
+pub fn team_member_assign_target(
     entities: &EntityStore,
     call_follow_ups: &mut CallFollowUps,
     voxel_anims: &VoxelAnimStore,
@@ -194,6 +258,75 @@ pub(super) fn team_member_set_destination(
     target: Option<TeamTarget>,
     rules: &RuleSet,
 ) {
+    team_member_set_destination_mode(
+        entities,
+        call_follow_ups,
+        voxel_anims,
+        interner,
+        terrain_objects,
+        session,
+        alliances,
+        houses,
+        terrain,
+        overlays,
+        id,
+        target,
+        rules,
+        false,
+    );
+}
+
+/// `SetDestination(cell, true)`: keep the queued `Move` that precedes it.
+pub(super) fn team_member_set_destination_keeping_queue(
+    entities: &EntityStore,
+    call_follow_ups: &mut CallFollowUps,
+    voxel_anims: &VoxelAnimStore,
+    interner: &StringInterner,
+    terrain_objects: &TerrainObjectStore,
+    session: &ScenarioSession,
+    alliances: &HouseAlliances,
+    houses: &Houses,
+    terrain: Option<&ResolvedTerrainGrid>,
+    overlays: Option<&OverlayGrid>,
+    id: u64,
+    target: Option<TeamTarget>,
+    rules: &RuleSet,
+) {
+    team_member_set_destination_mode(
+        entities,
+        call_follow_ups,
+        voxel_anims,
+        interner,
+        terrain_objects,
+        session,
+        alliances,
+        houses,
+        terrain,
+        overlays,
+        id,
+        target,
+        rules,
+        true,
+    );
+}
+
+#[allow(clippy::too_many_arguments)]
+fn team_member_set_destination_mode(
+    entities: &EntityStore,
+    call_follow_ups: &mut CallFollowUps,
+    voxel_anims: &VoxelAnimStore,
+    interner: &StringInterner,
+    terrain_objects: &TerrainObjectStore,
+    session: &ScenarioSession,
+    alliances: &HouseAlliances,
+    houses: &Houses,
+    terrain: Option<&ResolvedTerrainGrid>,
+    overlays: Option<&OverlayGrid>,
+    id: u64,
+    target: Option<TeamTarget>,
+    rules: &RuleSet,
+    keep_queue: bool,
+) {
     let requested = target.map(|target| match target {
         TeamTarget::Cell { x, y } => crate::sim::components::NavTargetRef::cell(x as u16, y as u16),
         TeamTarget::Object(id) => crate::sim::components::NavTargetRef::object(id),
@@ -212,7 +345,7 @@ pub(super) fn team_member_set_destination(
         id,
         requested,
         rules,
-        false,
+        keep_queue,
     );
 }
 

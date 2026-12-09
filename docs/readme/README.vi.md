@@ -29,6 +29,8 @@ dự án.
 
 Gặp khó khăn? Xem [trang trợ giúp](https://vera20k.org/help) (tiếng Anh).
 
+Chơi trên điện thoại hoặc máy tính bảng Android dùng chip ARM 64-bit? Từ v0.4.8, hãy tải APK từ [trang phát hành Android](https://github.com/YuriPlanet/vera20k-shell/releases).
+
 Chơi trên Nintendo Switch? Hãy thử [bản homebrew không chính thức](https://gitee.com/chumenzuoguai/vera20k-switch/releases) của chumenzuoguai.
 
 Chơi trên máy tính HarmonyOS? Hãy thử [bản HRA20K không chính thức](https://github.com/IChuJianI/HRA20K/releases) của IChuJianI.
@@ -65,6 +67,15 @@ Sự tách biệt này giúp lối chơi mang tính tất định (deterministic
 Mũi tên thể hiện luồng dữ liệu:
 
 ![Ứng dụng gửi lệnh đến phần mô phỏng, phần mô phỏng trả về trạng thái thế giới; ứng dụng gửi dữ liệu vẽ đến phần kết xuất.](../images/architecture.png)
+
+### Engine và các shell nền tảng
+
+Kho mã này là engine. Với mỗi nền tảng, nó chỉ chứa điểm khởi đầu viết bằng Rust và nửa native của cầu nối với nền tảng, không chứa ứng dụng nền tảng. Shell nền tảng dựng ứng dụng quanh engine: dự án nền tảng, mã bằng ngôn ngữ của nền tảng mà engine gọi tới (Kotlin, Swift, ArkTS, v.v.), biểu tượng và tài nguyên ứng dụng khác, đóng gói, ký và phát hành ứng dụng.
+
+- [vera20k-shell](https://github.com/YuriPlanet/vera20k-shell) chứa các shell chính thức: hiện có Android; iOS, HarmonyOS, Nintendo Switch và Linux trên ARM đang được lên kế hoạch.
+- Các ứng dụng khác nhúng engine, như ứng dụng Android của trình khởi chạy VERA20K, là shell riêng và được build trực tiếp từ kho mã này.
+
+Bộ cài đặt máy tính cho Windows, macOS và Linux vẫn được build tại đây.
 
 ## Build và chạy
 
@@ -137,15 +148,16 @@ Các hình thức chi trả cho người đóng góp:
 <p>
   <img src="../images/cnc-vietnam.webp" width="64" height="64" align="left" alt="Command &amp; Conquer Vietnam (YouTube)">
   VERA20K được giới thiệu trên kênh Command &amp; Conquer Vietnam.<br>
-  <a href="https://www.youtube.com/watch?v=njpQRCTZ_MY">1 đấu 29 AI độ khó Brutal trên Arctic Circle 30</a><br>
-  <a href="https://www.youtube.com/watch?v=7r_z_7w0InA&amp;t=1440s">Survival Fortress 5.0</a><br>
+  <a href="https://www.youtube.com/watch?v=njpQRCTZ_MY">1 đấu 29 AI độ khó Brutal trên Arctic Circle 30</a>&nbsp;·
+  <a href="https://www.youtube.com/watch?v=7r_z_7w0InA&amp;t=1440s">Survival Fortress 5.0</a>&nbsp;·
   <a href="https://www.youtube.com/watch?v=wHDX_ixacF0&amp;t=329s">FlyingZ Elite Survival Map</a><br clear="all">
 </p>
 
 <p>
-  <img src="../images/haojun0823.webp" width="64" height="64" align="left" alt="HaoJun Yang">
-  VERA20K được giới thiệu trên kênh HaoJun Yang.<br>
-  <a href="https://www.youtube.com/watch?v=ucz-EiMeW88">Red Alert 2 trên VERA20K 0.41</a><br clear="all">
+  <img src="../images/haojun0823.webp" width="64" height="64" align="left" alt="HaoJun0823">
+  VERA20K được giới thiệu trên kênh HaoJun0823.<br>
+  <a href="https://www.youtube.com/watch?v=ucz-EiMeW88">Red Alert 2 trên VERA20K 0.41</a>&nbsp;·
+  <a href="https://www.youtube.com/watch?v=VSY0hmheC1Y">Hướng dẫn tải về, cài đặt và câu hỏi thường gặp</a><br clear="all">
 </p>
 
 ## Trình chỉnh sửa bản đồ

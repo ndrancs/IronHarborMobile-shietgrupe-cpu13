@@ -21,7 +21,7 @@ fn pick(water: impl IntoIterator<Item = (u16, u16)>) -> Option<(Option<u64>, u64
     let far = spawn(&mut sim, &rules, "NAREFN", "Russians", 4, 24);
     let miner = spawn(&mut sim, &rules, "HARV", "Russians", 14, 12);
     crate::sim::arena_fixture::flood(&mut sim, &rules, 40, water);
-    *sim.map.overlay_grid = Some(crate::sim::overlay_grid::OverlayGrid::new(40, 40));
+    sim.map.overlay_grid = Some(crate::sim::overlay_grid::OverlayGrid::new(40, 40));
     for y in 11..=13 {
         for x in 13..=15 {
             place_tiberium_on_map(&mut sim, (x, y), ResourceType::Ore, 5);
@@ -194,7 +194,7 @@ fn a_512_map_war_miner_returns_to_the_near_refinery_and_deposits() {
         off_104: 2000,
         off_108: 2000,
     }));
-    *sim.map.overlay_grid = Some(crate::sim::overlay_grid::OverlayGrid::new(300, 300));
+    sim.map.overlay_grid = Some(crate::sim::overlay_grid::OverlayGrid::new(300, 300));
     let near = spawn(&mut sim, &rules, "NAREFN", "Americans", 20, 20);
     let far = spawn(&mut sim, &rules, "NAREFN", "Americans", 196, 196);
     let pad = crate::sim::radio::receive::dock_pad_cell(20, 20);
@@ -246,7 +246,12 @@ fn a_512_map_war_miner_returns_to_the_near_refinery_and_deposits() {
             !entity.seldom.radio_contacts.contains(far),
             "the miner contacted the far refinery at tick {tick}"
         );
-        if entity.miner().expect("miner component").cargo.is_empty() {
+        if sim
+            .miner_of(entity)
+            .expect("miner component")
+            .cargo
+            .is_empty()
+        {
             deposited_at = Some(tick);
             break;
         }
@@ -261,7 +266,7 @@ fn a_512_map_war_miner_returns_to_the_near_refinery_and_deposits() {
         .substrate
         .entities
         .get(miner)
-        .and_then(|entity| entity.miner())
+        .and_then(|entity| sim.miner_of(entity))
         .expect("miner component")
         .capacity_bales;
     assert_eq!(
@@ -295,7 +300,7 @@ fn a_512_map_chrono_miner_warps_to_the_near_refinery_and_deposits() {
         off_104: 2000,
         off_108: 2000,
     }));
-    *sim.map.overlay_grid = Some(crate::sim::overlay_grid::OverlayGrid::new(300, 300));
+    sim.map.overlay_grid = Some(crate::sim::overlay_grid::OverlayGrid::new(300, 300));
     let near = spawn(&mut sim, &rules, "NAREFN", "Americans", 20, 20);
     let _far = spawn(&mut sim, &rules, "NAREFN", "Americans", 196, 196);
     let pad = crate::sim::radio::receive::dock_pad_cell(20, 20);
@@ -353,7 +358,12 @@ fn a_512_map_chrono_miner_warps_to_the_near_refinery_and_deposits() {
             }
         }
         let entity = sim.substrate.entities.get(miner).expect("miner");
-        if entity.miner().expect("miner component").cargo.is_empty() {
+        if sim
+            .miner_of(entity)
+            .expect("miner component")
+            .cargo
+            .is_empty()
+        {
             deposited = true;
             break;
         }
@@ -368,7 +378,7 @@ fn a_512_map_chrono_miner_warps_to_the_near_refinery_and_deposits() {
         .substrate
         .entities
         .get(miner)
-        .and_then(|entity| entity.miner())
+        .and_then(|entity| sim.miner_of(entity))
         .expect("miner component")
         .capacity_bales;
     assert_eq!(
@@ -388,7 +398,7 @@ fn arm_full_ore_return(sim: &mut Simulation, miner: u64, rules: &crate::rules::r
         .substrate
         .entities
         .get(miner)
-        .and_then(|entity| entity.miner())
+        .and_then(|entity| sim.miner_of(entity))
         .expect("miner component")
         .capacity_bales;
     let bales = (0..capacity)

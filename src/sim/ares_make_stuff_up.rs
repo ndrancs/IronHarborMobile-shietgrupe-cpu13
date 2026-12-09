@@ -39,7 +39,7 @@ use crate::sim::world::Simulation;
 
 /// The values 100677B0 wrote into RulesClass, as their raw draws.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
-pub(crate) struct AresMadeUpRules {
+pub struct AresMadeUpRules {
     /// `RandomRanged(1, 500)`: VeteranRatio = draw / 100.0.
     veteran_ratio: i32,
     /// `RandomRanged(1, 350)`: BuildSpeed = draw / 100.0.
@@ -356,7 +356,7 @@ mod tests {
         let hashed = sim.state_hash();
         let saved = sim.ares_made_up_rules.take();
         assert_ne!(sim.state_hash(), hashed, "the written values are hashed");
-        *sim.ares_made_up_rules = saved;
+        sim.ares_made_up_rules = saved;
         let bytes = crate::sim::snapshot::GameSnapshot::save(&sim, 0, 0, "STUFF", 0);
         let restored = crate::sim::snapshot::GameSnapshot::load(&bytes)
             .unwrap()

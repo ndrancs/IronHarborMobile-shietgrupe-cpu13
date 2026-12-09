@@ -29,6 +29,8 @@ ska gå.
 
 Fastnat? Läs [hjälpsidan](https://vera20k.org/sv/help).
 
+Spelar du på en Android-telefon eller surfplatta med 64-bitars ARM? Från v0.4.8 hämtar du APK-filen från [Android-releaserna](https://github.com/YuriPlanet/vera20k-shell/releases).
+
 Spelar du på en Nintendo Switch? Testa den inofficiella [homebrew-porten](https://gitee.com/chumenzuoguai/vera20k-switch/releases) av chumenzuoguai.
 
 Spelar du på en HarmonyOS-dator? Testa den inofficiella [HRA20K-porten](https://github.com/IChuJianI/HRA20K/releases) av IChuJianI.
@@ -64,6 +66,15 @@ Denna uppdelning stöder deterministiskt spel.
 Pilarna visar dataflödet:
 
 ![Applikationen skickar kommandon till simuleringen, som returnerar världstillståndet; applikationen skickar renderingsdata till renderingen.](../images/architecture.sv.png)
+
+### Motor och plattformsskal
+
+Det här repot är motorn. För varje plattform innehåller det bara Rust-ingångspunkten och den nativa halvan av bryggan till plattformen, ingen plattformsapp. Ett plattformsskal bygger appen runt motorn: plattformsprojektet, koden i plattformens språk som motorn anropar (Kotlin, Swift, ArkTS och så vidare), ikoner och andra apptillgångar, paketering, signering och appens releaser.
+
+- [vera20k-shell](https://github.com/YuriPlanet/vera20k-shell) innehåller de officiella skalen: Android i dag, med iOS, HarmonyOS, Nintendo Switch och Linux på ARM planerade.
+- Andra appar som bäddar in motorn, till exempel VERA20K-launcherns Android-app, är egna skal och byggs direkt mot det här repot.
+
+Skrivbordsinstallationerna för Windows, macOS och Linux byggs fortfarande här.
 
 ## Bygg och kör
 
@@ -136,15 +147,16 @@ Utbetalningar till medverkande:
 <p>
   <img src="../images/cnc-vietnam.webp" width="64" height="64" align="left" alt="Command &amp; Conquer Vietnam (YouTube)">
   Command &amp; Conquer Vietnam visar upp VERA20K.<br>
-  <a href="https://www.youtube.com/watch?v=njpQRCTZ_MY">1 mot 29 AI-motståndare på nivån Brutal på Arctic Circle 30</a><br>
-  <a href="https://www.youtube.com/watch?v=7r_z_7w0InA&amp;t=1440s">Survival Fortress 5.0</a><br>
+  <a href="https://www.youtube.com/watch?v=njpQRCTZ_MY">1 mot 29 AI-motståndare på nivån Brutal på Arctic Circle 30</a>&nbsp;·
+  <a href="https://www.youtube.com/watch?v=7r_z_7w0InA&amp;t=1440s">Survival Fortress 5.0</a>&nbsp;·
   <a href="https://www.youtube.com/watch?v=wHDX_ixacF0&amp;t=329s">FlyingZ Elite Survival Map</a><br clear="all">
 </p>
 
 <p>
-  <img src="../images/haojun0823.webp" width="64" height="64" align="left" alt="HaoJun Yang">
-  HaoJun Yang visar upp VERA20K.<br>
-  <a href="https://www.youtube.com/watch?v=ucz-EiMeW88">Red Alert 2 i VERA20K 0.41</a><br clear="all">
+  <img src="../images/haojun0823.webp" width="64" height="64" align="left" alt="HaoJun0823">
+  HaoJun0823 visar upp VERA20K.<br>
+  <a href="https://www.youtube.com/watch?v=ucz-EiMeW88">Red Alert 2 i VERA20K 0.41</a>&nbsp;·
+  <a href="https://www.youtube.com/watch?v=VSY0hmheC1Y">Nedladdnings- och installationsguide samt vanliga frågor</a><br clear="all">
 </p>
 
 ## Kartredigerare

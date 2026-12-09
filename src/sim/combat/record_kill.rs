@@ -368,7 +368,7 @@ fn award_ares_kill_experience(
 /// RecordKill always books immediately; this controls only whether the
 /// callback closes VERA's [`KillRecord`] guard.
 #[derive(Clone, Copy, PartialEq, Eq)]
-pub(crate) enum KillCallback {
+pub enum KillCallback {
     Terminal,
     OwnerChange,
 }
@@ -377,7 +377,7 @@ pub(crate) enum KillCallback {
 /// This is the actual incoming pointer kind, not a guessed source-owner
 /// projection. Both native Tag prefixes forward a NULL source argument.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum KillSource {
+pub enum KillSource {
     Techno(Option<u64>),
     House(Option<InternedId>),
 }
@@ -573,7 +573,7 @@ impl crate::sim::world::Simulation {
     /// as a sale is no death. A terminal one first raises the Wasm module
     /// `FatalDamage` (RFC 0001 appendix 4.3) on a victim that still has
     /// Strength: `value` that Strength, `id` −1, `other` the killer.
-    pub(crate) fn record_the_kill(
+    pub fn record_the_kill(
         &mut self,
         victim_id: u64,
         source: KillSource,
@@ -605,6 +605,18 @@ impl crate::sim::world::Simulation {
         mut context: crate::sim::world::UninitContext<'_>,
     ) {
         let rules = context.rules();
+        if let KillSource::Techno(Some(killer)) = source {
+            // Phobos `TechnoExt::ObjectKilledBy`: a spawned child or missile
+            // credits its SpawnOwner when that owner belongs to the team.
+            let credited = self
+                .substrate
+                .entities
+                .get(killer)
+                .and_then(|entity| entity.seldom.spawn_owner_id.owner())
+                .unwrap_or(killer);
+            self.team_script_vm
+                .record_phobos_team_target_kill(credited, victim_id);
+        }
         if matches!(source, KillSource::Techno(_))
             && self
                 .substrate
@@ -917,7 +929,7 @@ fn raise_ares_destroyed_by_house(
 /// ([`Self::clear`]); the construction boundary clears the guard
 /// ([`Self::reset_constructed`]).
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-pub(crate) struct KillRecord {
+pub struct KillRecord {
     #[serde(skip)]
     killed_by: Option<InternedId>,
     #[serde(default)]
