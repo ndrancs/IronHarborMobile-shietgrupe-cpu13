@@ -17,6 +17,7 @@ import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.os.CancellationSignal
+import android.os.Environment
 import android.os.Handler
 import android.os.Looper
 import android.os.Process
@@ -41,8 +42,10 @@ import androidx.activity.OnBackPressedCallback
 import androidx.core.content.FileProvider
 import java.io.BufferedOutputStream
 import java.io.File
+import java.io.FileOutputStream
 import java.io.IOException
 import java.nio.file.Files
+import java.nio.file.StandardCopyOption
 import java.util.concurrent.CancellationException
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
@@ -1569,52 +1572,103 @@ class VeraActivity : GameActivity() {
 
     private external fun nativeOnLanNetworkChanged()
     /**
-     * Copies the chosen tree, or unpacks the chosen ZIP, into the app's own
-     * folder and points config.toml at the copy.
+     * Points the engine at the chosen folder, or copies it when it has no real
+     * filesystem path, or unpacks the chosen ZIP, into the app's own folder.
      *
-     * The copy lives here rather than in Rust because a Storage Access Framework
-     * document is only readable through [android.content.ContentResolver]: its
-     * `content://` URIs have no filesystem path for the engine to open. The copy
-     * is one-way — the retail installation is never modified — and the engine
-     * afterwards reads real files, which is what its memory-mapped asset loading
-     * needs.
+     * A Storage Access Framework tree with a readable real path (shared
+     * storage under All files access, or app storage) is used in place: the
+     * engine reads the retail installation directly and nothing is
+     * duplicated. A `content://` document has no filesystem path for the
+     * engine to open, so only then is it copied. The copy is one-way - the
+     * retail installation is never modified - and the engine afterwards reads
+     * real files, which is what its memory-mapped asset loading needs.
      *
      * Runs off the UI thread; progress arrives through [nativeImportProgress]
      * and the outcome through [nativeImportFinished] as "ok:<path>" or
      * "failed:<reason>".
      */
+    /**
+     * The real folder behind a Storage Access Framework tree when this app can
+     * read it directly: shared storage needs All files access, which IronHarbor
+     * already uses for Documents/RA2Harbor. A folder without one is only a
+     * `content://` document and must still be copied.
+     */
+    private fun directTreePath(tree: Uri): File? {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R || !Environment.isExternalStorageManager()) {
+            return null
+        }
+        if (tree.authority != "com.android.externalstorage.documents") return null
+        val id = runCatching { DocumentsContract.getTreeDocumentId(tree) }.getOrNull() ?: return null
+        val parts = id.split(':', limit = 2)
+        val base = if (parts[0].equals("primary", ignoreCase = true)) {
+            Environment.getExternalStorageDirectory()
+        } else {
+            File("/storage/${parts[0]}")
+        }
+        val folder = if (parts.size == 2 && parts[1].isNotEmpty()) File(base, parts[1]) else base
+        return folder.takeIf { it.isDirectory }
+    }
+
     fun startImport(picked: String) {
         val job = AssetImportJob.begin() ?: return
         val worker = Thread {
             val result = try {
-                // An import the process died in left its staging folder, which
-                // would count against the free space this one needs.
-                job.removeAbandoned(filesDir)
-                val free = filesDir.usableSpace
-                if (free < REQUIRED_BYTES) {
-                    throw IOException(
-                        "not enough free space: " + (free shr 20) + " MB free, " +
-                            (REQUIRED_BYTES shr 20) + " MB needed",
-                    )
-                }
-                copiedBytes = 0
-                reportedBytes = 0
                 val source = Uri.parse(picked)
-                val config = AssetImportJob.Config { game -> nativeConfigForImport(game.absolutePath) }
-                val target = if (DocumentsContract.isTreeUri(source)) {
-                    // Refuse a folder that is not a retail installation before
-                    // copying: an empty folder would otherwise be accepted, the
-                    // config would point at it, and the next launch would report
-                    // missing game files with no hint about which step went wrong.
-                    val missing = missingRetailArchives(source)
-                    if (missing.isNotEmpty()) {
-                        throw IOException("that folder has no " + missing.joinToString(" or "))
+                val direct = if (DocumentsContract.isTreeUri(source)) directTreePath(source) else null
+                val target = if (direct != null) {
+                    job.checkCancelled()
+                    // The engine reads real files in place: no copy and no
+                    // duplicated game data. `nativeConfigForImport` validates
+                    // the folder and builds the config the copy path writes.
+                    val contents = nativeConfigForImport(direct.absolutePath)
+                    if (contents.startsWith("ERROR:")) {
+                        throw IOException(contents.removePrefix("ERROR:").trim())
                     }
-                    job.run(filesDir, { staging -> copyTree(source, staging, job); staging }, config)
+                    val temporary = Files.createTempFile(filesDir.toPath(), ".config-", ".tmp")
+                    try {
+                        FileOutputStream(temporary.toFile()).use { output ->
+                            output.write(contents.toByteArray(Charsets.UTF_8))
+                            output.fd.sync()
+                        }
+                        Files.move(
+                            temporary,
+                            File(filesDir, "config.toml").toPath(),
+                            StandardCopyOption.ATOMIC_MOVE,
+                            StandardCopyOption.REPLACE_EXISTING,
+                        )
+                    } finally {
+                        Files.deleteIfExists(temporary)
+                    }
+                    direct
                 } else {
-                    // The ZIP picker's document: its archives are checked once
-                    // every entry is out, before anything is published.
-                    job.run(filesDir, { staging -> unzipInto(source, staging, job) }, config)
+                    // An import the process died in left its staging folder, which
+                    // would count against the free space this one needs.
+                    job.removeAbandoned(filesDir)
+                    val free = filesDir.usableSpace
+                    if (free < REQUIRED_BYTES) {
+                        throw IOException(
+                            "not enough free space: " + (free shr 20) + " MB free, " +
+                                (REQUIRED_BYTES shr 20) + " MB needed",
+                        )
+                    }
+                    copiedBytes = 0
+                    reportedBytes = 0
+                    val config = AssetImportJob.Config { game -> nativeConfigForImport(game.absolutePath) }
+                    if (DocumentsContract.isTreeUri(source)) {
+                        // Refuse a folder that is not a retail installation before
+                        // copying: an empty folder would otherwise be accepted, the
+                        // config would point at it, and the next launch would report
+                        // missing game files with no hint about which step went wrong.
+                        val missing = missingRetailArchives(source)
+                        if (missing.isNotEmpty()) {
+                            throw IOException("that folder has no " + missing.joinToString(" or "))
+                        }
+                        job.run(filesDir, { staging -> copyTree(source, staging, job); staging }, config)
+                    } else {
+                        // The ZIP picker's document: its archives are checked once
+                        // every entry is out, before anything is published.
+                        job.run(filesDir, { staging -> unzipInto(source, staging, job) }, config)
+                    }
                 }
                 "ok:${target.absolutePath}"
             } catch (_: AssetImportJob.Cancelled) {
