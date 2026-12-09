@@ -125,7 +125,11 @@ Conflict resolutions were semantic, not "ours" wholesale:
   source. The manual sequence was used because GitHub only dispatches
   `workflow_dispatch` workflows that exist on the default branch; the
   promotion workflow stays ready for when this branch lands there.
-- A release-signed B101 candidate build (run `48290389382`) is in progress with
-  publication off. Official release publication still waits for device testing
-  of that release-signed APK.
+- A release-signed B101 candidate build (run `48290389382`) completed:
+  `org.ironharbor.mobile`, `versionCode 309`, APK SHA-256
+  `b4c697017811e4ebb007e9f25105e1cf7ba2b8ce6d238970c0467a3172b633ac`, signer
+  `7440ad6a732f410f570b55b8d7e0138b0a9ab318ce5553afc02e8e0527ce1711`, kept at
+  `E:\Temp\release-b101\IronHarborMobile.release.apk` and CI artifact
+  `16278839586`. It is **not** published as a GitHub release yet: test this
+  exact release-signed APK on device first.
 - Device validation remains the gate for claiming any rendering fix.
