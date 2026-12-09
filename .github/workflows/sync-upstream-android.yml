@@ -41,11 +41,6 @@ on:
         type: boolean
         default: false
         required: true
-      publish_nightly:
-        description: "Manual runs only: replace the rolling nightly with this validated APK. Scheduled and push runs still publish automatically."
-        type: boolean
-        default: false
-        required: false
   push:
     branches: [main, android-new, integration/upstream-android-refresh]
     paths:
@@ -869,7 +864,7 @@ jobs:
     # repository: the monotonic guard in the publish step is the second line of
     # defence, this queue is the first.
     concurrency:
-      group: nightly-publish-${{ github.repository }}
+      group: rolling-publish-${{ github.repository }}
       cancel-in-progress: false
     permissions:
       contents: write
@@ -1102,8 +1097,9 @@ jobs:
           output="dist/IronHarborMobile ${build_label}${suffix}.apk"
           cp "$apk" "$output"
           sha256sum "$output" | tee dist/SHA256SUMS.txt
-          printf 'source_sha=%s\nupstream_sha=%s\nbuild_type=%s\nversion_name=%s\nversion_code=%s\n' \
-            "$SOURCE_SHA" "$UPSTREAM_SHA" "$BUILD_TYPE" "$version_name" "$version_code" \
+          apk_sha="$(sha256sum "$output" | cut -d ' ' -f1)"
+          printf 'source_sha=%s\nupstream_sha=%s\nbuild_type=%s\nversion_name=%s\nversion_code=%s\nbuild_label=%s\napk_sha256=%s\n' \
+            "$SOURCE_SHA" "$UPSTREAM_SHA" "$BUILD_TYPE" "$version_name" "$version_code" "$build_label" "$apk_sha" \
             > dist/build-manifest.txt
 
       - name: Upload directly downloadable verified ARM64 APK
@@ -1143,10 +1139,8 @@ jobs:
           fi
 
 
-      - name: Publish verified APK to rolling nightly prerelease
-        if: >-
-          success() && needs.prepare.outputs.build_type != 'release' &&
-          (github.event_name != 'workflow_dispatch' || inputs.publish_nightly)
+      - name: Publish verified APK to rolling testing prerelease
+        if: success() && needs.prepare.outputs.build_type != 'release'
         env:
           GH_TOKEN: ${{ secrets.ANDROID_RELEASE_GITHUB_TOKEN || github.token }}
           BUILD_TYPE: ${{ needs.prepare.outputs.build_type }}
@@ -1160,14 +1154,14 @@ jobs:
           apk="dist/IronHarborMobile ${build_label}.${BUILD_TYPE}.apk"
           test -s "$apk"
           apk_sha="$(sha256sum "$apk" | cut -d ' ' -f1)"
-          tag="nightly"
-          title="IronHarbor Nightly (${build_label} ${BUILD_TYPE})"
+          tag="testing"
+          title="IronHarbor Testing (${build_label} ${BUILD_TYPE})"
           notes="$RUNNER_TEMP/development-release-notes.md"
 
           # Monotonic guard, fail closed: a concurrent older run must never
-          # replace a newer nightly. versionCode is the build generation; an
-          # equal code is tie-broken by the source commit's date. An
-          # unreadable nightly refuses the publish instead of skipping the
+          # replace a newer testing build. versionCode is the build generation;
+          # an equal code is tie-broken by the source commit's date. An
+          # unreadable release refuses the publish instead of skipping the
           # guard.
           if ! [[ "$version_code" =~ ^[0-9]+$ ]]; then
             echo "::error::The version code '$version_code' is not a number"
@@ -1177,7 +1171,7 @@ jobs:
             probe="$(mktemp -d)"
             if ! gh release download "$tag" --repo "$GITHUB_REPOSITORY" \
                 --pattern build-manifest.txt --dir "$probe"; then
-              echo "::error::The nightly exists but its build manifest cannot be read; refusing to publish"
+              echo "::error::The testing release exists but its build manifest cannot be read; refusing to publish"
               rm -rf "$probe"
               exit 1
             fi
@@ -1185,11 +1179,11 @@ jobs:
             current_sha="$(sed -n 's/^source_sha=//p' "$probe/build-manifest.txt")"
             rm -rf "$probe"
             if ! [[ "$current_code" =~ ^[0-9]+$ ]]; then
-              echo "::error::The nightly manifest has no numeric version code; refusing to publish"
+              echo "::error::The testing manifest has no numeric version code; refusing to publish"
               exit 1
             fi
             if (( version_code < current_code )); then
-              echo "::error::Refusing to publish versionCode $version_code over the nightly's $current_code"
+              echo "::error::Refusing to publish versionCode $version_code over the testing release's $current_code"
               exit 1
             fi
             if (( version_code == current_code )) && [[ "$current_sha" != "$SOURCE_SHA" ]]; then
@@ -1200,13 +1194,13 @@ jobs:
                 exit 1
               fi
               if [[ "$candidate_date" < "$published_date" ]]; then
-                echo "::error::Refusing to publish older source $SOURCE_SHA over the nightly's $current_sha"
+                echo "::error::Refusing to publish older source $SOURCE_SHA over the testing release's $current_sha"
                 exit 1
               fi
             fi
           fi
 
-          # Changelog: commits between the previous nightly target and this
+          # Changelog: commits between the previous testing target and this
           # source, read from the tag the release already carries.
           previous_target="$(git ls-remote --tags origin "refs/tags/$tag" | cut -f1 || true)"
           changelog=""
@@ -1219,9 +1213,9 @@ jobs:
           fi
 
           if [[ "$BUILD_TYPE" == perf ]]; then
-            build_description="Performance diagnostic build (rolling \`nightly\` pre-release); not a stable release."
+            build_description="Performance diagnostic build (rolling \`testing\` pre-release); not a stable release."
           else
-            build_description="Debug validation build (rolling \`nightly\` pre-release); not a stable release."
+            build_description="Debug validation build (rolling \`testing\` pre-release); not a stable release."
           fi
           cat > "$notes" <<EOF
           ## Build type
@@ -1239,12 +1233,13 @@ jobs:
 
           The APK passed this workflow's regression, ARM64 compilation, signing, identity and alignment checks. Physical-device gameplay and performance results are not implied.
           EOF
-          { echo; echo "## Changes since the previous nightly"; echo; printf '%s\n' "$changelog"; } >> "$notes"
+          { echo; echo "## Changes since the previous testing build"; echo; printf '%s\n' "$changelog"; } >> "$notes"
 
           # The canonical asset name is chosen here, with dots, so it is found
           # by name: the upload normalizes spaces, so the local file name is
           # never used as an asset identity.
-          final_name="IronHarborMobile.${build_label}.${BUILD_TYPE}.apk"
+          # Fixed name: the release's direct download link is permanent.
+          final_name="IronHarborMobile.testing.apk"
           apk_digest="sha256:${apk_sha}"
           asset_digest() {
             gh release view "$tag" --repo "$GITHUB_REPOSITORY" --json assets \
@@ -1263,7 +1258,7 @@ jobs:
             code="$(sed -n 's/^version_code=//p' "$dir/build-manifest.txt")"
             rm -rf "$dir"
             if [[ "$source" != "$SOURCE_SHA" || "$code" != "$version_code" ]]; then
-              echo "::error::The nightly manifest ($source, $code) does not match the validated ($SOURCE_SHA, $version_code)"
+              echo "::error::The testing manifest ($source, $code) does not match the validated ($SOURCE_SHA, $version_code)"
               exit 1
             fi
           }
@@ -1313,12 +1308,12 @@ jobs:
               --prerelease --latest=false
             final_digest="$(asset_digest "$final_name")"
             if [[ "$final_digest" != "$apk_digest" ]]; then
-              echo "::error::The new nightly APK has digest '$final_digest', expected '$apk_digest'"
+              echo "::error::The new testing APK has digest '$final_digest', expected '$apk_digest'"
               exit 1
             fi
             verify_manifest
           fi
-          echo "Verified the published nightly APK $apk_sha for $SOURCE_SHA (versionCode $version_code)."
+          echo "Verified the published testing APK $apk_sha for $SOURCE_SHA (versionCode $version_code)."
           echo "APK release: https://github.com/$GITHUB_REPOSITORY/releases/tag/$tag" >> "$GITHUB_STEP_SUMMARY"
 
       - name: Publish verified B81 release

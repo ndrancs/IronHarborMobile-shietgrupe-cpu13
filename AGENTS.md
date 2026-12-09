@@ -116,20 +116,39 @@ hash across refactors.
 Finish one player-visible gameplay chain per PR. Maintain a concise
 [checkpoint](.agents/skills/_shared/handoff.md) for sustained work.
 
-## Android nightly releases
+## Android rolling releases (testing and nightly)
 
-The rolling `nightly` prerelease (fixed tag `nightly`, so its download URLs are
-permanent) is the default artifact of every validated build. A successful
-release-eligible Android run (debug or perf) publishes or updates it
-automatically; no repeated owner approval. Stable `release` builds still need
-explicit owner approval.
+IronHarborMobile keeps two permanent rolling prereleases. Neither is a stable
+release; stable `release` builds still need explicit owner approval.
 
-- Never claim a nightly publication from a successful compile alone: verify
-  the release page, `build-manifest.txt` (`source_sha`, `version_code`) and the
-  APK checksum after the run.
-- A failed or cancelled run never replaces the last nightly; the publish step
-  uploads before pruning and refuses an older `versionCode` or source commit
-  than the published nightly.
+- `testing` (fixed tag) is the automatic artifact of every successful,
+  release-eligible Android run (debug or perf). After compilation, every
+  regression group, ARM64 native builds, signing, identity and alignment
+  verification pass, the workflow publishes it with no repeated owner
+  approval. It may be unvalidated on a real device.
+- `nightly` (fixed tag) is the latest build the owner validated on a real
+  Android device. It changes only through the `Promote Android testing to
+  nightly` workflow, which copies the exact `testing` APK bytes (no rebuild)
+  after the owner dispatches it with the approved APK SHA-256 and source
+  revision.
+
+Rules:
+
+- Fixed asset names give permanent direct links:
+  `releases/download/testing/IronHarborMobile.testing.apk` and
+  `releases/download/nightly/IronHarborMobile.nightly.apk`. Keep one current
+  APK per rolling release; prune other APK assets only after the canonical
+  upload was verified.
+- Never claim a publication from a successful compile alone: verify the
+  release page, `build-manifest.txt` (`source_sha`, `version_code`,
+  `apk_sha256`) and the APK checksum after the run.
+- A failed or cancelled run publishes nothing. The publish step uploads before
+  pruning, keeps a verified safety copy, and refuses an older `versionCode` or
+  source commit than the published release.
+- Publication to both tags is serialized by one concurrency group.
+- Promotion refuses an APK whose bytes, manifest digest or source revision do
+  not match the approval, and refuses a source with no successful Android
+  workflow run.
 - `versionCode` in `android/app/build.gradle.kts` rises per build generation
   and never decreases; the build label changes with it.
 - Reusable policy: AndroidDevSkill `docs/ROLLING_NIGHTLY_RELEASE_POLICY.md`.

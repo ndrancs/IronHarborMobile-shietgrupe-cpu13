@@ -81,6 +81,29 @@ required for the white cloak/submerge symptom.
 | Cloaking / submerging | B98 packed path retained; desktop oracle evidence above | Yes, Mali device capture |
 | Loading screens | B98 code plus graceful missing-art fallback | Yes, mod campaign screen |
 
+## Dual rolling releases (permanent policy)
+
+- `testing` (fixed tag, fixed asset `IronHarborMobile.testing.apk`) receives
+  every verified release-eligible development APK automatically.
+- `nightly` (fixed tag, fixed asset `IronHarborMobile.nightly.apk`) only
+  receives the exact `testing` APK promoted by the owner after real-device
+  validation, through `.github/workflows/promote-android-rolling.yml`; it is
+  never rebuilt.
+- Both publish paths share the `rolling-publish-<repo>` concurrency group,
+  keep the monotonic versionCode/source-date guards, verified safety copy,
+  upload-before-prune, SHA-256 and metadata read-back, and keep one APK per
+  release.
+- Applied immediately without recompilation: the verified B100 APK artifact
+  `16250043831` (SHA-256 `e79ef8e3...`) is published as `testing` at
+  `https://github.com/shietgrupe-cpu13/IronHarborMobile/releases/tag/testing`.
+  `nightly` still holds the device-validated B99/307 build
+  (`IronHarborMobile.B99-UPSTREAM-NATIVE.debug.apk`); its fixed-name asset
+  appears at the first approved promotion.
+- Policy documented in `AGENTS.md` and in AndroidDevSkill
+  `docs/ROLLING_NIGHTLY_RELEASE_POLICY.md` with the updated
+  `templates/ROLLING_NIGHTLY_PUBLISH_STEP.yml` and the new
+  `templates/ROLLING_PROMOTE_TO_NIGHTLY.yml`.
+
 ## Validation
 
 - No heavy local build was run for B100. GitHub Actions is the build owner.
