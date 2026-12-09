@@ -116,8 +116,8 @@ jobs:
             echo "::error::The nightly exists but its manifest cannot be read; refusing to promote"
             exit 1
           fi
-          current_code="$(sed -n 's/^version_code=//p' "$probe/build-manifest.txt")"
-          current_sha="$(sed -n 's/^source_sha=//p' "$probe/build-manifest.txt")"
+          current_code="$(sed -n 's/^version_code=//p' "$probe/build-manifest.txt" | tr -d '\r')"
+          current_sha="$(sed -n 's/^source_sha=//p' "$probe/build-manifest.txt" | tr -d '\r')"
           rm -rf "$probe"
           if ! [[ "$current_code" =~ ^[0-9]+$ ]]; then
             echo "::error::The nightly manifest has no numeric version code; refusing to promote"
@@ -173,9 +173,9 @@ jobs:
             dir="$(mktemp -d)"
             gh release download nightly --repo "$GITHUB_REPOSITORY" \
               --pattern build-manifest.txt --dir "$dir"
-            source="$(sed -n 's/^source_sha=//p' "$dir/build-manifest.txt")"
-            code="$(sed -n 's/^version_code=//p' "$dir/build-manifest.txt")"
-            digest="$(sed -n 's/^apk_sha256=//p' "$dir/build-manifest.txt")"
+            source="$(sed -n 's/^source_sha=//p' "$dir/build-manifest.txt" | tr -d '\r')"
+            code="$(sed -n 's/^version_code=//p' "$dir/build-manifest.txt" | tr -d '\r')"
+            digest="$(sed -n 's/^apk_sha256=//p' "$dir/build-manifest.txt" | tr -d '\r')"
             rm -rf "$dir"
             if [[ "$source" != "$source_sha" || "$code" != "$version_code" || "$digest" != "$apk_sha" ]]; then
               echo "::error::The nightly manifest ($source, $code, $digest) does not match the promoted ($source_sha, $version_code, $apk_sha)"

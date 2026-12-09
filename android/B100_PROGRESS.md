@@ -141,6 +141,14 @@ required for the white cloak/submerge symptom.
   `e79ef8e31d69ce5c425a70cc287e85e4ee4719a1ed9ce8ea08b1410ab3343f8f`); build
   metadata artifact `16250188492` (`source_sha=5c4d8dfe4`, `version_code=308`).
   The public `nightly` is still the verified B99/307 release.
+- Run `48239945632` on `d70ea02c5` (first run of the dual policy): every
+  validation group and both native components passed, but the automatic
+  `testing` publish refused with "The testing manifest has no numeric version
+  code". Root cause: the B100 manifest published by hand had CRLF endings, so
+  `sed` returned `308\r`. Fixed by stripping `\r` in every rolling manifest
+  reader (both workflows and the AndroidDevSkill templates) and re-uploading
+  LF metadata. That run replaced no `testing` asset (the guard runs before any
+  upload).
 - A real Android device validation (FPS, startup, flags, catalog, previews,
   cloak/submerge, loading screens) of that APK is the remaining gate. After it
   passes, dispatch with `publish_nightly=true` (or publish the validated APK)

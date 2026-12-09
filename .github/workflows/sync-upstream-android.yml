@@ -1175,8 +1175,8 @@ jobs:
               rm -rf "$probe"
               exit 1
             fi
-            current_code="$(sed -n 's/^version_code=//p' "$probe/build-manifest.txt")"
-            current_sha="$(sed -n 's/^source_sha=//p' "$probe/build-manifest.txt")"
+            current_code="$(sed -n 's/^version_code=//p' "$probe/build-manifest.txt" | tr -d '\r')"
+            current_sha="$(sed -n 's/^source_sha=//p' "$probe/build-manifest.txt" | tr -d '\r')"
             rm -rf "$probe"
             if ! [[ "$current_code" =~ ^[0-9]+$ ]]; then
               echo "::error::The testing manifest has no numeric version code; refusing to publish"
@@ -1254,8 +1254,8 @@ jobs:
             dir="$(mktemp -d)"
             gh release download "$tag" --repo "$GITHUB_REPOSITORY" \
               --pattern build-manifest.txt --dir "$dir"
-            source="$(sed -n 's/^source_sha=//p' "$dir/build-manifest.txt")"
-            code="$(sed -n 's/^version_code=//p' "$dir/build-manifest.txt")"
+            source="$(sed -n 's/^source_sha=//p' "$dir/build-manifest.txt" | tr -d '\r')"
+            code="$(sed -n 's/^version_code=//p' "$dir/build-manifest.txt" | tr -d '\r')"
             rm -rf "$dir"
             if [[ "$source" != "$SOURCE_SHA" || "$code" != "$version_code" ]]; then
               echo "::error::The testing manifest ($source, $code) does not match the validated ($SOURCE_SHA, $version_code)"
