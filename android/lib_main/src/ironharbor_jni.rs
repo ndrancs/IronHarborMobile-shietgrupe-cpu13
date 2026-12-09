@@ -6,7 +6,7 @@ pub(crate) fn android_user_data_root(
     internal_dir: &Path,
 ) -> anyhow::Result<Option<PathBuf>> {
     let pointer = internal_dir.join("launcher-data-root.txt");
-    let value = match std::fs::read_to_string(pointer) {
+    let value = match std::fs::read_to_string(&pointer) {
         Ok(value) => value,
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
             // A new package (debug -> release) has no pointer yet. Adopt the
