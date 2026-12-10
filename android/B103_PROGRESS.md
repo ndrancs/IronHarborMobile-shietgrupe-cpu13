@@ -75,3 +75,18 @@ verification is available here. No evidence justifies raising minSdk above 26.
   back APK bytes, identity, source manifest and SHA-256. Never promote nightly.
 - Physical-device first launch, optional permission denial/grant, nested selection,
   relaunch and gameplay remain required before promotion.
+
+## Verified testing publication
+
+- Source: `c4e08d79ddf0b4d4fafdaceb7121cab80f384ba5`.
+- Test-only gate `48509075798`: success (JVM and audited Rust regression groups).
+- ARM64/package/publication run `48511432386`: success on that exact source.
+- Downloaded released APK and independently verified package
+  `org.ironharbor.mobile.debug`, versionCode `312`, B103 label and embedded source.
+- SHA-256: `accb734d363c07cd757885d0eece51dd3d5789fcd4924c3dc79942b5371bfab5`;
+  matches release asset digest, build-manifest.txt and SHA256SUMS.txt.
+- APK v2/v3 signatures verify; signer SHA-256:
+  `7440ad6a732f410f570b55b8d7e0138b0a9ab318ce5553afc02e8e0527ce1711`.
+- Nightly APK remains byte-identical:
+  `5c70eeb305d30ccc422ab10a5ed50974c59d655fe5cf6635536bd67f00e42002`.
+- Local readback: `E:\Temp\ih-b103-verified`. Real-device gates remain open.
