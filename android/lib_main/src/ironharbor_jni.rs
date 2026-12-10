@@ -70,35 +70,49 @@ pub extern "system" fn Java_org_vera20k_IronHarborBridge_nativeSetGameRoot(
     let out = (|| -> anyhow::Result<String> {
         let game_root: String = env.get_string(&game_root)?.into();
         let data_directory: String = env.get_string(&data_directory)?.into();
-        let data_dir = Path::new(&data_directory);
-        let (config_path, previous) = read_config_text(data_dir);
-        let mut contents = vera20k::util::config::set_paths_key(&previous, "ra2_dir", &game_root);
-        contents = vera20k::util::config::set_paths_key(&contents, "settings_dir", &data_directory);
-        let game_dir = Path::new(&game_root);
-        let is_base_ra2 = vera20k::util::case_insensitive_path::find(game_dir, "ra2.mix").is_some()
-            && vera20k::util::case_insensitive_path::find(game_dir, "ra2md.mix").is_none();
-        if is_base_ra2 {
-            contents = vera20k::util::config::set_ini_profile(
-                &contents,
-                vera20k::util::ini_roots::IniProfile::Ra2,
-            );
-        } else if vera20k::util::case_insensitive_path::find(game_dir, "rulesmo.ini").is_none() {
-            let parsed = vera20k::util::config::GameConfig::parse_from(&contents, &config_path)?;
-            if matches!(
-                parsed.ini.profile,
-                vera20k::util::ini_roots::IniProfile::Mo | vera20k::util::ini_roots::IniProfile::Ra2
-            ) {
-                contents = vera20k::util::config::set_ini_profile(
-                    &contents,
-                    vera20k::util::ini_roots::IniProfile::Yr,
-                );
-            }
-        }
-        let _ = vera20k::util::config::GameConfig::parse_from(&contents, &config_path)?;
-        Ok(contents)
+        prepare_game_config(&game_root, &data_directory)
     })()
     .unwrap_or_else(|e| format!("ERROR: {e:#}"));
     return_jstring(env, out)
+}
+
+/// Both the native first-launch picker and Settings use this config editor.
+pub(crate) fn prepare_game_config(game_root: &str, data_directory: &str) -> anyhow::Result<String> {
+    let data_dir = Path::new(data_directory);
+    let (config_path, _) = read_config_text(data_dir);
+    let previous = match std::fs::read_to_string(&config_path) {
+        Ok(text) => text,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => String::new(),
+        Err(error) => return Err(error.into()),
+    };
+    let game_dir = Path::new(game_root);
+    anyhow::ensure!(
+        vera20k::util::android_storage::installation_ready(game_dir, "yr", true),
+        "The game folder must have readable ra2.mix (and ra2md.mix for YR)"
+    );
+    let mut contents = vera20k::util::config::set_paths_key(&previous, "ra2_dir", game_root);
+    contents = vera20k::util::config::set_paths_key(&contents, "settings_dir", data_directory);
+    let is_base_ra2 = vera20k::util::case_insensitive_path::find(game_dir, "ra2.mix").is_some()
+        && vera20k::util::case_insensitive_path::find(game_dir, "ra2md.mix").is_none();
+    if is_base_ra2 {
+        contents = vera20k::util::config::set_ini_profile(
+            &contents,
+            vera20k::util::ini_roots::IniProfile::Ra2,
+        );
+    } else if vera20k::util::case_insensitive_path::find(game_dir, "rulesmo.ini").is_none() {
+        let parsed = vera20k::util::config::GameConfig::parse_from(&contents, &config_path)?;
+        if matches!(
+            parsed.ini.profile,
+            vera20k::util::ini_roots::IniProfile::Mo | vera20k::util::ini_roots::IniProfile::Ra2
+        ) {
+            contents = vera20k::util::config::set_ini_profile(
+                &contents,
+                vera20k::util::ini_roots::IniProfile::Yr,
+            );
+        }
+    }
+    let _ = vera20k::util::config::GameConfig::parse_from(&contents, &config_path)?;
+    Ok(contents)
 }
 
 #[unsafe(no_mangle)]

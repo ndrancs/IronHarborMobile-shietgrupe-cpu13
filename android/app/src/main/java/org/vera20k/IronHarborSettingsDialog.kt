@@ -276,30 +276,26 @@ object IronHarborSettingsDialog {
         }
         root.addView(gameRootLabel)
         root.addView(actionButton("Change Game Directory (No Copy)") {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && !Environment.isExternalStorageManager()) {
-                Toast.makeText(
-                    activity,
-                    "Grant 'All files access' so VERA20K can read GameRoot directly without copying.",
-                    Toast.LENGTH_LONG,
-                ).show()
-                runCatching {
-                    activity.startActivity(
-                        Intent(
-                            Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION,
-                            Uri.parse("package:${activity.packageName}"),
-                        ),
-                    )
-                }
-                return@actionButton
-            }
             val start = gameRoot.takeIf { it.isNotBlank() }?.let(::File)?.takeIf { it.isDirectory }
                 ?: Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)
+            val granted = if (Build.VERSION.SDK_INT >= 30) Environment.isExternalStorageManager()
+                else activity.checkSelfPermission(android.Manifest.permission.READ_EXTERNAL_STORAGE) ==
+                    android.content.pm.PackageManager.PERMISSION_GRANTED
+            if (!granted && DirectGameStorage.find(start) == null) {
+                Toast.makeText(
+                    activity,
+                    "Allow storage access for ${activity.packageName}, then select your game folder. No files copied.",
+                    Toast.LENGTH_LONG,
+                ).show()
+                activity.requestDirectGameStorageAccess()
+                return@actionButton
+            }
             LocalFolderPicker.show(
                 activity,
                 Environment.getExternalStorageDirectory(),
                 start,
                 "Select existing RA2/YR GameRoot",
-                { dir -> GameFolderValidation.missingRequiredArchives(dir, "auto", true).isEmpty() },
+                { dir -> DirectGameStorage.valid(dir) },
             ) { selectedDir ->
                 IronHarborBridge.saveGameRoot(activity, selectedDir).fold(
                     onSuccess = { path ->

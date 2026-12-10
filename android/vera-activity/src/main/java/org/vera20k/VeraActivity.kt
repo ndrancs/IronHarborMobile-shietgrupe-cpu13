@@ -363,6 +363,8 @@ class VeraActivity : GameActivity() {
 
         /** Unique within this activity; "VR" in ASCII. */
         const val REQUEST_PICK_FOLDER = 0x5652
+        const val REQUEST_GAME_STORAGE = 0x5660
+        const val REQUEST_GAME_READ = 0x5661
 
         /** The Mods page's system file manager pickers. */
         const val REQUEST_EXPORT_MOD = 0x5654
@@ -674,14 +676,104 @@ class VeraActivity : GameActivity() {
      */
     fun startFolderPicker() {
         val intent = Intent(Intent.ACTION_OPEN_DOCUMENT_TREE).apply {
-            // Keep the grant across the copy: the engine reads the tree for as
-            // long as the import runs, and the copy may outlive this task.
+            // Remember the selection across process restarts. The grant itself
+            // does not make the native filesystem path readable.
             addFlags(
                 Intent.FLAG_GRANT_READ_URI_PERMISSION or
                     Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION,
             )
         }
         startActivityForResult(intent, REQUEST_PICK_FOLDER)
+    }
+
+    private var pendingGameTree: Uri? = null
+
+    private fun hasGameStoragePermission(): Boolean =
+        if (Build.VERSION.SDK_INT >= 30) Environment.isExternalStorageManager()
+        else checkSelfPermission(android.Manifest.permission.READ_EXTERNAL_STORAGE) == PackageManager.PERMISSION_GRANTED
+
+    /**
+     * Ask only after direct opens failed. A tree grant does not grant native
+     * filesystem access. Never turn a denied permission into a multi-GB copy.
+     */
+    private fun prepareGameFolder(tree: Uri, offerPermission: Boolean = true) {
+        pendingGameTree = tree
+        Thread({
+            val direct = runCatching { directTreePath(tree) }.getOrNull()
+            runOnUiThread {
+                if (isFinishing || isDestroyed) return@runOnUiThread
+                val permission = DirectGameStorage.permission(
+                    Build.VERSION.SDK_INT, direct != null, hasGameStoragePermission(),
+                )
+                if (!offerPermission || permission == DirectGameStorage.Permission.NONE ||
+                    tree.authority != "com.android.externalstorage.documents") {
+                    pendingGameTree = null
+                    nativeOnFolderPicked(tree.toString())
+                } else {
+                    getSharedPreferences("ironharbor_roots", MODE_PRIVATE).edit()
+                        .putString("pending_game_tree", tree.toString()).apply()
+                    androidx.appcompat.app.AlertDialog.Builder(this)
+                        .setTitle("Read game files directly")
+                        .setMessage(
+                            "Android has not allowed direct access to this game folder. " +
+                                "You can allow storage access for $packageName, or choose another local folder. " +
+                                "No game files will be copied.",
+                        )
+                        .setPositiveButton("Storage access") { _, _ ->
+                            if (permission == DirectGameStorage.Permission.LEGACY_READ) {
+                                requestPermissions(
+                                    arrayOf(android.Manifest.permission.READ_EXTERNAL_STORAGE), REQUEST_GAME_READ,
+                                )
+                            } else {
+                                openGameStorageSettings()
+                            }
+                        }
+                        .setNeutralButton("Choose another") { _, _ ->
+                            pendingGameTree = null
+                            startFolderPicker()
+                        }
+                        .setNegativeButton(android.R.string.cancel) { _, _ -> cancelGameSelection() }
+                        .setOnCancelListener { cancelGameSelection() }
+                        .show()
+                }
+            }
+        }, "game-folder-access").start()
+    }
+
+    private fun cancelGameSelection() {
+        pendingGameTree = null
+        getSharedPreferences("ironharbor_roots", MODE_PRIVATE).edit().remove("pending_game_tree").apply()
+        nativeOnFolderPicked("")
+    }
+
+    private fun openGameStorageSettings() {
+        if (Build.VERSION.SDK_INT < 30) return
+        try {
+            startActivityForResult(
+                Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION, Uri.parse("package:$packageName")),
+                REQUEST_GAME_STORAGE,
+            )
+        } catch (error: Exception) {
+            android.util.Log.w("Vera20k", "App storage settings unavailable for $packageName", error)
+            try {
+                startActivityForResult(Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION), REQUEST_GAME_STORAGE)
+            } catch (fallback: Exception) {
+                android.util.Log.w("Vera20k", "All-files settings unavailable", fallback)
+                toast("Android could not open storage access settings for $packageName. No files copied.")
+                pendingGameTree?.let { prepareGameFolder(it, false) }
+            }
+        }
+    }
+
+    /** Shared by the existing Settings action; not a separate launcher. */
+    fun requestDirectGameStorageAccess() {
+        if (Build.VERSION.SDK_INT >= 30) openGameStorageSettings()
+        else requestPermissions(arrayOf(android.Manifest.permission.READ_EXTERNAL_STORAGE), REQUEST_GAME_READ)
+    }
+
+    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode == REQUEST_GAME_READ) pendingGameTree?.let { prepareGameFolder(it, false) }
     }
 
     /**
@@ -1108,9 +1200,17 @@ class VeraActivity : GameActivity() {
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
         when (requestCode) {
+            REQUEST_GAME_STORAGE -> pendingGameTree?.let { prepareGameFolder(it, false) }
             REQUEST_PICK_FOLDER, REQUEST_PICK_ZIP -> {
                 // A tree or a ZIP document; startImport tells them apart.
                 val picked = if (resultCode == Activity.RESULT_OK) data?.data else null
+                if (picked != null && requestCode == REQUEST_PICK_FOLDER) {
+                    runCatching {
+                        contentResolver.takePersistableUriPermission(picked, Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                    }.onFailure { android.util.Log.w("Vera20k", "Folder grant is not persistent", it) }
+                    prepareGameFolder(picked)
+                    return
+                }
                 // An empty string, not null: the native side reads it as
                 // "cancelled" without needing a second callback shape.
                 nativeOnFolderPicked(picked?.toString() ?: "")
@@ -1573,103 +1673,40 @@ class VeraActivity : GameActivity() {
 
     private external fun nativeOnLanNetworkChanged()
     /**
-     * Points the engine at the chosen folder, or copies it when it has no real
-     * filesystem path, or unpacks the chosen ZIP, into the app's own folder.
-     *
-     * A Storage Access Framework tree with a readable real path (shared
-     * storage under All files access, or app storage) is used in place: the
-     * engine reads the retail installation directly and nothing is
-     * duplicated. A `content://` document has no filesystem path for the
-     * engine to open, so only then is it copied. The copy is one-way - the
-     * retail installation is never modified - and the engine afterwards reads
-     * real files, which is what its memory-mapped asset loading needs.
+     * Points the engine at a readable game folder. Never copies a folder.
+     * Only the separate, explicit ZIP action extracts into app storage.
      *
      * Runs off the UI thread; progress arrives through [nativeImportProgress]
      * and the outcome through [nativeImportFinished] as "ok:<path>" or
      * "failed:<reason>".
      */
-    /**
-     * The real folder behind a Storage Access Framework tree when this app can
-     * read it directly: shared storage needs All files access, which IronHarbor
-     * already uses for Documents/RA2Harbor. A folder without one is only a
-     * `content://` document and must still be copied.
-     */
+    /** Resolve a local tree only after successfully opening its game archives. */
     private fun directTreePath(tree: Uri): File? {
         if (tree.authority != "com.android.externalstorage.documents") return null
         val id = runCatching { DocumentsContract.getTreeDocumentId(tree) }.getOrNull() ?: return null
-        val parts = id.split(':', limit = 2)
-        val base = if (parts[0].equals("primary", ignoreCase = true)) {
-            Environment.getExternalStorageDirectory()
-        } else {
-            File("/storage/${parts[0]}")
+        val folder = DirectGameStorage.documentPath(id, Environment.getExternalStorageDirectory(), File("/storage"))
+            ?: return null
+        return DirectGameStorage.find(folder)
+    }
+
+    /** Called on the native startup thread, before opening the main menu. */
+    fun recoverExistingGameRoot(): String {
+        val roots = getSharedPreferences("ironharbor_roots", MODE_PRIVATE)
+        val legacy = getSharedPreferences("ironharbor_user_storage", MODE_PRIVATE)
+        for (path in listOf(roots.getString("game_root", null), legacy.getString("game_source_path", null))) {
+            if (!path.isNullOrBlank()) DirectGameStorage.find(File(path))?.let { return it.absolutePath }
         }
-        val folder = if (parts.size == 2 && parts[1].isNotEmpty()) File(base, parts[1]) else base
-        // Use it in place only when this process can actually read it; an
-        // ungranted tree falls back to the transactional importer.
-        val readable = runCatching { folder.isDirectory && folder.canRead() && folder.list() != null }
-            .getOrDefault(false)
-        return folder.takeIf { readable }?.let { directGameRoot(it) }
-    }
-
-    /** Whether `name` is a retail archive the engine opens. */
-    private fun isRetailArchive(name: String): Boolean =
-        name.equals("ra2.mix", ignoreCase = true) || name.equals("ra2md.mix", ignoreCase = true)
-
-    /**
-     * The game folder at or under [folder] (two levels deep): the selected
-     * folder may be the retail parent, or a wrapper around it.
-     */
-    private fun directGameRoot(folder: File, depth: Int = 2): File? {
-        val children = runCatching { folder.listFiles() }.getOrNull() ?: return null
-        if (children.any { it.isFile && isRetailArchive(it.name) }) return folder
-        if (depth <= 0) return null
-        for (child in children.filter { it.isDirectory }) {
-            directGameRoot(child, depth - 1)?.let { return it }
+        val pending = roots.getString("pending_game_tree", null)?.let(Uri::parse)
+        val saved = legacy.getString("game_source_tree_uri", null)?.let(Uri::parse)
+        val grants = contentResolver.persistedUriPermissions.filter { it.isReadPermission }.map { it.uri }
+        for (tree in listOfNotNull(pending, saved) + grants) {
+            runCatching { directTreePath(tree) }.getOrNull()?.let { return it.absolutePath }
         }
-        return null
+        return ""
     }
 
-    private data class TreeChild(val id: String, val name: String, val directory: Boolean)
-
-    private fun treeChildren(treeUri: Uri, documentId: String): List<TreeChild> {
-        val children = DocumentsContract.buildChildDocumentsUriUsingTree(treeUri, documentId)
-        val columns = arrayOf(
-            DocumentsContract.Document.COLUMN_DOCUMENT_ID,
-            DocumentsContract.Document.COLUMN_DISPLAY_NAME,
-            DocumentsContract.Document.COLUMN_MIME_TYPE,
-        )
-        val result = mutableListOf<TreeChild>()
-        contentResolver.query(children, columns, null, null, null)?.use { cursor ->
-            while (cursor.moveToNext()) {
-                val id = cursor.getString(0) ?: continue
-                val name = cursor.getString(1) ?: continue
-                val directory = cursor.getString(2) == DocumentsContract.Document.MIME_TYPE_DIR
-                result += TreeChild(id, name, directory)
-            }
-        } ?: throw IOException("cannot list $documentId")
-        return result
-    }
-
-    /**
-     * The SAF document holding the retail archives at or under [documentId].
-     * The scan is bounded (two levels, 64 folders) so a huge tree cannot stall
-     * the picker.
-     */
-    private fun findTreeGameRoot(
-        treeUri: Uri,
-        documentId: String = DocumentsContract.getTreeDocumentId(treeUri),
-        depth: Int = 2,
-        budget: IntArray = intArrayOf(64),
-    ): String? {
-        if (budget[0]-- <= 0) return null
-        val children = treeChildren(treeUri, documentId)
-        if (children.any { !it.directory && isRetailArchive(it.name) }) return documentId
-        if (depth <= 0) return null
-        for (child in children.filter { it.directory }) {
-            findTreeGameRoot(treeUri, child.id, depth - 1, budget)?.let { return it }
-        }
-        return null
-    }
+    /** The data root has one owner: never change it when a permission is granted. */
+    fun engineConfigFile(): File? = nativeConfigPath()?.let(::File)
 
     fun startImport(picked: String) {
         val job = AssetImportJob.begin() ?: return
@@ -1677,6 +1714,14 @@ class VeraActivity : GameActivity() {
             val result = try {
                 val source = Uri.parse(picked)
                 val direct = if (DocumentsContract.isTreeUri(source)) directTreePath(source) else null
+                if (DocumentsContract.isTreeUri(source) && direct == null) {
+                    throw IOException(
+                        "Cannot open the selected RA2/YR archives directly. " +
+                            "Choose a local folder with readable ra2.mix (and ra2md.mix for YR), " +
+                            "or allow storage access for $packageName. " +
+                            "SAF-only/cloud folders are not supported by the native filesystem loader. No files copied.",
+                    )
+                }
                 val target = if (direct != null) {
                     job.checkCancelled()
                     // The engine reads real files in place: no copy and no
@@ -1705,6 +1750,11 @@ class VeraActivity : GameActivity() {
                     } finally {
                         Files.deleteIfExists(temporary)
                     }
+                    getSharedPreferences("ironharbor_roots", MODE_PRIVATE).edit()
+                        .putString("game_root", direct.absolutePath).remove("pending_game_tree").apply()
+                    getSharedPreferences("ironharbor_user_storage", MODE_PRIVATE).edit()
+                        .putString("game_source_path", direct.absolutePath)
+                        .putString("game_source_tree_uri", source.toString()).apply()
                     direct
                 } else {
                     // An import the process died in left its staging folder, which
@@ -1720,32 +1770,9 @@ class VeraActivity : GameActivity() {
                     copiedBytes = 0
                     reportedBytes = 0
                     val config = AssetImportJob.Config { game -> nativeConfigForImport(game.absolutePath) }
-                    if (DocumentsContract.isTreeUri(source)) {
-                        // Refuse a folder that is not a retail installation before
-                        // copying: an empty folder would otherwise be accepted, the
-                        // config would point at it, and the next launch would report
-                        // missing game files with no hint about which step went wrong.
-                        val gameRoot = findTreeGameRoot(source)
-                            ?: throw IOException("that folder and its subfolders have no ra2.mix or ra2md.mix")
-                        val missing = missingRetailArchives(source, gameRoot)
-                        if (missing.isNotEmpty()) {
-                            throw IOException("that folder has no " + missing.joinToString(" or "))
-                        }
-                        job.run(
-                            filesDir,
-                            { staging ->
-                                copyTree(source, staging, job)
-                                // The archives may sit in a wrapper folder;
-                                // config names the folder that holds them.
-                                directGameRoot(staging) ?: staging
-                            },
-                            config,
-                        )
-                    } else {
-                        // The ZIP picker's document: its archives are checked once
-                        // every entry is out, before anything is published.
-                        job.run(filesDir, { staging -> unzipInto(source, staging, job) }, config)
-                    }
+                    // Only an explicitly selected ZIP is extracted. Folder
+                    // selection can never reach the transactional copy path.
+                    job.run(filesDir, { staging -> unzipInto(source, staging, job) }, config)
                 }
                 if (direct == null) publishConfigForEngine()
                 "ok:${target.absolutePath}"
@@ -1783,11 +1810,6 @@ class VeraActivity : GameActivity() {
         Files.copy(source.toPath(), target.toPath(), StandardCopyOption.REPLACE_EXISTING)
     }
 
-    /** Recursively copies one SAF directory into [dir]. */    private fun copyTree(treeUri: Uri, dir: File, job: AssetImportJob) {
-        val rootId = DocumentsContract.getTreeDocumentId(treeUri)
-        copyChildren(treeUri, rootId, dir, job)
-    }
-
     /** Streams the picked ZIP into [dir]; returns its game folder. */
     private fun unzipInto(zip: Uri, dir: File, job: AssetImportJob): File {
         // A cloud provider may fetch the whole file before its first byte
@@ -1818,66 +1840,6 @@ class VeraActivity : GameActivity() {
         }
     }
 
-    /**
-     * Which of the retail archives the chosen folder is missing, if any.
-     *
-     * The engine opens these two directly, so a folder without them cannot be a
-     * Yuri's Revenge installation; catching that here keeps the config from
-     * pointing at something the next launch will reject.
-     */
-    private fun missingRetailArchives(treeUri: Uri, documentId: String): List<String> {
-        val children = DocumentsContract.buildChildDocumentsUriUsingTree(treeUri, documentId)
-        val names = mutableListOf<String>()
-        contentResolver.query(
-            children,
-            arrayOf(DocumentsContract.Document.COLUMN_DISPLAY_NAME),
-            null,
-            null,
-            null,
-        )?.use { cursor ->
-            while (cursor.moveToNext()) {
-                cursor.getString(0)?.let(names::add)
-            }
-        }
-        return AssetImportJob.missingArchives(names)
-    }
-
-    private fun copyChildren(treeUri: Uri, documentId: String, dir: File, job: AssetImportJob) {
-        job.checkCancelled()
-        val children = DocumentsContract.buildChildDocumentsUriUsingTree(treeUri, documentId)
-        val columns = arrayOf(
-            DocumentsContract.Document.COLUMN_DOCUMENT_ID,
-            DocumentsContract.Document.COLUMN_DISPLAY_NAME,
-            DocumentsContract.Document.COLUMN_MIME_TYPE,
-        )
-        contentResolver.query(children, columns, null, null, null)?.use { cursor ->
-            while (cursor.moveToNext()) {
-                job.checkCancelled()
-                val id = cursor.getString(0)
-                val name = cursor.getString(1) ?: continue
-                val mime = cursor.getString(2)
-                val out = AssetImportJob.child(dir, name)
-                if (mime == DocumentsContract.Document.MIME_TYPE_DIR) {
-                    if (!out.mkdir()) throw IOException("cannot create $name")
-                    copyChildren(treeUri, id, out, job)
-                } else {
-                    val source = DocumentsContract.buildDocumentUriUsingTree(treeUri, id)
-                    contentResolver.openInputStream(source)?.use { input ->
-                        out.outputStream().use { output ->
-                            val buffer = ByteArray(1 shl 16)
-                            while (true) {
-                                job.checkCancelled()
-                                val count = input.read(buffer)
-                                if (count < 0) break
-                                output.write(buffer, 0, count)
-                            }
-                        }
-                    } ?: throw IOException("cannot read $name")
-                    noteCopied(out.length())
-                }
-            }
-        } ?: throw IOException("cannot list $documentId")
-    }
 }
 
 /** The icon can be switched only when both launcher aliases are declared. */

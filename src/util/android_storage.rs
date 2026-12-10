@@ -31,9 +31,11 @@ pub fn names_game_archives(dir: &Path) -> bool {
 /// Revenge install needs both; a Red Alert 2 install needs ra2.mix, and base
 /// RA2 detection may infer it from ra2.mix without ra2md.mix.
 pub fn missing_archives(dir: &Path, profile: &str, allow_base_ra2: bool) -> Vec<&'static str> {
-    let has = |name: &str| crate::util::case_insensitive_path::find(dir, name).is_some();
+    let has = |name: &str| crate::util::case_insensitive_path::find(dir, name)
+        .is_some_and(|path| path.is_file() && std::fs::File::open(path).is_ok());
     let is_base_ra2 = profile.eq_ignore_ascii_case("ra2")
-        || (allow_base_ra2 && has("ra2.mix") && !has("ra2md.mix"));
+        || (allow_base_ra2 && has("ra2.mix")
+            && crate::util::case_insensitive_path::find(dir, "ra2md.mix").is_none());
     let required: &[&'static str] = if is_base_ra2 {
         &["ra2.mix"]
     } else {
@@ -130,8 +132,8 @@ pub fn configured_game_dir(text: &str) -> Option<PathBuf> {
 /// was found, which is when the shell shows its importer.
 pub fn discover_installation(data_dir: &Path, internal_dir: &Path) -> Option<PathBuf> {
     if let Some((path, text)) = read_config(data_dir, internal_dir)
-        && configured_game_dir(&text)
-            .is_some_and(|dir| installation_ready(&dir, "yr", true))
+        && crate::util::config::GameConfig::parse_from(&text, &path)
+            .is_ok_and(|config| installation_ready(&config.paths.ra2_dir, "yr", true))
     {
         return Some(path);
     }
@@ -317,5 +319,35 @@ mod tests {
             std::fs::read_to_string(path).unwrap(),
             "[paths]\nra2_dir = \"game\"\n"
         );
+    }
+
+    #[test]
+    fn an_archive_directory_is_not_a_readable_archive() {
+        let temp = Temp::new("not-file");
+        std::fs::write(temp.path().join("ra2.mix"), []).unwrap();
+        std::fs::create_dir(temp.path().join("ra2md.mix")).unwrap();
+        assert!(!installation_ready(temp.path(), "yr", true));
+    }
+
+    #[test]
+    fn relaunch_keeps_the_existing_external_game_and_config() {
+        let temp = Temp::new("relaunch");
+        let data = temp.path().join("data");
+        let internal = temp.path().join("internal");
+        let game = temp.path().join("external-game");
+        std::fs::create_dir_all(&game).unwrap();
+        std::fs::create_dir_all(&internal).unwrap();
+        std::fs::create_dir_all(config_path(&data).parent().unwrap()).unwrap();
+        std::fs::write(game.join("ra2.mix"), [1, 2, 3]).unwrap();
+        let text = crate::util::config::set_paths_key("", "ra2_dir", &game.to_string_lossy());
+        let text = format!("{text}\n[profile]\nname = \"Keep me\"\n");
+        let path = config_path(&data);
+        std::fs::write(&path, &text).unwrap();
+        for _ in 0..2 {
+            assert_eq!(discover_installation(&data, &internal), Some(path.clone()));
+            assert_eq!(std::fs::read_to_string(&path).unwrap(), text);
+            assert_eq!(std::fs::read_dir(&game).unwrap().count(), 1);
+            assert_eq!(std::fs::read_dir(&internal).unwrap().count(), 0);
+        }
     }
 }

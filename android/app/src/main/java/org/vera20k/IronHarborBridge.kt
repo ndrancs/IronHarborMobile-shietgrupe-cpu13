@@ -23,12 +23,15 @@ object IronHarborBridge {
 
     @JvmStatic
     fun sharedDataRoot(context: Context): File {
-        val shared = SharedDataStorage(context).directRootPath()
-        if (shared != null) {
-            LauncherDataRootPointer.publish(context.filesDir, shared)
-            return shared
+        // The running engine's root is fixed. Granting storage access must not
+        // redirect settings to Documents/RA2Harbor behind the engine's back.
+        if (context is VeraActivity) {
+            context.engineConfigFile()?.parentFile?.parentFile?.let { return it }
         }
-        LauncherDataRootPointer.clear(context.filesDir)
+        val saved = File(context.filesDir, "launcher-data-root.txt")
+        runCatching { File(saved.readText().trim()) }.getOrNull()
+            ?.takeIf { it.isAbsolute && it.isDirectory && it.canRead() }
+            ?.let { return it }
         return context.filesDir
     }
 
@@ -47,10 +50,9 @@ object IronHarborBridge {
         if (!directory.isDirectory) {
             return Result.failure(IllegalArgumentException("Selected GameRoot does not exist: ${directory.absolutePath}"))
         }
-        val missing = GameFolderValidation.missingRequiredArchives(directory, "auto", true)
-        if (missing.isNotEmpty()) {
+        if (!DirectGameStorage.valid(directory)) {
             return Result.failure(
-                IllegalArgumentException("Missing required retail archives in GameRoot: ${missing.joinToString()}"),
+                IllegalArgumentException("GameRoot needs readable ra2.mix (and ra2md.mix for YR)"),
             )
         }
         val dataRoot = sharedDataRoot(context)
@@ -63,7 +65,19 @@ object IronHarborBridge {
             return Result.failure(IllegalStateException(configOut.removePrefix("ERROR:").trim()))
         }
         val configFile = File(File(dataRoot, "Config"), "config.toml").apply { parentFile?.mkdirs() }
-        configFile.writeText(configOut)
+        runCatching {
+            val temporary = java.nio.file.Files.createTempFile(configFile.parentFile!!.toPath(), ".config-", ".tmp")
+            try {
+                java.io.FileOutputStream(temporary.toFile()).use { output ->
+                    output.write(configOut.toByteArray(Charsets.UTF_8))
+                    output.fd.sync()
+                }
+                java.nio.file.Files.move(temporary, configFile.toPath(),
+                    java.nio.file.StandardCopyOption.ATOMIC_MOVE, java.nio.file.StandardCopyOption.REPLACE_EXISTING)
+            } finally {
+                java.nio.file.Files.deleteIfExists(temporary)
+            }
+        }.getOrElse { return Result.failure(it) }
         SharedDataStorage(context).setGameSourcePath(directory)
         context.applicationContext
             .getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)

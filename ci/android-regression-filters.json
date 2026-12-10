@@ -2,6 +2,11 @@
   {
     "package": "vera20k-util",
     "features": "test-support,tests-util",
+    "filter": "util::android_storage::tests::"
+  },
+  {
+    "package": "vera20k-util",
+    "features": "test-support,tests-util",
     "filter": "util::config::tests::"
   },
   {

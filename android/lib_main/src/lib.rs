@@ -927,29 +927,11 @@ pub extern "system" fn Java_org_vera20k_VeraActivity_nativeConfigForImport(
 ) -> jstring {
     let result = (|| -> anyhow::Result<jstring> {
         let directory: String = env.get_string(&directory)?.into();
-        let game_dir = std::path::Path::new(&directory);
-        anyhow::ensure!(
-            vera20k::util::case_insensitive_path::find(game_dir, "ra2.mix").is_some()
-                || vera20k::util::case_insensitive_path::find(game_dir, "ra2md.mix").is_some(),
-            "The selected folder has neither ra2.mix nor ra2md.mix"
-        );
         let config_path = vera20k::util::config::config_write_path()
             .ok_or_else(|| anyhow::anyhow!("The app data directory is unavailable"))?;
-        if let Some(parent) = config_path.parent() {
-            std::fs::create_dir_all(parent)?;
-        }
-        let previous = match std::fs::read_to_string(&config_path) {
-            Ok(contents) => contents,
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
-                // A build before the path was unified wrote this legacy file.
-                let legacy = vera20k::util::platform_dir::get()
-                    .map(|dir| dir.join("config.toml"))
-                    .unwrap_or_default();
-                std::fs::read_to_string(legacy).unwrap_or_default()
-            }
-            Err(error) => return Err(error.into()),
-        };
-        let contents = vera20k::util::config::set_paths_key(&previous, "ra2_dir", &directory);
+        let data_dir = config_path.parent().and_then(|p| p.parent())
+            .ok_or_else(|| anyhow::anyhow!("Invalid config location"))?;
+        let contents = ironharbor_jni::prepare_game_config(&directory, &data_dir.to_string_lossy())?;
         Ok(env.new_string(contents)?.into_raw())
     })();
     match result {
@@ -1204,6 +1186,28 @@ fn android_main(app: AndroidApp) {
                 Ok(()) => {
                     filesystem_ok = root_ok;
                     filesystem_detail = detail;
+                    // Recover saved direct selections and still-readable SAF
+                    // grants before probing app-owned imported installations.
+                    let recovered = with_activity(|env, activity| {
+                        let value = env.call_method(activity, "recoverExistingGameRoot", "()Ljava/lang/String;", &[])?.l()?;
+                        env.get_string(&JString::from(value))
+                            .map(|text| text.to_string_lossy().into_owned())
+                    });
+                    if let Some(Ok(game_root)) = recovered {
+                        if !game_root.is_empty() {
+                            match ironharbor_jni::prepare_game_config(&game_root, &dir.to_string_lossy())
+                                .and_then(|text| {
+                                    vera20k::util::android_storage::publish_config(&dir, &text)
+                                        .map_err(Into::into)
+                                })
+                            {
+                                Ok(path) => log::info!("Recovered direct GameRoot at {}", path.display()),
+                                Err(error) => log::warn!("Cannot recover saved GameRoot: {error:#}"),
+                            }
+                        }
+                    } else {
+                        with_activity(|env, _| { let _ = env.exception_clear(); });
+                    }
                     if let Some(config) =
                         vera20k::util::android_storage::discover_installation(&dir, &internal_files)
                     {
