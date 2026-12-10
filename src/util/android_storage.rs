@@ -27,6 +27,70 @@ pub fn names_game_archives(dir: &Path) -> bool {
         || crate::util::case_insensitive_path::find(dir, "ra2md.mix").is_some()
 }
 
+/// The retail archives a profile still needs, in native order. A Yuri's
+/// Revenge install needs both; a Red Alert 2 install needs ra2.mix, and base
+/// RA2 detection may infer it from ra2.mix without ra2md.mix.
+pub fn missing_archives(dir: &Path, profile: &str, allow_base_ra2: bool) -> Vec<&'static str> {
+    let has = |name: &str| crate::util::case_insensitive_path::find(dir, name).is_some();
+    let is_base_ra2 = profile.eq_ignore_ascii_case("ra2")
+        || (allow_base_ra2 && has("ra2.mix") && !has("ra2md.mix"));
+    let required: &[&'static str] = if is_base_ra2 {
+        &["ra2.mix"]
+    } else {
+        &["ra2.mix", "ra2md.mix"]
+    };
+    required.iter().copied().filter(|name| !has(name)).collect()
+}
+
+/// The installation is complete for `profile`.
+pub fn installation_ready(dir: &Path, profile: &str, allow_base_ra2: bool) -> bool {
+    missing_archives(dir, profile, allow_base_ra2).is_empty()
+}
+
+/// Every place a previous installation may live, most recent import first.
+/// `ra2-import-*` folders are complete imports AssetImportJob renamed into
+/// place; a later selection must reuse them rather than copying again.
+pub fn installation_candidates(data_dir: &Path, internal_dir: &Path) -> Vec<PathBuf> {
+    let mut imports: Vec<PathBuf> = std::fs::read_dir(internal_dir)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .filter_map(|entry| {
+            let name = entry.file_name();
+            let name = name.to_string_lossy();
+            name.starts_with("ra2-import-").then(|| entry.path())
+        })
+        .collect();
+    imports.sort();
+    imports.reverse();
+    let mut candidates = vec![internal_dir.join("ra2"), data_dir.join("ra2")];
+    candidates.extend(imports);
+    candidates
+}
+
+/// The text of the engine config, migrating a legacy file first.
+pub fn read_config(data_dir: &Path, internal_dir: &Path) -> Option<(PathBuf, String)> {
+    let path = migrate_config(data_dir, internal_dir)?;
+    let text = std::fs::read_to_string(&path).ok()?;
+    Some((path, text))
+}
+
+/// Write the engine config atomically at [`config_path`].
+pub fn publish_config(data_dir: &Path, contents: &str) -> std::io::Result<PathBuf> {
+    let path = config_path(data_dir);
+    let parent = path.parent().expect("config path has a parent");
+    std::fs::create_dir_all(parent)?;
+    let temporary = parent.join(format!(".config-{}.tmp", std::process::id()));
+    std::fs::write(&temporary, contents)?;
+    match std::fs::rename(&temporary, &path) {
+        Ok(()) => Ok(path),
+        Err(error) => {
+            let _ = std::fs::remove_file(&temporary);
+            Err(error)
+        }
+    }
+}
+
 /// Move a config an older build wrote beside the data root, or in the
 /// package's files directory, into [`config_path`]. An existing canonical
 /// config is never overwritten. Returns the canonical path when it now exists.
@@ -50,26 +114,36 @@ pub fn migrate_config(data_dir: &Path, internal_dir: &Path) -> Option<PathBuf> {
     None
 }
 
+/// The `ra2_dir` of a config text, unescaped. A malformed line is ignored.
+pub fn configured_game_dir(text: &str) -> Option<PathBuf> {
+    text.lines().find_map(|line| {
+        let rest = line.trim().strip_prefix("ra2_dir")?.trim_start();
+        let value = rest.strip_prefix('=')?.trim();
+        let value = value.trim_matches('"').replace("\\\\", "\\");
+        (!value.is_empty()).then(|| PathBuf::from(value))
+    })
+}
+
 /// The config the engine should use: an existing one (after migration), or one
 /// written for an installation already present under the app's own folders.
-/// Returns `None` when nothing is configured and no readable installation was
-/// found, which is when the shell shows its importer.
+/// Returns `None` when nothing valid is configured and no readable installation
+/// was found, which is when the shell shows its importer.
 pub fn discover_installation(data_dir: &Path, internal_dir: &Path) -> Option<PathBuf> {
-    if let Some(config) = migrate_config(data_dir, internal_dir) {
-        return Some(config);
+    if let Some((path, text)) = read_config(data_dir, internal_dir)
+        && configured_game_dir(&text)
+            .is_some_and(|dir| installation_ready(&dir, "yr", true))
+    {
+        return Some(path);
     }
-    for candidate in [internal_dir.join("ra2"), data_dir.join("ra2")] {
-        if !names_game_archives(&candidate) {
+    for candidate in installation_candidates(data_dir, internal_dir) {
+        if !installation_ready(&candidate, "yr", true) {
             continue;
         }
         let canonical = config_path(data_dir);
         let previous = std::fs::read_to_string(&canonical).unwrap_or_default();
         let contents =
             crate::util::config::set_paths_key(&previous, "ra2_dir", &candidate.to_string_lossy());
-        if let Some(parent) = canonical.parent() {
-            let _ = std::fs::create_dir_all(parent);
-        }
-        if std::fs::write(&canonical, contents).is_ok() {
+        if publish_config(data_dir, &contents).is_ok() {
             return Some(canonical);
         }
     }
@@ -180,5 +254,68 @@ mod tests {
         std::fs::create_dir_all(&data).unwrap();
         std::fs::create_dir_all(&internal).unwrap();
         assert_eq!(discover_installation(&data, &internal), None);
+    }
+
+    #[test]
+    fn a_base_ra2_install_needs_only_ra2_mix() {
+        let temp = Temp::new("profile");
+        std::fs::write(temp.path().join("ra2.mix"), []).unwrap();
+        assert!(missing_archives(temp.path(), "yr", true).is_empty());
+        assert_eq!(
+            missing_archives(temp.path(), "yr", false),
+            vec!["ra2md.mix"]
+        );
+        assert!(missing_archives(temp.path(), "ra2", false).is_empty());
+        assert!(installation_ready(temp.path(), "yr", true));
+        std::fs::write(temp.path().join("ra2md.mix"), []).unwrap();
+        assert!(installation_ready(temp.path(), "yr", false));
+    }
+
+    #[test]
+    fn a_completed_import_is_reused_instead_of_copied_again() {
+        let temp = Temp::new("import");
+        let data = temp.path().join("data");
+        let internal = temp.path().join("internal");
+        let imported = internal.join("ra2-import-100");
+        std::fs::create_dir_all(&imported).unwrap();
+        std::fs::create_dir_all(&data).unwrap();
+        std::fs::write(imported.join("ra2.mix"), []).unwrap();
+        std::fs::write(imported.join("ra2md.mix"), []).unwrap();
+
+        let config = discover_installation(&data, &internal).expect("reused import");
+        let text = std::fs::read_to_string(config).unwrap();
+        assert_eq!(configured_game_dir(&text), Some(imported));
+    }
+
+    #[test]
+    fn an_invalid_config_does_not_hide_a_valid_installation() {
+        let temp = Temp::new("invalid");
+        let data = temp.path().join("data");
+        let internal = temp.path().join("internal");
+        let imported = internal.join("ra2-import-200");
+        std::fs::create_dir_all(&imported).unwrap();
+        std::fs::create_dir_all(config_path(&data).parent().unwrap()).unwrap();
+        std::fs::write(imported.join("ra2.mix"), []).unwrap();
+        std::fs::write(
+            config_path(&data),
+            "[paths]\nra2_dir = \"C:\\\\gone\"\n",
+        )
+        .unwrap();
+
+        let config = discover_installation(&data, &internal).expect("found the import");
+        let text = std::fs::read_to_string(config).unwrap();
+        assert_eq!(configured_game_dir(&text), Some(imported));
+    }
+
+    #[test]
+    fn publishing_writes_the_engine_path() {
+        let temp = Temp::new("publish");
+        let data = temp.path().join("data");
+        let path = publish_config(&data, "[paths]\nra2_dir = \"game\"\n").unwrap();
+        assert_eq!(path, config_path(&data));
+        assert_eq!(
+            std::fs::read_to_string(path).unwrap(),
+            "[paths]\nra2_dir = \"game\"\n"
+        );
     }
 }
