@@ -1608,7 +1608,67 @@ class VeraActivity : GameActivity() {
         // ungranted tree falls back to the transactional importer.
         val readable = runCatching { folder.isDirectory && folder.canRead() && folder.list() != null }
             .getOrDefault(false)
-        return folder.takeIf { readable }
+        return folder.takeIf { readable }?.let { directGameRoot(it) }
+    }
+
+    /** Whether `name` is a retail archive the engine opens. */
+    private fun isRetailArchive(name: String): Boolean =
+        name.equals("ra2.mix", ignoreCase = true) || name.equals("ra2md.mix", ignoreCase = true)
+
+    /**
+     * The game folder at or under [folder] (two levels deep): the selected
+     * folder may be the retail parent, or a wrapper around it.
+     */
+    private fun directGameRoot(folder: File, depth: Int = 2): File? {
+        val children = runCatching { folder.listFiles() }.getOrNull() ?: return null
+        if (children.any { it.isFile && isRetailArchive(it.name) }) return folder
+        if (depth <= 0) return null
+        for (child in children.filter { it.isDirectory }) {
+            directGameRoot(child, depth - 1)?.let { return it }
+        }
+        return null
+    }
+
+    private data class TreeChild(val id: String, val name: String, val directory: Boolean)
+
+    private fun treeChildren(treeUri: Uri, documentId: String): List<TreeChild> {
+        val children = DocumentsContract.buildChildDocumentsUriUsingTree(treeUri, documentId)
+        val columns = arrayOf(
+            DocumentsContract.Document.COLUMN_DOCUMENT_ID,
+            DocumentsContract.Document.COLUMN_DISPLAY_NAME,
+            DocumentsContract.Document.COLUMN_MIME_TYPE,
+        )
+        val result = mutableListOf<TreeChild>()
+        contentResolver.query(children, columns, null, null, null)?.use { cursor ->
+            while (cursor.moveToNext()) {
+                val id = cursor.getString(0) ?: continue
+                val name = cursor.getString(1) ?: continue
+                val directory = cursor.getString(2) == DocumentsContract.Document.MIME_TYPE_DIR
+                result += TreeChild(id, name, directory)
+            }
+        } ?: throw IOException("cannot list $documentId")
+        return result
+    }
+
+    /**
+     * The SAF document holding the retail archives at or under [documentId].
+     * The scan is bounded (two levels, 64 folders) so a huge tree cannot stall
+     * the picker.
+     */
+    private fun findTreeGameRoot(
+        treeUri: Uri,
+        documentId: String = DocumentsContract.getTreeDocumentId(treeUri),
+        depth: Int = 2,
+        budget: IntArray = intArrayOf(64),
+    ): String? {
+        if (budget[0]-- <= 0) return null
+        val children = treeChildren(treeUri, documentId)
+        if (children.any { !it.directory && isRetailArchive(it.name) }) return documentId
+        if (depth <= 0) return null
+        for (child in children.filter { it.directory }) {
+            findTreeGameRoot(treeUri, child.id, depth - 1, budget)?.let { return it }
+        }
+        return null
     }
 
     fun startImport(picked: String) {
@@ -1665,11 +1725,22 @@ class VeraActivity : GameActivity() {
                         // copying: an empty folder would otherwise be accepted, the
                         // config would point at it, and the next launch would report
                         // missing game files with no hint about which step went wrong.
-                        val missing = missingRetailArchives(source)
+                        val gameRoot = findTreeGameRoot(source)
+                            ?: throw IOException("that folder and its subfolders have no ra2.mix or ra2md.mix")
+                        val missing = missingRetailArchives(source, gameRoot)
                         if (missing.isNotEmpty()) {
                             throw IOException("that folder has no " + missing.joinToString(" or "))
                         }
-                        job.run(filesDir, { staging -> copyTree(source, staging, job); staging }, config)
+                        job.run(
+                            filesDir,
+                            { staging ->
+                                copyTree(source, staging, job)
+                                // The archives may sit in a wrapper folder;
+                                // config names the folder that holds them.
+                                directGameRoot(staging) ?: staging
+                            },
+                            config,
+                        )
                     } else {
                         // The ZIP picker's document: its archives are checked once
                         // every entry is out, before anything is published.
@@ -1754,9 +1825,8 @@ class VeraActivity : GameActivity() {
      * Yuri's Revenge installation; catching that here keeps the config from
      * pointing at something the next launch will reject.
      */
-    private fun missingRetailArchives(treeUri: Uri): List<String> {
-        val rootId = DocumentsContract.getTreeDocumentId(treeUri)
-        val children = DocumentsContract.buildChildDocumentsUriUsingTree(treeUri, rootId)
+    private fun missingRetailArchives(treeUri: Uri, documentId: String): List<String> {
+        val children = DocumentsContract.buildChildDocumentsUriUsingTree(treeUri, documentId)
         val names = mutableListOf<String>()
         contentResolver.query(
             children,
