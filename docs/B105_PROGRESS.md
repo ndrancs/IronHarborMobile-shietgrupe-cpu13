@@ -632,3 +632,10 @@ Updated: 2026-12-13
 
 - Run `49120371629` was dispatched against the isolated validation ref `ci/b105-regression-inventory-validation` at source SHA `4869a91ef987701548ac838d1c5b6642cafd4d31`. It targets `vera20k-sim-runtime` and `vera20k-sim-bridge`, uses `validation_only=true`, and cannot package or publish an APK.
 - The run is registered as `queued` in the existing Watch Guard registry with its exact run ID and commit. The supervisor is healthy and recognizes the queued record. Consume its terminal Watch Guard event before deciding whether the corrected matrix is ready for a new full candidate run.
+
+## Watch Guard reconciliation and focused CI failure - 2026-12-13
+
+- A direct authoritative snapshot was required because Watch Guard still showed the focused run as queued despite active jobs. GitHub reports run `49120371629` in progress on exact source SHA `4869a91ef987701548ac838d1c5b6642cafd4d31`; the registry was updated under its documented lock to `running`, and the existing supervisor recognizes both active B105 runs.
+- Run `49120371629` has one failed regression job: `vera20k-sim-runtime` with `dev-overlays,test-support,tests-sim-p-s`. Its compile/test failure log is not available until the overall workflow completes. No root cause is claimed; consume the failed-job log after its terminal event and correct it before a new full candidate run.
+- The same authoritative snapshot showed run `49119407852` still in progress with two jobs active and failures in the old world/bridge inventory groups, `sim-p-s`, and the root `vera20k` app regression group. Leave its independent jobs running. Retrieve only failed-job logs once the workflow reaches terminal state.
+- No additional workflow was dispatched, no local build was run, and no APK was published.
