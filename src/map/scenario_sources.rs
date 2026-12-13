@@ -1049,7 +1049,7 @@ mod tests {
             crate::test_fixture::text("tests/fixtures/ini/mpmodesmd_stock_contract.ini");
         std::fs::write(mod_dir.join("MPModesMD.ini"), stock_mpmodes).unwrap();
 
-        let mod_folder = crate::util::mod_package::ModFolder::loose(mod_dir);
+        let mod_folder = crate::util::mod_package::ModFolder::loose(mod_dir.clone());
         let resources = crate::assets::asset_manager::mod_resources(
             &mod_folder,
             &vera20k_assets::assets::mod_definition::ModDefinition::default(),
@@ -1095,7 +1095,7 @@ mod tests {
         )
         .unwrap();
 
-        let mod_folder = crate::util::mod_package::ModFolder::loose(mod_dir);
+        let mod_folder = crate::util::mod_package::ModFolder::loose(mod_dir.clone());
         let resources = crate::assets::asset_manager::mod_resources(
             &mod_folder,
             &vera20k_assets::assets::mod_definition::ModDefinition::default(),
