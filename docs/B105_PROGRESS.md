@@ -600,3 +600,10 @@ Updated: 2026-12-13
 - Run `49118707929` targets commit `c832ee0f5af36b90f096f4f17fa84b143a94d019` and is registered with the existing Watch Guard as queued. It reruns the affected app-leaf, map, audio and UI groups plus Android launcher JVM tests and host/ARM64 compile preflights. It is validation-only; no APK is packaged.
 - The prior failure was reconciled from GitHub because Watch Guard still showed `running`; its durable failure event was recorded and acknowledged after the failed app-leaf artifact was consumed. The failed-job log URL timed out, so the app-leaf artifact supplied the two test failures.
 - On terminal completion, consume the Watch Guard event first. If registry status is stale, reconcile once against GitHub. Do not dispatch full candidate validation until this focused gate succeeds.
+
+
+## Corrected focused gate passed - 2026-12-13
+
+- Watch Guard emitted terminal `completed` for run `49118707929`; its event lacked the workflow conclusion, so GitHub was queried once. GitHub confirms success on exact source SHA `c832ee0f5af36b90f096f4f17fa84b143a94d019` with no failed jobs.
+- The corrected `vera20k-app-leaf` tests passed along with the selected map/audio/UI groups, Android launcher JVM suite, and host/ARM64 compile preflights. The test-only workflow packaged no APK. The Watch Guard record was reconciled with the authoritative `success` conclusion and its consumed event acknowledged.
+- Next gate: full mandatory regression matrix, ARM64 native build, signed APK packaging, identity/signature/checksum validation, and testing-only publication. Current Android `versionCode` is 316, the next available code already present in this branch. No official or nightly promotion is authorized. Physical-device cloak, diagnostics and rail validation remains outstanding; `HOLD` action semantics await owner clarification.
