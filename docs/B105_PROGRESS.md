@@ -687,3 +687,8 @@ Updated: 2026-12-13
 - Terminal GitHub job metadata confirms success for both renderer regression groups, the ignored-render-containing group, all five native compile preflights (including ARM64 standard/performance and mappic), both ARM64 native libraries, and Android launcher JVM tests on source `c641970be204730e95f5e3383f8888e688c6164e`.
 - The launcher suite includes the diagnostic archive/share pipeline tests; this is CI evidence for ZIP packaging and chooser grant construction. It does not verify delivery to an installed recipient app. Renderer CI covers the packed-snapshot fallback code, but no Poco screenshot or device Logcat capture exists here. B105 remains unverified on device.
 - These successful jobs do not make run `49119407852` release-eligible: its four simulation/root-app inventory groups failed as recorded above, so its APK must not be published.
+
+## Corrected WOL regression validation dispatched - 2026-12-13
+
+- Run `49123078002` targets feature source `d45aa8860481210f5320819e7e299741a9025b88` and the corrected `vera20k-app-online` regression package. It is `test_only=true`, so Android JVM and selected app regression tests run without ARM64 compilation or APK packaging.
+- The run was registered with the existing Watch Guard at dispatch and the supervisor recognizes its queued record. Consume its terminal event before starting the full B105 candidate workflow.
