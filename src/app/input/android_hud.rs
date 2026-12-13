@@ -45,7 +45,7 @@ pub fn push_hud_command(command: String) -> Option<bool> {
     Some(wake)
 }
 
-pub(crate) fn take_hud_command() -> Option<String> {
+pub fn take_hud_command() -> Option<String> {
     let mut commands = COMMANDS.lock().ok()?;
     if commands.is_empty() {
         None
