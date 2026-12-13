@@ -732,3 +732,12 @@ Updated: 2026-12-13
 - The testing prerelease APK was downloaded and read back from GitHub. Manifest source SHA is `772ddc679f29d582a6222a3dcf3325d7556e6558`; upstream SHA is `e8ade404c02edce089431ea1a6f646b48b8debc7`; package is `org.ironharbor.mobile`, version `0.5.0`, versionCode `317`, label `B105-SHORTCUT-RAIL-VISIBILITY`.
 - APK SHA-256 is `c9a1116742bf6cf87c9790526715d2164afea5487d8d5b7b00390064eb1fd7fb`, matching both the downloaded manifest and GitHub asset digest. `apksigner` confirms the official release certificate SHA-256 `7440ad6a732f410f570b55b8d7e0138b0a9ab318ce5553afc02e8e0527ce1711`.
 - This is a testing-only candidate. Owner/device confirmation of toggle visibility remains outstanding; no official release promotion was performed.
+
+## Floating Shortcut Rail HUD button candidate verified - 2026-12-14
+
+- Commit `b91fd99edb24de87e361adc0b4550d33a298d458` adds a distinct movable `SKEYS` utility button to the in-game floating HUD. It appears while the rail is enabled and command controls are visible; tapping it hides or restores the drawer without changing the settings enable switch. Its position is retained in the portable layout migration.
+- Added focused settings and layout tests for button presence, feature/controls visibility, drawer visibility toggling, and position backup compatibility. `tools.group_tests check`, `tools.android_ci_matrix validate` (80 unique filters, 35 configurations), and `git diff --check` passed before dispatch.
+- Full signed release run `49144728003` passed all 46 jobs on the exact commit, including Android launcher tests, the full grouped regression matrix, five native compile preflights, ARM64 game/map libraries, and signed package publication.
+- Downloaded the testing APK and manifest. Source SHA is `b91fd99edb24de87e361adc0b4550d33a298d458`; versionCode `318`, version `0.5.0`, package `org.ironharbor.mobile`, build label `B105-SKEYS-HUD-BUTTON`.
+- APK SHA-256 `8e2a84407af68ae926f70d07111a530dbe0a12dabf829b199ac01623ccd705c6` matches both manifest and GitHub asset digest. `apksigner` confirms official signing certificate SHA-256 `7440ad6a732f410f570b55b8d7e0138b0a9ab318ce5553afc02e8e0527ce1711`.
+- Testing only; no official release promotion or device installation was performed. Verify that the SKEYS button is visible and can show/hide the drawer on device.
