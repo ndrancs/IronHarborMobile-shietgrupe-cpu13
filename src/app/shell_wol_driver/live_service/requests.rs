@@ -21,8 +21,9 @@ use crate::app::shell_wol::live_service::sign_in::{
 use crate::app::shell_wol::live_service::{
     LiveService, PendingChoices, RELAY_TIMEOUT, StartPreparation, http, match_report, wire,
 };
+use crate::app::online_driver::wol::service_event;
 use crate::app::shell_wol::{
-    WolServiceEvent, WolServiceRequest, WolVisit, lobby, quick_match, service_event,
+    WolServiceEvent, WolServiceRequest, WolVisit, lobby, quick_match,
 };
 use crate::i18n::tr;
 use crate::ui::wol_chat::WolChatLine;
@@ -332,7 +333,7 @@ pub(super) fn options(
         .network_setup()
         .ok_or_else(|| anyhow!("no online setup"))?
         .clone();
-    let campaign = campaign_room::publication(game_config, &match_state.session)?;
+    let campaign = campaign_room::publication(game_config, process_assets, &match_state.session)?;
     let map_metadata = if let Some(room) = &campaign {
         let (file, metadata) =
             campaign_room::online_map_metadata(game_config, process_assets, room)?;
@@ -407,31 +408,19 @@ pub(super) fn restore_accepted_options(state: &mut AppState, service: &LiveServi
         return;
     };
     let result = decode::<wire::Options>(accepted)
-        .and_then(|options| options.into_setup_events(&state.frontend.wol_account.nickname))
+        .and_then(|options| options.into_setup_events(state.frontend.wol_account.nickname()))
         .and_then(|events| {
             events
                 .into_iter()
-                .try_for_each(|event| crate::app::shell_network_setup::service_event(state, event))
+                .try_for_each(|event| crate::app::online_driver::setup::service_event(state, event))
         });
     if result.is_err() {
-        let rules = crate::app::shell_rules::active_rules(
-            crate::app::shell_rules::RulesSource::of(
-                state.frontend.chrome.shell_route(),
-                state.frontend.chrome.screen(),
-            ),
-            &state.shell_rules,
-            state.match_state.sim_runtime.rules(),
-        );
         notice(
             &mut state.frontend,
             &mut state.dialogs,
             &state.shell_layout,
-            &state.maps,
             &state.platform.window,
             &state.match_state,
-            rules,
-            &state.process_assets,
-            &state.strings,
             &state.renderer,
             &tr("VERA:HostSettingsUnavailable"),
         );
@@ -443,19 +432,22 @@ pub(super) fn poll_start_preparation(
     service: &mut LiveService,
 ) -> Result<()> {
     let official_options = match quick_match::complete_online_pairing(
-        &state.match_state,
-        &mut state.frontend,
+        &state.match_state.session,
+        state.frontend.network_setup_protocol.as_ref(),
+        &mut state.frontend.wol,
+        &mut state.frontend.skirmish_shell_state,
+        &mut state.frontend.multiplayer_shell_runtime,
         &mut state.process_assets,
         &mut state.shell_rules,
     ) {
         Ok(options) => options,
         Err(error) => {
-            quick_match::start_aborted(state);
+            crate::app::online_driver::wol::quick_match_start_aborted(state);
             return Err(error);
         }
     };
     if let Some(options) = official_options {
-        crate::app::shell_network_setup::service_event(
+        crate::app::online_driver::setup::service_event(
             state,
             crate::app::shell_network_setup::NetworkSetupEvent::HostSetup(options),
         )?;
@@ -516,16 +508,37 @@ pub(super) fn request_setup(
 ) -> Result<()> {
     match request {
         // Cooperative's C0 also travels in the host's options.
-        NetworkSetupRequest::PublishOptions
+        NetworkSetupRequest::Advertise
+        | NetworkSetupRequest::PublishOptions
         | NetworkSetupRequest::PublishRoster
         | NetworkSetupRequest::PublishCooperativeCampaign(_) => {
-            service.publish_room_options(options(
-                &state.frontend,
-                state.config.game_config(),
-                &state.match_state,
-                &state.process_assets,
-                &state.random,
-            )?);
+            let advertise_only = matches!(request, NetworkSetupRequest::Advertise);
+            let publication = if advertise_only {
+                None
+            } else {
+                Some(options(
+                    &state.frontend,
+                    state.config.game_config(),
+                    &state.match_state,
+                    &state.process_assets,
+                    &state.random,
+                )?)
+            };
+            let session = &state.match_state.session;
+            if (advertise_only || lobby::people_limit_changed(state.frontend.wol.as_ref(), session))
+                && let Some(channel) = lobby::republish_channel(
+                    state.frontend.wol.as_mut(),
+                    &state.frontend.multiplayer_shell_runtime,
+                    &state.maps,
+                    session,
+                    &state.process_assets,
+                )
+            {
+                service.command("advertise", json!({"channel":wire::Channel::from(channel)}));
+            }
+            if let Some(publication) = publication {
+                service.publish_room_options(publication);
+            }
         }
         NetworkSetupRequest::PlayerChoices {
             row,
@@ -672,24 +685,12 @@ pub(super) fn request_setup(
                     protocol
                         .set_start_phase(crate::app::shell_network_setup::StartPhase::Preparing);
                 }
-                let rules = crate::app::shell_rules::active_rules(
-                    crate::app::shell_rules::RulesSource::of(
-                        state.frontend.chrome.shell_route(),
-                        state.frontend.chrome.screen(),
-                    ),
-                    &state.shell_rules,
-                    state.match_state.sim_runtime.rules(),
-                );
                 notice(
                     &mut state.frontend,
                     &mut state.dialogs,
                     &state.shell_layout,
-                    &state.maps,
                     &state.platform.window,
                     &state.match_state,
-                    rules,
-                    &state.process_assets,
-                    &state.strings,
                     &state.renderer,
                     &tr("VERA:ConfirmingFinalSettings"),
                 );
@@ -709,16 +710,6 @@ pub(super) fn request_setup(
             service.command("kick", json!({"name":name,"keep_out":true}))
         }
         NetworkSetupRequest::Kick { name, .. } => service.command("kick", json!({"name":name})),
-        NetworkSetupRequest::Advertise => {
-            if let Some(channel) = lobby::republish_channel(
-                &mut state.frontend,
-                &state.maps,
-                &state.match_state.session,
-                &state.process_assets,
-            ) {
-                service.command("advertise", json!({"channel":wire::Channel::from(channel)}));
-            }
-        }
         // VERA's room: the host's Balance is `/balance` as typed.
         NetworkSetupRequest::Balance => {
             service.command("chat", json!({"text":"/balance","to":[],"action":false}))
@@ -729,29 +720,15 @@ pub(super) fn request_setup(
             json!({"text":String::from_utf16_lossy(&text),"to":[],"action":true}),
         ),
         NetworkSetupRequest::RequestAcceptance | NetworkSetupRequest::ObserverSlot { .. } => {}
-        _ => {
-            let rules = crate::app::shell_rules::active_rules(
-                crate::app::shell_rules::RulesSource::of(
-                    state.frontend.chrome.shell_route(),
-                    state.frontend.chrome.screen(),
-                ),
-                &state.shell_rules,
-                state.match_state.sim_runtime.rules(),
-            );
-            notice(
-                &mut state.frontend,
-                &mut state.dialogs,
-                &state.shell_layout,
-                &state.maps,
-                &state.platform.window,
-                &state.match_state,
-                rules,
-                &state.process_assets,
-                &state.strings,
-                &state.renderer,
-                &tr("VERA:SetupOperationUnavailable"),
-            )
-        }
+        _ => notice(
+            &mut state.frontend,
+            &mut state.dialogs,
+            &state.shell_layout,
+            &state.platform.window,
+            &state.match_state,
+            &state.renderer,
+            &tr("VERA:SetupOperationUnavailable"),
+        ),
     }
     Ok(())
 }

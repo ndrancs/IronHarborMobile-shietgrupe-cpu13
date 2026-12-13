@@ -372,6 +372,7 @@ fn advance_ordinary_mover(
     rules: &crate::rules::ruleset::RuleSet,
     houses: &crate::sim::houses::Houses,
     effects: &mut MovementPassEffects,
+    pace: Option<&super::path_batch::PathBatch>,
     entry: VisitEntry,
 ) {
     let PassGrids {
@@ -468,10 +469,7 @@ fn advance_ordinary_mover(
             .filter(|entity| infantry::is_prone_for_damage(entity))
             .and_then(|entity| interner.object_type(entity.type_ref(), rules));
         let prone_crawls = prone_type.map(|obj| obj.crawls);
-        #[cfg(feature = "phobos")]
-        let prone_multiplier = prone_type.map(|obj| rules.prone_speed_for(obj));
-        #[cfg(not(feature = "phobos"))]
-        let prone_multiplier = None;
+        let prone_multiplier = prone_type.and_then(|obj| rules.prone_speed_for(obj));
         OrdinaryMoverVisit {
             snap,
             walk_position_before_step,
@@ -584,6 +582,7 @@ fn advance_ordinary_mover(
     super::walk_step::advance(
         entity,
         adjusted_speed,
+        super::path_batch::group_pace::walk_limit(pace, entity_id),
         prone_crawls,
         prone_multiplier,
         native_frame,
@@ -983,6 +982,7 @@ impl PendingMovementPass {
         binary_frame: u32,
         reentry: MoverReentry,
         rules: &crate::rules::ruleset::RuleSet,
+        pace: Option<&super::path_batch::PathBatch>,
     ) {
         let grids = PassGrids {
             path_grid,
@@ -1004,6 +1004,7 @@ impl PendingMovementPass {
             rules,
             houses,
             &mut self.effects,
+            pace,
             entry,
         );
     }
@@ -1039,6 +1040,7 @@ pub(crate) fn begin_movement(
     interner: &crate::sim::intern::StringInterner,
     rules: &crate::rules::ruleset::RuleSet,
     houses: &crate::sim::houses::Houses,
+    pace: Option<&super::path_batch::PathBatch>,
 ) -> PendingMovementPass {
     let grids = PassGrids {
         path_grid,
@@ -1080,6 +1082,7 @@ pub(crate) fn begin_movement(
             rules,
             houses,
             &mut effects,
+            pace,
             VisitEntry::Process,
         );
     }

@@ -129,7 +129,6 @@ pub struct RulesPassProcessor {
     pub(super) rules_ion_blast_anim: String,
     pub(super) rules_ion_beam_anim: String,
     pub(super) rules_ion_cannon_warhead: String,
-    #[cfg(feature = "phobos")]
     pub(super) rules_timer_blink_color_scheme: i32,
     /// Phobos `[AudioVisual] MissingCameo=`, retained with the other Rules
     /// scalars for the pass.
@@ -253,7 +252,6 @@ impl RulesPassProcessor {
             rules_ion_blast_anim: registry_state.rules_ion_blast_anim,
             rules_ion_beam_anim: registry_state.rules_ion_beam_anim,
             rules_ion_cannon_warhead: registry_state.rules_ion_cannon_warhead,
-            #[cfg(feature = "phobos")]
             rules_timer_blink_color_scheme: registry_state.rules_timer_blink_color_scheme,
             rules_missing_cameo: registry_state.rules_missing_cameo,
             rules_art_image_swap: false,
@@ -1201,16 +1199,15 @@ impl RulesPassProcessor {
             }
             // `ValueableIdx<ColorScheme>` resolves the name against the
             // [Colors] this pass has read (0x668BFE precedes 0x668EF0), so a
-            // later pass naming no entry keeps the index.
-            #[cfg(feature = "phobos")]
-            {
-                let _not_ares = crate::rules::ares_switch::not_ares_reads();
-                self.rules_timer_blink_color_scheme = section.read_ares_color_scheme_index(
+            // later pass naming no entry keeps the index. The timer key is a
+            // Phobos input too, so its presence selects the runtime switch.
+            self.rules_timer_blink_color_scheme = crate::rules::phobos_switch::phobos_read(|| {
+                section.read_ares_color_scheme_index(
                     "TimerBlinkColorScheme",
                     self.rules_timer_blink_color_scheme,
                     |name| self.loading_color_index(name),
-                );
-            }
+                )
+            });
         }
         self.process_house_family(pass, primary_rules);
         self.process_super_weapon_family(pass, _fixed_eva, fixed_sounds);
@@ -1220,7 +1217,16 @@ impl RulesPassProcessor {
         self.process_techno_family(RulesTypeFamily::Vehicle, pass, fixed_art, fixed_sounds);
         self.process_techno_family(RulesTypeFamily::Infantry, pass, fixed_art, fixed_sounds);
         self.process_weapon_family(pass);
+        let weapon_after_sweep = self.family_len(RulesTypeFamily::Weapon);
+        let projectile_after_sweep = self.family_len(RulesTypeFamily::Projectile);
         self.process_bullet_family(pass, fixed_art, fixed_sounds);
+        self.process_late_weapon_bullet_references(
+            pass,
+            fixed_art,
+            fixed_sounds,
+            weapon_after_sweep,
+            projectile_after_sweep,
+        );
         self.process_warhead_family(pass);
         // 679B8C follows all three readers, even for absent Type sections.
         // AudioVisual6691E0 runs later in Process, so this uses prior Gravity.
@@ -1365,7 +1371,6 @@ impl RulesPassProcessor {
                     rules_ion_blast_anim: self.rules_ion_blast_anim,
                     rules_ion_beam_anim: self.rules_ion_beam_anim,
                     rules_ion_cannon_warhead: self.rules_ion_cannon_warhead,
-                    #[cfg(feature = "phobos")]
                     rules_timer_blink_color_scheme: self.rules_timer_blink_color_scheme,
                     rules_missing_cameo: self.rules_missing_cameo,
                     rules_mind_control_attack_line_frames: self

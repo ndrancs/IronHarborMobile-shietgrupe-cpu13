@@ -283,7 +283,7 @@ fn finish_with_exit_code(code: i32) {
     }
 }
 
-/// Enters a launcher's run directory, so `spawn.ini`, `config.toml` and the
+/// Enters a launcher's run directory, so `spawn.ini`, `VERA.INI` and the
 /// scenario file are read from it and `spawn_result.json` and `except.txt` are
 /// written into it, exactly as for a desktop `-SPAWN` launch.
 fn enter_run_dir(dir: &std::path::Path) -> std::io::Result<()> {
@@ -346,7 +346,8 @@ fn apply_app_icon(vera_icon: bool) {
 /// back through [`Java_org_vera20k_VeraActivity_nativeOnLanNetworkChanged`].
 fn bind_lan_network() {
     let bound = with_activity(|env, activity| {
-        env.call_method(activity, "bindLanNetwork", "()V", &[]).is_ok()
+        env.call_method(activity, "bindLanNetwork", "()V", &[])
+            .is_ok()
     });
     if bound != Some(true) {
         log::warn!("Could not bind the LAN visit to the Wi-Fi network");
@@ -749,7 +750,8 @@ pub extern "system" fn Java_org_vera20k_VeraActivity_nativeWolCredential(
     }
 }
 
-static POINTER_WAKE: std::sync::OnceLock<winit::event_loop::EventLoopProxy<()>> = std::sync::OnceLock::new();
+static POINTER_WAKE: std::sync::OnceLock<winit::event_loop::EventLoopProxy<()>> =
+    std::sync::OnceLock::new();
 
 /// One hardware mouse or touchpad event the activity consumed.
 #[unsafe(no_mangle)]
@@ -889,7 +891,7 @@ pub extern "system" fn Java_org_vera20k_VeraActivity_nativeOnFolderPicked(
     vera20k::util::folder_picker::deliver(picked);
 }
 
-/// The import finished: `ok:<path>` after the copy and config.toml are written,
+/// The import finished: `ok:<path>` after the copy and VERA.INI are written,
 /// `failed:<reason>` otherwise. Runs on the copy's own thread, so it only
 /// records the outcome.
 #[unsafe(no_mangle)]
@@ -907,7 +909,7 @@ pub extern "system" fn Java_org_vera20k_VeraActivity_nativeImportFinished(
     if text == "cancelled" {
         import_status::note(ImportEvent::Cancelled);
     } else if let Some(path) = text.strip_prefix("ok:") {
-        log::info!("asset import: copied into {path}; config.toml written");
+        log::info!("asset import: copied into {path}; VERA.INI written");
         import_status::note(ImportEvent::Done(path.to_owned()));
     } else {
         let reason = text.strip_prefix("failed:").unwrap_or(&text).to_owned();
@@ -917,29 +919,23 @@ pub extern "system" fn Java_org_vera20k_VeraActivity_nativeImportFinished(
     let _ = env.exception_clear();
 }
 
-/// Prepare the next config using the same editor as the desktop folder picker.
-/// Java atomically publishes it only after the complete copy is ready.
+/// Publish only after Java has renamed the complete copy into place. The
+/// engine resolves the writable profile and atomically updates its raw bytes,
+/// just like the desktop installer.
 #[unsafe(no_mangle)]
-pub extern "system" fn Java_org_vera20k_VeraActivity_nativeConfigForImport(
+pub extern "system" fn Java_org_vera20k_VeraActivity_nativeSelectImportedGame(
     mut env: jni::JNIEnv,
     _activity: JObject,
     directory: JString,
-) -> jstring {
-    let result = (|| -> anyhow::Result<jstring> {
+) {
+    let result = (|| -> anyhow::Result<()> {
         let directory: String = env.get_string(&directory)?.into();
-        let config_path = vera20k::util::config::config_write_path()
+        let data = vera20k::util::platform_dir::get()
             .ok_or_else(|| anyhow::anyhow!("The app data directory is unavailable"))?;
-        let data_dir = config_path.parent().and_then(|p| p.parent())
-            .ok_or_else(|| anyhow::anyhow!("Invalid config location"))?;
-        let contents = ironharbor_jni::prepare_game_config(&directory, &data_dir.to_string_lossy())?;
-        Ok(env.new_string(contents)?.into_raw())
+        vera20k::util::config::select_game_folder(data, std::path::Path::new(&directory))
     })();
-    match result {
-        Ok(contents) => contents,
-        Err(error) => {
-            let _ = env.throw_new("java/io/IOException", error.to_string());
-            std::ptr::null_mut()
-        }
+    if let Err(error) = result {
+        let _ = env.throw_new("java/io/IOException", error.to_string());
     }
 }
 
@@ -1013,9 +1009,9 @@ fn register_folder_picker_native() -> bool {
                 fn_ptr: Java_org_vera20k_VeraActivity_nativeImportProgress as *mut std::ffi::c_void,
             },
             jni::NativeMethod {
-                name: "nativeConfigForImport".into(),
-                sig: "(Ljava/lang/String;)Ljava/lang/String;".into(),
-                fn_ptr: Java_org_vera20k_VeraActivity_nativeConfigForImport
+                name: "nativeSelectImportedGame".into(),
+                sig: "(Ljava/lang/String;)V".into(),
+                fn_ptr: Java_org_vera20k_VeraActivity_nativeSelectImportedGame
                     as *mut std::ffi::c_void,
             },
             jni::NativeMethod {
@@ -1198,13 +1194,11 @@ fn android_main(app: AndroidApp) {
                         });
                         if let Some(Ok(game_root)) = recovered {
                             if !game_root.is_empty() {
-                                match ironharbor_jni::prepare_game_config(&game_root, &dir.to_string_lossy())
-                                    .and_then(|text| {
-                                        vera20k::util::android_storage::publish_config(&dir, &text)
-                                            .map_err(Into::into)
-                                    })
-                                {
-                                    Ok(path) => log::info!("Recovered direct GameRoot at {}", path.display()),
+                                match vera20k::util::config::select_game_folder(
+                                    &dir,
+                                    std::path::Path::new(&game_root),
+                                ) {
+                                    Ok(()) => log::info!("Recovered direct GameRoot at {game_root}"),
                                     Err(error) => log::warn!("Cannot recover saved GameRoot: {error:#}"),
                                 }
                             }
@@ -1214,7 +1208,15 @@ fn android_main(app: AndroidApp) {
                         if let Some(config) =
                             vera20k::util::android_storage::discover_installation(&dir, &internal_files)
                         {
-                            log::info!("Android installation config: {}", config.display());
+                            if let Ok(contents) = std::fs::read_to_string(&config)
+                                && let Some(game_root) =
+                                    vera20k::util::android_storage::configured_game_dir(&contents)
+                            {
+                                match vera20k::util::config::select_game_folder(&dir, &game_root) {
+                                    Ok(()) => log::info!("Migrated Android GameRoot at {}", game_root.display()),
+                                    Err(error) => log::warn!("Cannot migrate Android GameRoot: {error:#}"),
+                                }
+                            }
                         }
                     }
                     Err(error) => {
@@ -1347,14 +1349,17 @@ fn android_main(app: AndroidApp) {
         }
     };
 
-    // A pinned shortcut can name the mod this launch plays; `config.toml` keeps
+    // A pinned shortcut can name the mod this launch plays; `VERA.INI` keeps
     // the player's own choice untouched.
     let mut entry = launch_entry();
     if let Some(entry) = entry.as_deref() {
         log::info!("Launch entry: {entry}");
     }
     if let Some(id_entry) = entry.clone().filter(|entry| entry.starts_with("modid:")) {
-        match folder_for_mod_id(data_dir.as_deref().unwrap_or(std::path::Path::new(".")), &id_entry) {
+        match folder_for_mod_id(
+            data_dir.as_deref().unwrap_or(std::path::Path::new(".")),
+            &id_entry,
+        ) {
             Some(folder_entry) => {
                 log::info!("Launch entry {id_entry} is {folder_entry}");
                 entry = Some(folder_entry);
@@ -1457,12 +1462,10 @@ pub unsafe extern "C" fn __wrap_pthread_create(
         // though the caller's allocation stays the same size.
         let mut caller_stack: *mut c_void = std::ptr::null_mut();
         let mut caller_len: usize = 0;
-        let caller_owns = libc::pthread_attr_getstack(
-            attr_copy.as_ptr(),
-            &mut caller_stack,
-            &mut caller_len,
-        ) == 0
-            && !caller_stack.is_null();
+        let caller_owns =
+            libc::pthread_attr_getstack(attr_copy.as_ptr(), &mut caller_stack, &mut caller_len)
+                == 0
+                && !caller_stack.is_null();
         let mut size: usize = 0;
         let read = libc::pthread_attr_getstacksize(attr_copy.as_ptr(), &mut size) == 0;
         let requested = if read { size } else { 0 };

@@ -20,6 +20,38 @@ pub fn config_path(data_dir: &Path) -> PathBuf {
     data_dir.join("Config").join("config.toml")
 }
 
+/// Resolve the launcher's persisted UserDataRoot without requiring it to be
+/// currently accessible. Permission failures are handled by the Android entry
+/// point; retaining this path prevents an implicit app-private redirect.
+pub fn resolve_user_data_root(
+    value: &str,
+    internal_dir: &Path,
+) -> anyhow::Result<Option<PathBuf>> {
+    let path = PathBuf::from(value.trim());
+    anyhow::ensure!(path.is_absolute(), "saved shared data path is not absolute");
+    let resolved = std::fs::canonicalize(&path).unwrap_or_else(|_| path.clone());
+    let internal =
+        std::fs::canonicalize(internal_dir).unwrap_or_else(|_| internal_dir.to_path_buf());
+    Ok((resolved != internal).then_some(resolved))
+}
+
+/// Migrate an older root-level VERA.INI into the canonical Config folder while
+/// preserving the source and any already-established canonical profile.
+pub fn migrate_legacy_vera_profile(data_dir: &Path) -> std::io::Result<bool> {
+    let config_dir = data_dir.join("Config");
+    std::fs::create_dir_all(&config_dir)?;
+    let canonical = config_dir.join("VERA.INI");
+    if canonical.is_file() {
+        return Ok(false);
+    }
+    let legacy = data_dir.join("VERA.INI");
+    if !legacy.is_file() {
+        return Ok(false);
+    }
+    std::fs::copy(legacy, canonical)?;
+    Ok(true)
+}
+
 /// Whether `dir` names a retail installation: a folder with ra2.mix or
 /// ra2md.mix, in any letter case.
 pub fn names_game_archives(dir: &Path) -> bool {
@@ -190,6 +222,42 @@ mod tests {
         assert!(!names_game_archives(temp.path()));
         std::fs::write(temp.path().join("Ra2MD.MIX"), []).unwrap();
         assert!(names_game_archives(temp.path()));
+    }
+
+    #[test]
+    fn unavailable_user_data_root_stays_at_its_shared_path() {
+        let temp = Temp::new("unavailable-root");
+        let internal = temp.path().join("private");
+        std::fs::create_dir_all(&internal).unwrap();
+        let shared = temp.path().join("Documents/RA2Harbor");
+        assert_eq!(
+            resolve_user_data_root(&shared.to_string_lossy(), &internal).unwrap(),
+            Some(shared)
+        );
+    }
+
+    #[test]
+    fn app_private_directory_is_not_accepted_as_user_data_root() {
+        let temp = Temp::new("private-root");
+        assert_eq!(
+            resolve_user_data_root(&temp.path().to_string_lossy(), temp.path()).unwrap(),
+            None
+        );
+    }
+
+    #[test]
+    fn legacy_root_profile_is_copied_without_removing_or_overwriting_files() {
+        let temp = Temp::new("profile-migration");
+        let legacy = temp.path().join("VERA.INI");
+        std::fs::write(&legacy, b"[VERA]\nAres=Auto\n").unwrap();
+        assert!(migrate_legacy_vera_profile(temp.path()).unwrap());
+        let canonical = temp.path().join("Config/VERA.INI");
+        assert_eq!(std::fs::read(&legacy).unwrap(), std::fs::read(&canonical).unwrap());
+
+        std::fs::write(&canonical, b"[VERA]\nAres=Off\n").unwrap();
+        assert!(!migrate_legacy_vera_profile(temp.path()).unwrap());
+        assert_eq!(std::fs::read(&canonical).unwrap(), b"[VERA]\nAres=Off\n");
+        assert!(legacy.is_file());
     }
 
     #[test]

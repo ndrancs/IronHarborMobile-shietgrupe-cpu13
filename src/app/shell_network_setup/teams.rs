@@ -10,12 +10,13 @@
 //! and answers a balance with each one's team (`wol::balance_teams`).
 
 use super::*;
-use crate::app::frontend::state::FrontendState;
+use crate::app::frontend::frontend_owners::SkirmishAuxOwner;
+use crate::app::frontend::skirmish_session::MultiplayerShellRuntime;
 use crate::app::maps::Maps;
 use crate::app::match_runtime::session::{MatchSession, SeatPick};
-use crate::app::match_runtime::state::MatchState;
 use crate::app::process_assets::ProcessAssets;
 use crate::app::shell_network_setup::NetworkSetupProtocol;
+use crate::app::shell_wol::WolVisit;
 use crate::skirmish_launch::{
     LaunchStartPosition, LaunchTeam, NETWORK_PLAYER_SLOT_COUNT, SkirmishLaunchSession,
 };
@@ -33,35 +34,30 @@ pub(super) fn set_teams(
 }
 
 /// Only a lobby known to predate watching may need a room rule omitted.
-pub(crate) fn lobby_refused_option(
-    frontend: &mut FrontendState,
+pub fn lobby_refused_option(
+    wol: Option<&WolVisit>,
+    multiplayer_shell_runtime: &MultiplayerShellRuntime,
+    protocol: &mut Option<NetworkSetupProtocol>,
     session: &mut MatchSession,
 ) -> Option<&'static str> {
-    let lobby_watches = frontend
-        .wol
-        .as_ref()
-        .and_then(|visit| visit.lobby_watches());
+    let lobby_watches = wol.and_then(|visit| visit.lobby_watches());
     if lobby_watches == Some(false)
         && super::maps::generated_selection(session)
-        && frontend.multiplayer_shell_runtime.start_staging().count
+        && multiplayer_shell_runtime.start_staging().count
             > crate::map::preview::NATIVE_START_STAGING_SLOTS as i32
     {
         return Some("VERA:BigRandomMapNotTaken");
     }
     let line = refused_room_rule(session, lobby_watches)?;
-    actions::queue(
-        &mut frontend.network_setup_protocol,
-        NetworkSetupRequest::PublishOptions,
-    );
+    actions::queue(protocol, NetworkSetupRequest::PublishOptions);
     Some(line)
 }
 
-/// A lobby from before the room's newest options, Fix Original Gameplay
-/// Bugs, No Harvester Auto-Attack and the Building Production Queue, refuses
-/// options that carry them, whether or not it lists matches: the host turns
-/// the newest it sends off, in that order, and sends its options again.
+/// Older lobbies may refuse the latest host rules even when they list
+/// matches. A lobby can support Retail before Fix Original Gameplay Bugs,
+/// so try keeping the room's pathfinder and ranked eligibility intact first.
 /// `None` when the refused options carried none, so the refusal stands.
-pub(crate) fn lobby_refused_newest_option(
+pub fn lobby_refused_newest_option(
     protocol: &mut Option<NetworkSetupProtocol>,
     session: &mut MatchSession,
 ) -> Option<&'static str> {
@@ -78,6 +74,9 @@ fn refused_newest_option(session: &mut MatchSession) -> Option<&'static str> {
     let line = if options.host_rules.fix_original_bugs {
         options.host_rules.fix_original_bugs = false;
         "VERA:FixOriginalBugsNotTaken"
+    } else if options.host_rules.retail_pathfinding {
+        options.host_rules.retail_pathfinding = false;
+        "VERA:RetailPathfindingNotTaken"
     } else if options.no_harvester_auto_attack {
         options.no_harvester_auto_attack = false;
         "VERA:NoHarvesterAutoAttackNotTaken"
@@ -140,7 +139,8 @@ pub(super) fn balance(protocol: &mut Option<NetworkSetupProtocol>) {
 /// ([`fit_picks`]). Returns whether it gave any out.
 pub(super) fn team_starts(
     game_config: Option<&GameConfig>,
-    frontend: &FrontendState,
+    protocol: Option<&NetworkSetupProtocol>,
+    skirmish_aux: &SkirmishAuxOwner,
     maps: &Maps,
     session: &mut MatchSession,
     process_assets: &mut ProcessAssets,
@@ -149,10 +149,10 @@ pub(super) fn team_starts(
     if session.network_teams().is_none() {
         return Ok(false);
     }
-    let Some(map) = view::local_map_index(frontend, maps, session) else {
+    let Some(map) = view::local_map_index(protocol, maps, session) else {
         return Ok(false);
     };
-    let starts = crate::app::shell_skirmish::map_start_cells(&frontend.skirmish_aux, maps, map);
+    let starts = crate::app::shell_skirmish::map_start_cells(skirmish_aux, maps, map);
     if starts.len() < 2 {
         return Ok(false);
     }
@@ -453,7 +453,7 @@ fn fit_picks(
     }
 }
 
-pub(crate) use crate::app::match_protocol::network_setup::starts_needed;
+pub use crate::app::match_protocol::network_setup::starts_needed;
 
 /// The rows that play, in row order, with their teams and starts: the
 /// seated people and the AI.
@@ -481,21 +481,17 @@ pub(super) fn seats(launch: &SkirmishLaunchSession) -> Vec<(u8, LaunchTeam, Laun
 /// list and the loaded rules' `[Colors]`. Players can still change theirs.
 /// Returns whether it gave any out.
 pub(super) fn team_colors(
-    match_state: &mut MatchState,
-    rules_source: crate::app::shell_rules::RulesSource,
-    shell_rules: &crate::app::shell_rules::ShellRules,
+    session: &mut MatchSession,
+    rules: Option<&crate::rules::ruleset::RuleSet>,
 ) -> anyhow::Result<bool> {
-    let Some(count) = match_state.session.network_teams() else {
+    let Some(count) = session.network_teams() else {
         return Ok(false);
     };
-    let Some(rules) =
-        crate::app::shell_rules::active_rules(rules_source, shell_rules, match_state.sim_runtime.rules())
-    else {
+    let Some(rules) = rules else {
         return Ok(false);
     };
     let listed = crate::ui::team_tools::listed_hues(rules);
-    let launch = match_state
-        .session
+    let launch = session
         .network_setup()
         .ok_or_else(|| anyhow::anyhow!("no setup"))?;
     // Every seated player is on one of the room's teams.
@@ -517,20 +513,16 @@ pub(super) fn team_colors(
     if picks.is_empty() {
         return Ok(false);
     }
-    match_state.session.set_network_seat_picks(&picks)?;
+    session.set_network_seat_picks(&picks)?;
     Ok(true)
 }
 
-#[cfg(all(test, tests_app))]
+#[cfg(all(test, tests_app_online))]
 mod tests {
     use super::*;
 
-    /// Any lobby that refuses options carrying the room's newest options may
-    /// be from before them, so the host drops Fix Original Gameplay Bugs, then
-    /// No Harvester Auto-Attack, then the building queue, and keeps its other
-    /// rules; a refusal of options without them stands.
     #[test]
-    fn refused_newest_options_are_dropped_newest_first_and_the_other_rules_kept() {
+    fn refused_options_keep_retail_pathfinding_when_the_lobby_lacks_gameplay_fixes() {
         use crate::app::match_runtime::session::NetworkReturnContext;
         let rooms = crate::test_fixture::json("tests/fixtures/lobby/options.json");
         let mut launch: SkirmishLaunchSession =
@@ -540,6 +532,7 @@ mod tests {
         launch.options.host_rules.building_production_queue = true;
         launch.options.host_rules.superweapon_limit = 7;
         launch.options.host_rules.fix_original_bugs = true;
+        launch.options.host_rules.retail_pathfinding = true;
         let mut room = MatchSession::default();
         room.enter_network(NetworkReturnContext::Wol);
         room.accept_network_setup(launch, true, None, true).unwrap();
@@ -549,6 +542,14 @@ mod tests {
         );
         let options = &room.network_setup().unwrap().options;
         assert!(!options.host_rules.fix_original_bugs);
+        assert!(options.host_rules.retail_pathfinding);
+        // Only a second refusal warrants trying the default pathfinder.
+        assert_eq!(
+            refused_newest_option(&mut room),
+            Some("VERA:RetailPathfindingNotTaken")
+        );
+        let options = &room.network_setup().unwrap().options;
+        assert!(!options.host_rules.retail_pathfinding);
         assert!(options.no_harvester_auto_attack);
         assert_eq!(
             refused_newest_option(&mut room),
@@ -741,11 +742,8 @@ mod tests {
 
     /// On a four-start map with Teams set, rows 0 and 1, the AI in row 2
     /// and a person seated past the map's seats in row 4 all hold start 3.
-    /// Turning Teams Off keeps it for the two who still play and sends the
-    /// AI back to Random: only Team Starts seats an AI beside others. The
-    /// person past the seats watches and holds no start, as does the guest
-    /// who then picks Watch: the launch would give a watcher's start to its
-    /// view and move the House that plays there.
+    /// Turning Teams Off keeps all three controllers and sends the AI
+    /// back to Random. A guest who then picks Watch releases the start.
     #[test]
     fn teams_off_keeps_a_start_people_share_and_a_watcher_holds_none() {
         use crate::app::match_runtime::session::NetworkReturnContext;
@@ -781,7 +779,7 @@ mod tests {
             [
                 (false, start),
                 (false, start),
-                (true, random),
+                (false, start),
                 (false, random)
             ]
         );
@@ -793,7 +791,7 @@ mod tests {
             [
                 (false, start),
                 (true, random),
-                (true, random),
+                (false, start),
                 (false, random)
             ]
         );

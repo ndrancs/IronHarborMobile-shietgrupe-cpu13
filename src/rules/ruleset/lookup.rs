@@ -151,6 +151,14 @@ impl RuleSet {
         self.type_handle(id).map(|h| self.object_by_handle(h))
     }
 
+    /// Test-only mutable view of one type, for fixtures that start from retail
+    /// rules and enable a Phobos key without rewriting a whole INI layer.
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn object_mut_for_test(&mut self, id: &str) -> Option<&mut ObjectType> {
+        let handle = self.type_handle(id)?;
+        self.object_list.get_mut(handle.0 as usize)
+    }
+
     /// Cameo10034E75/10034F3F and SPECIAL_PLACE10038EB9 use the same
     /// retained flag. Expose the fact without exporting mutable SWExt state.
     pub fn super_weapon_uses_ai_targeting(&self, id: &str) -> bool {
@@ -1856,6 +1864,35 @@ impl RuleSet {
         let free_unit = obj.free_unit.as_deref()?;
         let resolved = self.object(free_unit)?;
         Some(resolved.id.as_str())
+    }
+
+    /// The 256ths-of-a-circle direction a produced aircraft takes. Phobos'
+    /// `PoseDir.Production` overrides stock `PoseDir` while Phobos plays;
+    /// `[General] Phobos=no` keeps the stock byte. Phobos' `GetLandingDir`
+    /// truncates the value to a byte (`& 0xFF`), which the cast does.
+    pub fn pose_dir_production(&self) -> u8 {
+        if self.phobos() {
+            self.general
+                .pose_dir_production_override
+                .unwrap_or(self.general.pose_dir) as u8
+        } else {
+            self.general.pose_dir as u8
+        }
+    }
+
+    /// The 256ths-of-a-circle default direction of a field landing. Phobos'
+    /// `PoseDir.Field` overrides `PoseDir * 32` while Phobos plays; a stock
+    /// game keeps the eight-way `PoseDir` conversion, whose low byte and
+    /// `<< 8` are the same 16-bit facing as stock's `Landing_Direction() << 13`.
+    pub fn pose_dir_field(&self) -> u8 {
+        let pose_dir = if self.phobos() {
+            self.general
+                .pose_dir_field_override
+                .unwrap_or_else(|| self.general.pose_dir.wrapping_mul(32))
+        } else {
+            self.general.pose_dir.wrapping_mul(32)
+        };
+        pose_dir as u8
     }
 
     /// Whether a harvester type may dock at a specific structure according to Dock=.

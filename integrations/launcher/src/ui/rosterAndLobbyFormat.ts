@@ -6,6 +6,7 @@ import type {
   ProbeCampaign,
 } from "../backend/tauriBridge";
 import { normalizeProbeCampaigns } from "../features/campaignMeta";
+import { resetRoomReports } from "../features/roomReadiness";
 import { resolveCountryFlagCode } from "../features/flags";
 import {
   LOBBY_COLORS,
@@ -245,8 +246,9 @@ export function localizeRoomRules(rules: string[], rulesZh: string[], rulesDe?: 
   if (state.lang === 'de') return rulesDe ?? rules;
   return rules.map((tag) => {
     const mapped = DEMO_RULE_TAG_LOCALIZATIONS[tag];
-    if (!mapped) return tag;
-    return state.lang === 'th' ? mapped.th : mapped.vi;
+    if (state.lang === 'th') return mapped?.th ?? tag;
+    if (state.lang === 'vi') return mapped?.vi ?? tag;
+    return pickLang(state.lang, tag, tag, tag);
   });
 }
 
@@ -376,7 +378,8 @@ export function mapLiveChannelToRoom(ch: LobbyChannelSummary): RoomSummary {
         : `${ch.max_users}P`;
   const locked = Boolean(ch.flags & 0x04);
   const ranked = ch.tournament > 0;
-  const ping = ch.ping > 0 ? ch.ping : state.online.stats?.rttMs ?? 20;
+  const liveRttMs = state.online.stats?.rttMs;
+  const ping = ch.ping > 0 ? ch.ping : liveRttMs != null && liveRttMs > 0 ? liveRttMs : null;
   const title = ch.name || rawMap || `Room ${ch.id.slice(0, 6)}`;
   const isMyActiveRoom =
     state.online.room.inRoom &&
@@ -536,7 +539,10 @@ export function mapLiveMatchToRoom(m: LobbyMatchSummary, status: 'watch' | 'runn
     maxWatchers: m.max_watchers ?? 16,
     delaySeconds: m.delay_seconds ?? 0,
     elapsed: formatElapsedFromEpoch(m.since),
-    ping: state.online.stats?.rttMs ?? 20,
+    ping:
+      state.online.stats?.rttMs != null && state.online.stats.rttMs > 0
+        ? state.online.stats.rttMs
+        : null,
     region: 'VERA',
     locked: Boolean(m.keyed),
     ranked: false,
@@ -576,9 +582,7 @@ export function clearLiveRoomState(): void {
   rm.channelId = '';
   rm.isHost = false;
   rm.members = [];
-  rm.readyMap = {};
-  rm.allReadyNotifiedKey = null;
-  rm.mapStatusMap = {};
+  resetRoomReports(rm);
   rm.hostOptions = null;
   rm.officialMapFileName = null;
   rm.officialRuleset = null;
@@ -593,6 +597,7 @@ export function clearLiveRoomState(): void {
   rm.stagingDigest = '';
   rm.randomMapMeta = null;
   state.activeRoom.joined = false;
+  state.activeRoom.optionsTab = 'options';
   state.activeRoom.closedSeats = 0;
   state.activeRoom.queue = [];
   state.activeRoom.spectatorQueue = [];
@@ -669,7 +674,10 @@ export function buildStandingBotLobby(): RoomSummary {
     mode: 'Battle',
     users: 1,
     maxUsers: maxPlayers,
-    ping: state.online.stats?.rttMs ?? 20,
+    ping:
+      state.online.stats?.rttMs != null && state.online.stats.rttMs > 0
+        ? state.online.stats.rttMs
+        : null,
     region: 'VERA',
     locked: false,
     ranked: true,
@@ -774,6 +782,8 @@ export function speedLabelToCode(label: string): number {
   if (label.startsWith('30')) return 2;
   if (label.startsWith('20')) return 3;
   if (label.startsWith('15')) return 4;
+  if (label.startsWith('12')) return 5;
+  if (label.startsWith('10')) return 6;
   return 0; // 60 FPS (Fast)
 }
 
@@ -783,6 +793,8 @@ export function speedCodeToLabel(code: number): string {
   if (code === 2) return '30 FPS';
   if (code === 3) return '20 FPS';
   if (code === 4) return '15 FPS';
+  if (code === 5) return '12 FPS';
+  if (code === 6) return '10 FPS';
   return '60 FPS (Fast)';
 }
 
@@ -865,7 +877,22 @@ export function resolveDefaultRoomMapPath(): string | null {
   return state.localMaps[0]?.path || null;
 }
 
-export function computeRoomOdds(): {
+export function computeRoomOdds(): ReturnType<typeof estimateRoomOdds> {
+  const estimate = estimateRoomOdds();
+  const { inRoom, isQuickMatch, rankedByLobby } = state.online.room;
+  if (!isLiveOnline() || !inRoom || isQuickMatch) return estimate;
+  // A local estimate can describe the teams but cannot promise ladder credit.
+  if (rankedByLobby == null) return estimate.ranked ? { ...estimate, ranked: false, reason: '' } : estimate;
+  return {
+    ...estimate,
+    ranked: rankedByLobby,
+    reason: rankedByLobby
+      ? L('Ranked', '排位赛', 'Rangliste', 'จัดอันดับ', 'Xếp hạng')
+      : L('Unranked', '非排位赛', 'Ungewertet', 'ไม่จัดอันดับ', 'Không xếp hạng'),
+  };
+}
+
+function estimateRoomOdds(): {
   label: string;
   ranked: boolean;
   reason: string;
@@ -874,10 +901,11 @@ export function computeRoomOdds(): {
 } {
   const r = state.activeRoom;
   if (r.teamsCount === 0) {
+    const ranked = r.ranked && !r.seats.some(s => s.isAi);
     return {
       label: tr().room.ffa,
-      ranked: r.ranked && !r.seats.some((s) => s.isAi),
-      reason: r.ranked
+      ranked,
+      reason: ranked
         ? L('Ranked FFA', '排位混战', 'Ranglisten-FFA', 'ตะลุมบอนจัดอันดับ', 'FFA Xếp hạng')
         : L('Unranked', '非排位赛', 'Ungewertet', 'ไม่จัดอันดับ', 'Không xếp hạng'),
     };
@@ -1441,6 +1469,8 @@ export function formatSeatActionLabel(action: SeatActionId): string {
       return tt.fillNormalAi;
     case 'fill-hard':
       return tt.fillHardAi;
+    case 'fill-vera':
+      return tt.fillVeraAi;
     case 'fill-random':
       return tt.fillRandomAi;
     case 'add-4-ai':

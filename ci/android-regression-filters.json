@@ -45,8 +45,8 @@
     "filter": "assets::asset_manager::tests::"
   },
   {
-    "package": "vera20k-sim",
-    "features": "dev-overlays,test-support,tests-sim-world-t-z",
+    "package": "vera20k-sim-world",
+    "features": "test-support,tests-sim-world",
     "filter": "sim::world::tests::navigation_tests::"
   },
   {
@@ -55,47 +55,47 @@
     "filter": "sim::overlay_grid::tests::"
   },
   {
-    "package": "vera20k-sim",
-    "features": "dev-overlays,test-support,tests-sim-world-t-z",
+    "package": "vera20k-sim-world",
+    "features": "test-support,tests-sim-world",
     "filter": "sim::world::world_spawn::construction::sparse_building_facts_keep_the_original_type_facts_wire_layout"
   },
   {
-    "package": "vera20k-sim",
+    "package": "vera20k-sim-runtime",
     "features": "dev-overlays,test-support,tests-sim-p-s",
     "filter": "sim::radio::contacts::tests::sparse_contacts_avoid_default_allocation_and_roundtrip"
   },
   {
-    "package": "vera20k-sim",
+    "package": "vera20k-sim-runtime",
     "features": "dev-overlays,test-support,tests-sim-p-s",
     "filter": "sim::passenger::tests::sparse_passenger_role_avoids_default_storage_and_roundtrips"
   },
   {
-    "package": "vera20k-sim",
+    "package": "vera20k-sim-runtime",
     "features": "dev-overlays,test-support,tests-sim-c-g",
     "filter": "sim::credit_income::tests::sparse_drain_avoids_default_storage_and_roundtrips"
   },
   {
-    "package": "vera20k-sim",
+    "package": "vera20k-sim-runtime",
     "features": "dev-overlays,test-support,tests-sim-a-b",
     "filter": "sim::airstrike::tests::sparse_airstrike_state_avoids_default_storage_and_roundtrips"
   },
   {
-    "package": "vera20k-sim",
+    "package": "vera20k-sim-runtime",
     "features": "dev-overlays,test-support,tests-sim-p-s",
     "filter": "sim::particles::spawn::tests::sparse_particle_links_avoid_default_storage_and_roundtrip"
   },
   {
-    "package": "vera20k-sim",
+    "package": "vera20k-sim-runtime",
     "features": "dev-overlays,test-support,tests-sim-t-z",
     "filter": "sim::vision::shroud_knowledge::tests::sparse_viewer_clocks_avoid_default_storage_and_roundtrip"
   },
   {
-    "package": "vera20k-sim",
+    "package": "vera20k-sim-runtime",
     "features": "dev-overlays,test-support,tests-sim-p-s",
     "filter": "sim::slave_manager::tests::sparse_slave_link_avoids_default_storage_and_roundtrips"
   },
   {
-    "package": "vera20k-sim",
+    "package": "vera20k-sim-runtime",
     "features": "dev-overlays,test-support,tests-sim-c-g",
     "filter": "sim::game_entity::distributed_fire::tests::sparse_distributed_fire_avoids_default_storage_and_roundtrips"
   },
@@ -160,8 +160,8 @@
     "filter": "util::config::tests::"
   },
   {
-    "package": "vera20k-sim",
-    "features": "tests-sim-p-s",
+    "package": "vera20k-sim-snapshot",
+    "features": "test-support,tests-sim-snapshot",
     "filter": "sim::snapshot::storage::tests::"
   },
   {
@@ -195,17 +195,17 @@
     "filter": "ui::main_menu_dialogs::options::shell::tests::"
   },
   {
-    "package": "vera20k-sim",
+    "package": "vera20k-sim-runtime",
     "features": "dev-overlays,test-support,tests-sim-combat-d-z",
     "filter": "sim::combat::fire_plan_tests::an_entry_after_a_burnt_first_bullet_takes_its_own_id"
   },
   {
-    "package": "vera20k-sim",
+    "package": "vera20k-sim-runtime",
     "features": "dev-overlays,test-support,tests-sim-combat-d-z",
     "filter": "sim::combat::fire_error_world::tests::npatch_a_submerged_unit_refuses_a_shore_tree"
   },
   {
-    "package": "vera20k-sim",
+    "package": "vera20k-sim-runtime",
     "features": "dev-overlays,test-support,tests-sim-combat-d-z",
     "filter": "sim::combat::fire_error_world::tests::npatch_a_crashing_firer_or_target_is_illegal"
   },
@@ -235,12 +235,12 @@
     "filter": "render::shell_text::tests::keyboard_description_uses_six_full_natural_lines_at_each_scale"
   },
   {
-    "package": "vera20k-sim",
-    "features": "dev-overlays,test-support,tests-sim-world-a-b",
+    "package": "vera20k-sim-bridge",
+    "features": "test-support,tests-sim-bridge",
     "filter": "sim::world::bridge_orchestrator::deck_tests::a_detonated_bridge_huts_collapse_reaches_the_frames_end"
   },
   {
-    "package": "vera20k-sim",
+    "package": "vera20k-sim-runtime",
     "features": "dev-overlays,test-support,tests-sim-a-b",
     "filter": "sim::ares_firestorm::tests::a_damaged_trench_draws_its_first_frame"
   },
@@ -270,7 +270,7 @@
     "filter": "app::diagnostics::thread_load::"
   },
   {
-    "package": "vera20k-sim",
+    "package": "vera20k-sim-runtime",
     "features": "dev-overlays,test-support,tests-sim-trigger",
     "filter": "sim::trigger_runtime::ares_tests::category_scan_counts_only_the_requested_type_and_house"
   },
@@ -290,13 +290,13 @@
     "filter": "app::terrain_picture::tests::a_whole_zoom_moves_the_ground_by_the_camera_move_times_the_zoom"
   },
   {
-    "package": "vera20k-sim",
+    "package": "vera20k-sim-runtime",
     "features": "tests-sim-a-b",
     "filter": "sim::anim_class::tests::"
   },
   {
-    "package": "vera20k-sim",
-    "features": "tests-sim-world-c-o",
+    "package": "vera20k-sim-world",
+    "features": "test-support,tests-sim-world",
     "filter": "sim::world::follow_ups::tests::"
   },
   {
@@ -396,5 +396,10 @@
     "package": "vera20k-app-leaf",
     "features": "test-support,tests-app-leaf",
     "filter": "app::frontend::startup_splash::tests::"
+  },
+  {
+    "package": "vera20k-util",
+    "features": "test-support,tests-util",
+    "filter": "util::config::profile::android_path_tests::"
   }
 ]

@@ -16,7 +16,7 @@ mod layout_spec;
 pub mod power_bar_anim;
 mod sidebar_view;
 
-use crate::sim::production::ProductionCategory;
+use crate::sim::production_types::ProductionCategory;
 
 pub use frame::{BOTTOM_STRIP_HEIGHT_PX, Edge, PanelPlaces, SidebarFrame};
 pub use layout_spec::{
@@ -198,6 +198,7 @@ pub enum SidebarAction {
         type_id: String,
         right: bool,
         shift: bool,
+        endless: bool,
         at_build_limit: bool,
     },
     /// Forward the press to the live SuperClass::CanFire/click owner.
@@ -254,7 +255,7 @@ pub struct SidebarItem {
     /// (SidebarImage), but section names are unique.
     pub super_weapon_section: Option<String>,
     /// Derived native Super display; factories keep their own status owner.
-    pub super_weapon_display: Option<crate::sim::superweapon::SuperWeaponDisplay>,
+    pub super_weapon_display: Option<crate::sim::superweapon_view::SuperWeaponDisplay>,
 }
 
 impl SidebarItem {
@@ -541,6 +542,7 @@ pub fn hit_test_item(item: &SidebarItem, right_click: bool, shift: bool) -> Side
             type_id: item.type_id.clone(),
             right: right_click,
             shift,
+            endless: false,
             at_build_limit: item.at_build_limit,
         };
     }

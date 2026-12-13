@@ -263,9 +263,10 @@ pub fn key_edge(
     repeat: bool,
 ) -> bool {
     let planning = resolution == HotkeyResolution::Command(HotkeyCommand::PlanningMode);
-    let Some(active) = input
-        .planning_mut()
-        .key_transition(planning, key, edge.is_pressed(), repeat)
+    let Some(active) =
+        input
+            .planning_mut()
+            .key_transition(planning, key, edge.is_pressed(), repeat)
     else {
         return false;
     };
@@ -437,7 +438,8 @@ pub fn append_output(
 /// beacon when a planned terminal order or fifteenth node executes. Effect:
 /// the beacon is deselected too. Frequency: rare.
 pub fn frame_pass(ctx: &mut SelectionCtx<'_>, strings: &Strings, sounds: &mut UiSounds) {
-    let empty = selected_planning_actors(ctx.input, ctx.bus.sim_runtime, ctx.bus.rules()).is_empty();
+    let empty =
+        selected_planning_actors(ctx.input, ctx.bus.sim_runtime, ctx.bus.rules()).is_empty();
     if let Some(message) = ctx.input.planning_mut().begin_frame_pass(empty) {
         crate::app::input::dispatch::unselect_all(ctx, sounds);
         refuse_bus(
@@ -491,25 +493,35 @@ fn set_active(
     active: bool,
     intro_source: Option<bool>,
 ) {
-    // 0x00731A50/0x00731A78 test Session+300 before 63A120.
-    let defeated = bus
+    // Key repeats and redundant focus releases are no-ops; skip `write_sim`
+    // so holding the Planning Mode key does not reclaim lent ticks or
+    // invalidate the presentation frame cache on every repeat.
+    if input.planning().active() == active && intro_source.is_none() {
+        return;
+    }
+    let mut defeated = bus
         .sim_runtime
         .runtime()
         .is_some_and(|rt| rt.simulation.local_player_defeated());
-    let shell_rules = bus.message_env.shell_rules;
-    let rt = bus.sim_runtime.write_sim(SimWrite::Command);
-    let (planning, selection_state) = input.planning_and_selection_mut();
-    let command = planning.set_active(
-        active,
-        rt.as_ref().map(|rt| rt.simulation.client_world()),
-        rt.as_ref()
-            .map(|rt| &rt.resources.rules)
-            .or(shell_rules.rules()),
-        selection_state,
-        match_audio.sound_events_mut(),
-    );
-    if let (Some(rt), Some(command)) = (rt, command) {
-        rt.simulation.issue_local_command(command);
+    if input.planning().active() != active && !(active && defeated) {
+        let shell_rules = bus.message_env.shell_rules;
+        let rt = bus.sim_runtime.write_sim(SimWrite::Command);
+        defeated = rt
+            .as_ref()
+            .is_some_and(|rt| rt.simulation.local_player_defeated());
+        let (planning, selection_state) = input.planning_and_selection_mut();
+        let command = planning.set_active(
+            active,
+            rt.as_ref().map(|rt| rt.simulation.client_world()),
+            rt.as_ref()
+                .map(|rt| &rt.resources.rules)
+                .or(shell_rules.rules()),
+            selection_state,
+            match_audio.sound_events_mut(),
+        );
+        if let (Some(rt), Some(command)) = (rt, command) {
+            rt.simulation.issue_local_command(command);
+        }
     }
     if let Some(button) = intro_source
         && !defeated
@@ -625,7 +637,10 @@ fn selected_planning_actors(
 /// The hover node AC4CCC (0x00638E60): an own node under the cursor the
 /// selection may connect to. While a right press holds AC4CB0 it keeps the
 /// node it had at the press (0x00638E60's early return).
-#[allow(clippy::too_many_arguments, reason = "disjoint narrow borrows for planning hover query")]
+#[allow(
+    clippy::too_many_arguments,
+    reason = "disjoint narrow borrows for planning hover query"
+)]
 pub fn hover_node(
     platform: &PlatformState,
     renderer: &RendererState,
@@ -653,7 +668,10 @@ pub fn hover_node(
     )
 }
 
-#[allow(clippy::too_many_arguments, reason = "disjoint narrow borrows for planning hover query")]
+#[allow(
+    clippy::too_many_arguments,
+    reason = "disjoint narrow borrows for planning hover query"
+)]
 fn live_hover_node(
     platform: &PlatformState,
     renderer: &RendererState,
@@ -682,7 +700,10 @@ fn live_hover_node(
     )
 }
 
-#[allow(clippy::too_many_arguments, reason = "disjoint narrow borrows for planning hover query")]
+#[allow(
+    clippy::too_many_arguments,
+    reason = "disjoint narrow borrows for planning hover query"
+)]
 fn find_hover_node(
     platform: &PlatformState,
     renderer: &RendererState,
@@ -715,7 +736,10 @@ fn find_hover_node(
 
 /// Planning__UpdateNodeHoverCursor 0x0063AB60 answers the planning cursor
 /// over the hover node, and nothing while AC4CB0 is set (0x0063AB76).
-#[allow(clippy::too_many_arguments, reason = "disjoint narrow borrows for planning cursor query")]
+#[allow(
+    clippy::too_many_arguments,
+    reason = "disjoint narrow borrows for planning cursor query"
+)]
 pub fn node_at_cursor(
     platform: &PlatformState,
     renderer: &RendererState,
@@ -745,7 +769,10 @@ pub fn node_at_cursor(
 /// takes the capture. A refusal consumes the press, even while the AC4C08
 /// latch keeps its message and ScoldSound back, so the press arms nothing
 /// and its release finds no capture (0x00693232).
-#[allow(clippy::too_many_arguments, reason = "disjoint narrow borrows for planning press refusal")]
+#[allow(
+    clippy::too_many_arguments,
+    reason = "disjoint narrow borrows for planning press refusal"
+)]
 pub fn refuse_press_at_cursor(
     platform: &PlatformState,
     renderer: &RendererState,
@@ -768,11 +795,10 @@ pub fn refuse_press_at_cursor(
         return false;
     };
     let selected = selected_planning_actors(input, bus.sim_runtime, bus.rules());
-    let Some(refusal) = bus
-        .sim_runtime
-        .runtime()
-        .and_then(|rt| rt.simulation.planning_press_refusal(&selected, point))
-    else {
+    let Some(refusal) = bus.sim_runtime.runtime().and_then(|rt| {
+        rt.simulation
+            .planning_press_refusal(&selected, point, bus.rules())
+    }) else {
         return false;
     };
     refuse_bus(
@@ -839,7 +865,10 @@ fn input_native_screen(input: &crate::app::input::state::MatchInputState) -> [i3
 /// release over different nodes, or a left click while the right button is
 /// held. Effect: the connect or highlight lands on the release's node.
 /// Frequency: rare.
-#[allow(clippy::too_many_arguments, reason = "disjoint narrow borrows for planning connect")]
+#[allow(
+    clippy::too_many_arguments,
+    reason = "disjoint narrow borrows for planning connect"
+)]
 pub fn connect_at_cursor(
     platform: &PlatformState,
     renderer: &RendererState,
@@ -939,7 +968,10 @@ fn tactical_point(input: &MatchInputState) -> [i32; 2] {
 
 /// FUN_0063AAC0, called on every tactical right press (0x006932D0) before
 /// the capture test.
-#[allow(clippy::too_many_arguments, reason = "disjoint narrow borrows for planning right press")]
+#[allow(
+    clippy::too_many_arguments,
+    reason = "disjoint narrow borrows for planning right press"
+)]
 pub fn right_press(
     platform: &PlatformState,
     renderer: &RendererState,
@@ -967,11 +999,7 @@ pub fn right_press(
 
 /// 0x0063AB00, called on every tactical right release (0x0069338A) before
 /// the capture test.
-pub fn right_release(
-    input: &mut MatchInputState,
-    sim_runtime: &SimHost,
-    rules: Option<&RuleSet>,
-) {
+pub fn right_release(input: &mut MatchInputState, sim_runtime: &SimHost, rules: Option<&RuleSet>) {
     let empty = selected_planning_actors(input, sim_runtime, rules).is_empty();
     let point = tactical_point(input);
     input.planning_mut().right_release(empty, point);
@@ -1011,7 +1039,10 @@ mod tests {
             input.set_zoom_level(zoom);
             // Forward projection mirrors the render viewport, including its
             // rounded camera.
-            input.set_cursor_position((x as i32 - input.camera_x().round() as i32) as f32 * zoom, (y as i32 - input.camera_y().round() as i32) as f32 * zoom);
+            input.set_cursor_position(
+                (x as i32 - input.camera_x().round() as i32) as f32 * zoom,
+                (y as i32 - input.camera_y().round() as i32) as f32 * zoom,
+            );
             let point = input_native_screen(&input);
             let node = sim.planning_hover_node(local, &[], point);
             assert!(node.is_some(), "zoom {zoom}");

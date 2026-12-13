@@ -102,7 +102,7 @@ module (merge timers into one function).
 - Fast client: `python3 -m tools.cargo_run -- build --profile fast -p vera20k --bin
   vera20k --bin asset`, with `CARGO_TARGET_DIR` set to a build directory of your
   choice; the binaries land in `owned-worktrees/<sha256(worktree path)[:16]>/fast/`. Put a
-  `config.toml` beside them (`[paths] ra2_dir = "<retail install>"`), or the client
+  `VERA.INI` beside them (`[Paths] GameDir = "<retail install>"`), or the client
   finds no `ra2md.mix` and the mod fails to start. `cargo_run`'s cache retention
   deletes the namespaces of removed worktrees, binaries included.
 - Mods go in the user data folder (`~/Library/Application Support/VERA20k/Mods/<Name>/`
@@ -580,12 +580,15 @@ Items 1 and 2 of the control-point plan:
 - References: object = entity `stable_id`; house = bit 47 over the house index (the RFC
   wants houses on the shared creation counter); superweapon = bit 46 over
   `(house index << 16) | [SuperWeaponTypes] index` (same reason; documented at
-  `SUPER_REF_BIT`); type `(1<<48)|(kind<<32)|id`;
+  `SUPER_REF_BIT`); trigger/modifier = bit 45 over `(frame << 16) | n`
+  (`MODULE_HANDLE_BIT`, RFC 0001 0.5.1, kept off the object serial counter so passive
+  watches do not renumber later objects); type `(1<<48)|(kind<<32)|id`;
   cell `(2<<48)|(x<<16)|y`; global `4<<48`.
 - `Command` numbers (appendix 8.3) 0..25 as the SDK's `Command` lists them; the
   `Order` layout is a 24-byte header (kind, count, target, value) and the unit handles.
-- Modifier and trigger handles: serials from the objects' shared creation counter
-  (`allocate_stable_id`), as the RFC asks.
+- Modifier and trigger handles: kind-0 handles from the module handle band
+  (`MODULE_HANDLE_BIT`, `Simulation::allocate_module_handle`), never from the objects'
+  shared creation counter.
 - Variable IDs: 1000 on, mod module's declarations then the map's, in declaration order.
 
 ## Cost without modules (2026-11-24)

@@ -267,8 +267,10 @@ impl Simulation {
         );
         // Accepted Foot setter resets both timers even when Fly MoveTo refuses
         // (e.g. powered off). Retry count is preserved.
-        DestinationTiming::from_rules(self.session.binary_frame(), rules)
-            .accept(self.substrate.entities.get_mut(id).unwrap());
+        crate::sim::movement::movement_commands::accept_destination_timing(
+            DestinationTiming::from_rules(self.session.binary_frame(), rules),
+            self.substrate.entities.get_mut(id).unwrap(),
+        );
     }
 
     /// `0x0041AAE0..0x0041ACBE`: the class setter's dock handshake for
@@ -461,23 +463,7 @@ impl Simulation {
                     MissionType::Enter
                 }
                 None => {
-                    destination = Some(aircraft_nearest_friendly_airfield_cell(
-                        self.playfield_bounds(),
-                        self.playfield_size_height(),
-                        &self.substrate.occupancy,
-                        &self.substrate.raw_cell_occupation,
-                        &self.substrate.entities,
-                        &self.interner,
-                        &self.terrain_objects,
-                        &self.houses,
-                        self.map.zone_grid.as_ref(),
-                        self.map.path_grid.as_deref(),
-                        self.map.resolved_terrain.as_ref(),
-                        self.map.overlay_grid.as_ref(),
-                        self.session.binary_frame(),
-                        id,
-                        rules,
-                    ));
+                    destination = Some(self.aircraft_nearest_friendly_airfield_cell(id, rules));
                     MissionType::Move
                 }
             };
@@ -788,7 +774,7 @@ impl Simulation {
             );
         }
         if let Some(timing) = timing {
-            timing.accept(entity);
+            crate::sim::movement::movement_commands::accept_destination_timing(timing, entity);
         }
         true
     }

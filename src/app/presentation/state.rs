@@ -34,6 +34,9 @@ pub struct MatchPresentationInit {
     /// Phobos `[Phobos] ShowWeedsCounter`: the client half of the sidebar
     /// weed total.
     pub show_weeds_counter: bool,
+    /// Phobos `[Phobos] TypeSelectUseIFVMode`: the client half of per-mode
+    /// IFV type selection.
+    pub type_select_use_ifv_mode: bool,
     pub superweapon_sidebar_required_significance: i32,
     pub software_cursor: Option<crate::app::presentation::render::SoftwareCursor>,
     pub ra2_shell_cursor: Option<crate::app::presentation::render::SoftwareCursor>,
@@ -104,11 +107,6 @@ pub struct MatchPresentationState {
     detail: std::cell::RefCell<super::detail::DetailState>,
     /// Phobos placement preview SHP cache for the current placing type.
     placement_preview_art: super::placement_preview::PlacementPreviewArt,
-    /// Phobos `[Phobos] ShowWeedsCounter`, the client half of the sidebar weed
-    /// total.
-    pub(crate) show_weeds_counter: bool,
-    /// Phobos `uimd.ini [Sidebar] WeedsCounter.*` for this match.
-    pub(crate) weeds_counter_ui: crate::rules::phobos_weeds_counter::WeedsCounterUi,
 }
 
 impl MatchPresentationState {
@@ -131,6 +129,8 @@ impl MatchPresentationState {
                 #[cfg(feature = "phobos")]
                 init.show_flash_on_selecting,
                 init.show_power_plant_enhancer_range,
+                init.show_weeds_counter,
+                init.type_select_use_ifv_mode,
             ),
             huds: MatchHudTrees::new(),
             tooltips: init.tooltips,
@@ -144,8 +144,6 @@ impl MatchPresentationState {
             flying_credits: Default::default(),
             detail: Default::default(),
             placement_preview_art: Default::default(),
-            show_weeds_counter: init.show_weeds_counter,
-            weeds_counter_ui: Default::default(),
         }
     }
 
@@ -342,6 +340,15 @@ impl MatchPresentationState {
         self.colors.house_color_map()
     }
 
+    pub fn house_colors_and_gadgets_mut(
+        &mut self,
+    ) -> (
+        &HouseColorMap,
+        &mut crate::ui::sidebar::gadget_flash::SidebarGadgetState,
+    ) {
+        (self.colors.house_color_map(), self.sidebar.gadgets_mut())
+    }
+
     pub fn in_game_options(
         &self,
     ) -> &crate::ui::shell::in_game_options_state::InGameOptionsState {
@@ -369,6 +376,27 @@ impl MatchPresentationState {
         host: &mut crate::app::match_runtime::sim_host::SimHost,
     ) {
         self.effects.frame_cache_mut().ensure_frame(host);
+    }
+
+    /// Keep the optional placement outline out of ordinary frame captures.
+    pub fn capture_build_area(
+        &mut self,
+        host: &crate::app::match_runtime::sim_host::SimHost,
+        input: &crate::app::input::state::MatchInputState,
+        settings: &crate::app::persistence::options_profile::RetailOptionsProfile,
+    ) {
+        let on = settings.effective_build_perimeter() && input.building_placement_issuer().is_some();
+        self.effects.frame_cache_mut().capture_build_area(host, on);
+    }
+
+    /// Enable or disable capturing the local player's planning graph on the
+    /// cached [`PresentationFrame`].
+    pub fn capture_planning(
+        &mut self,
+        host: &crate::app::match_runtime::sim_host::SimHost,
+        on: bool,
+    ) {
+        self.effects.frame_cache_mut().capture_planning(host, on);
     }
 
     /// Explicitly retire any cached presentation frame when a world is removed.
@@ -691,12 +719,22 @@ impl MatchPresentationState {
         self.colors.set_colour_override(map);
     }
 
+    /// Whether Phobos `[Phobos] ShowWeedsCounter` is active.
+    pub fn show_weeds_counter(&self) -> bool {
+        self.toggles.show_weeds_counter()
+    }
+
+    /// Phobos `uimd.ini [Sidebar] WeedsCounter.*` for this match.
+    pub fn weeds_counter_ui(&self) -> crate::rules::phobos_weeds_counter::WeedsCounterUi {
+        self.toggles.weeds_counter_ui()
+    }
+
     /// Install the loaded weeds-counter art.
     pub fn set_weeds_counter_ui(
         &mut self,
         ui: crate::rules::phobos_weeds_counter::WeedsCounterUi,
     ) {
-        self.weeds_counter_ui = ui;
+        self.toggles.set_weeds_counter_ui(ui);
     }
 
     /// Whether Phobos `[Phobos] ShowFlashOnSelecting` is active (always `false`

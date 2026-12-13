@@ -1,12 +1,37 @@
 import type { AiDifficultyCode } from '../features/teamTools';
 
+export const ONLINE_COVER_ASSETS = {
+  us: '/assets/vera-online-cover-us.webp',
+  cn: '/assets/vera-online-cover-cn.webp',
+  de: '/assets/vera-online-cover-de.webp',
+  th: '/assets/vera-online-cover-th.webp',
+  vn: '/assets/vera-online-cover-vn.webp',
+} as const;
+
+export function getOnlineCoverForLang(lang: string | null | undefined): string {
+  const normalized = (lang || '').trim().toLowerCase().replace(/_/g, '-');
+  if (normalized === 'en' || normalized.startsWith('en-')) return ONLINE_COVER_ASSETS.us;
+  if (
+    normalized === 'zh-cn' ||
+    normalized === 'zh-hans' ||
+    normalized === 'zh' ||
+    normalized.startsWith('zh-cn-') ||
+    normalized.startsWith('zh-hans-')
+  ) {
+    return ONLINE_COVER_ASSETS.cn;
+  }
+  if (normalized === 'de' || normalized.startsWith('de-')) return ONLINE_COVER_ASSETS.de;
+  if (normalized === 'th' || normalized.startsWith('th-')) return ONLINE_COVER_ASSETS.th;
+  if (normalized === 'vi' || normalized.startsWith('vi-')) return ONLINE_COVER_ASSETS.vn;
+  return ONLINE_COVER_ASSETS.de;
+}
+
 export const ART = {
   snow: '/assets/maps/snow.webp',
   urban: '/assets/maps/urban.webp',
   desert: '/assets/maps/desert.webp',
   veralive: '/assets/maps/veralive.webp',
   avatar: '/assets/avatar.jpg',
-  onlineCover: '/assets/vera-online-cover.webp',
   onlineCoverLogo: '/assets/vera-online-logo.png',
 };
 
@@ -263,7 +288,7 @@ export interface RoomSummary {
   maxWatchers?: number;
   delaySeconds?: number;
   elapsed?: string;
-  ping: number;
+  ping: number | null;
   region: string;
   locked: boolean;
   ranked: boolean;
@@ -343,7 +368,7 @@ export const STOCK_ROOM_MODES: readonly StockRoomMode[] = [
     allies_allowed: false,
     must_ally: false,
     observers_allowed: false,
-    shared_start_positions: false,
+    shared_start_positions: true,
     setup_player_limit: 2,
     requires_bases: false,
   },
@@ -494,6 +519,8 @@ export interface ChatMessage {
   time: string;
   from: string;
   system?: boolean;
+  notice?: 'transfer' | 'warning' | 'ready' | 'change';
+  details?: string;
   text: string;
   translated?: string;
 }

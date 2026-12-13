@@ -31,6 +31,8 @@ use crate::render::batch::SpriteInstance;
 use crate::render::surface_line::SurfaceStroke;
 use crate::ui::game_screen::GameScreen;
 use crate::util::time::{Duration, Instant};
+#[path = "build_area_lines.rs"]
+mod build_area_lines;
 #[path = "ferry_lines.rs"]
 mod ferry_lines;
 #[path = "guard_zone_lines.rs"]
@@ -117,6 +119,8 @@ pub(super) struct UiInstances {
     /// Phobos plays.
     pub placement_ghost: Vec<SpriteInstance>,
     pub target_line: Vec<SurfaceStroke>,
+    /// The static perimeter shares the late line pass but needs no redraw clock.
+    pub target_line_animated: bool,
     pub tactical_line_calls: Vec<crate::app::presentation::airstrike_lines::TacticalLineCall>,
     pub factory_rally_first: Vec<SurfaceStroke>,
     pub factory_rally_second: Vec<SurfaceStroke>,
@@ -843,16 +847,11 @@ pub(super) fn build_world_instances(
     ) {
         let sim = &rt.simulation;
         if let Some(viewer) = instances::translucent_fog_viewer(config, match_state.as_view(), sim) {
+            debug_assert_eq!(Some(viewer), sim.session().current_house());
             let rules = &rt.resources.rules;
             let fog_of_war = sim.effective_fog_of_war(Some(viewer));
             let concealed = |entity: &crate::app::presentation::frame::ObjectRecord| {
-                instances::translucent_fog_conceals(
-                    sim,
-                    viewer,
-                    entity.stable_id(),
-                    &entity.position,
-                    entity.owner(),
-                )
+                entity.seen.translucent_fog_concealed
             };
             let members = frame.display_members(sim);
             let trace = match_state
@@ -1114,8 +1113,7 @@ fn build_pixel_fx_sparkle_instances(
 
     // gamemd-derived: the `DAT_00A8EB78 != 0` PixelFX gate is the process
     // `[Options] DetailLevel` field (`OptionsClass + 0x18`). The in-game state
-    // is the live projection of that retained profile value, so config.toml is
-    // not a second interactive authority for the same retail option.
+    // reflects the retained detail level, including changes made during play.
     // `DrawPixelFXSparkles @ 0x006D7840` first asks `Game__GetMinFrameRate
     // @ 0x0055AF60` (`0x006D7847`, the latch Anim and LaserDraw share) and
     // draws nothing while the published rate is below it (`0x006D784C`).
@@ -1538,6 +1536,12 @@ pub(super) fn build_ui_instances(
             tactical_line_calls.push(TacticalLineCall::Designation { id, coords, style });
         }
     };
+    let build_area_line = build_area_lines::build(
+        match_state.as_view(),
+        active_rules,
+        settings.effective_build_perimeter(),
+        view,
+    );
     let mut ground_strokes = ferry_lines::build_rings(match_state.as_view(), view);
     ground_strokes.extend(guard_zone_lines::build_rings(match_state.as_view(), view));
     let (mut target_line, planning_highlights) = planning_lines::build(
@@ -1573,6 +1577,12 @@ pub(super) fn build_ui_instances(
     );
     target_line.extend(action_lines);
     target_line.extend(planning_highlights);
+    let target_line_animated = !target_line.is_empty();
+    // Unlike ground markings, the build-area perimeter must stay readable on
+    // the near/lower side of buildings: those objects draw after ground
+    // strokes and would otherwise cover it. The late tactical line pass draws
+    // after objects, alongside the action lines.
+    target_line.extend(build_area_line);
     let [factory_rally_first, factory_rally_second] =
         crate::app::presentation::target_lines::build_factory_rally_line_strokes(
             match_state
@@ -1600,6 +1610,7 @@ pub(super) fn build_ui_instances(
         placement: placement_preview.cells,
         placement_ghost: placement_preview.ghost,
         target_line,
+        target_line_animated,
         tactical_line_calls,
         factory_rally_first,
         factory_rally_second,
@@ -2142,6 +2153,8 @@ pub(super) fn build_sidebar_instances(
             )
         })
         .unwrap_or_default();
+    // Phobos' column is screen-fixed: its pieces add back the camera the UI
+    // shader subtracts, the uniform's own value.
     let sw_sidebar = crate::app::presentation::sw_sidebar_build::build(
         renderer,
         match_state.as_view(),
@@ -2150,6 +2163,7 @@ pub(super) fn build_sidebar_instances(
         view.is_some(),
         status_labels,
         ready_tint,
+        renderer.batch_renderer.ui_camera_uniform().camera_pos,
     );
     // The column's text, at the window's pixels wherever it is drawn.
     let frame_raster = renderer.bit_font.set_raster(
@@ -2223,6 +2237,7 @@ pub(super) fn build_sidebar_instances(
             .map_or(layout_spec.sidebar_width, |plate| plate.pixel_size[0]),
             &strings.text("TXT_TIME_FORMAT_HOURS"),
             shown.as_deref(),
+            settings.group_credits_digits(),
             money.align,
             // The layout's `[Money] Color=`.
             crate::render::sidebar_text::native_outline_from(layout_spec.side_text),
@@ -2252,8 +2267,8 @@ pub(super) fn build_sidebar_instances(
             &mut huds.status,
             &renderer.bit_font,
             v,
-            match_state.match_presentation.weeds_counter_ui.show,
-            match_state.match_presentation.show_weeds_counter,
+            match_state.match_presentation.weeds_counter_ui().show,
+            match_state.match_presentation.show_weeds_counter(),
             house.economy().weed_storage_total(),
             settings,
             crate::render::sidebar_text::native_outline_from(layout_spec.side_text),

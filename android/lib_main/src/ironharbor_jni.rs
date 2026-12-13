@@ -11,16 +11,7 @@ pub(crate) fn android_user_data_root(
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
         Err(error) => return Err(error.into()),
     };
-    let path = PathBuf::from(value.trim());
-    anyhow::ensure!(path.is_absolute(), "saved shared data path is not absolute");
-    anyhow::ensure!(path.is_dir(), "saved shared data directory is unavailable");
-    let canonical = std::fs::canonicalize(path)?;
-    if let Ok(internal_canon) = std::fs::canonicalize(internal_dir)
-        && canonical == internal_canon
-    {
-        return Ok(None);
-    }
-    Ok(Some(canonical))
+    vera20k::util::android_storage::resolve_user_data_root(&value, internal_dir)
 }
 
 /// Adopt the diagnostics session the Java side opened for this process
@@ -159,7 +150,7 @@ pub extern "system" fn Java_org_vera20k_IronHarborBridge_nativeGetAresSetting(
 ) -> jstring {
     let out = (|| -> anyhow::Result<String> {
         let data_directory: String = env.get_string(&data_directory)?.into();
-        let path = Path::new(&data_directory).join("VERA.INI");
+        let path = Path::new(&data_directory).join("Config").join("VERA.INI");
         let text = std::fs::read_to_string(&path).unwrap_or_default();
         for line in text.lines() {
             let trimmed = line.trim();
@@ -190,7 +181,7 @@ pub extern "system" fn Java_org_vera20k_IronHarborBridge_nativeSetAresSetting(
             "off" | "no" | "false" | "0" => "Off",
             _ => "Auto",
         };
-        let path = Path::new(&data_directory).join("VERA.INI");
+        let path = Path::new(&data_directory).join("Config").join("VERA.INI");
         let existing = std::fs::read_to_string(&path).unwrap_or_default();
         let mut lines: Vec<String> = existing.lines().map(str::to_owned).collect();
         let mut updated = false;

@@ -108,6 +108,47 @@ Updated: 2026-12-12
   Physical-device validation of swipe, two-finger cancel, mod map load, and
   diagnostic export remains outstanding.
 
+## B105 continuation: map ownership, SKEYS rail, and current upstream
+
+- Fetched the latest upstream `main` at `a24ce6dde87779227328fe9611254117718c060f`.
+  Integration is in progress in this worktree; it is not yet committed or
+  CI-validated. The existing IronHarbor GameRoot chooser, UserDataRoot adoption,
+  HUD actions, and touch path are being preserved during conflict resolution.
+- The reported map compile error was fixed in commit `87c165cf28` by cloning
+  the mod directory at the ownership boundary. Its scenario-source regression
+  still needs a focused CI run; no map test result is claimed for this update.
+- The native SKEYS rail implementation is in `104234c927`; follow-up settings
+  and collapse tests are in local commit `370b4c53f7`. It is opt-in by default
+  and uses the existing HUD action path. The layout and command tests have not
+  yet completed in CI. `HOLD` has no existing supported HUD action in the
+  current command catalog, so it remains unresolved rather than mapped to a
+  fabricated action.
+- The refreshed regression inventory assigns simulation filters to the
+  upstream workspace crates and adds the Android profile-path test. Verified:
+  `python -B -m tools.group_tests check` and
+  `python -B -m tools.android_ci_matrix validate` pass with 80 unique filters
+  and one exact ignored test across 31 package/feature/group configurations.
+  Focused Rust, JVM, Android input, and ARM64 CI results remain pending.
+- Permission-revoked startup now retains the canonical shared UserDataRoot when
+  its directory cannot be resolved or created; it does not treat `filesDir` as
+  user data. Rust regressions cover missing shared roots, rejection of a
+  private-files pointer, and backward-compatible `VERA.INI` migration into
+  `Config/` without removing or overwriting profiles. These tests are included
+  in the existing util regression group and still require GitHub Actions.
+- Workflow `49101717130` is still assigned to the existing Watch Guard watcher
+  for its original source SHA. No status query or duplicate workflow has been
+  issued while that watcher is active. Its result must be reconciled before a
+  new run is dispatched for the changed source.
+- Remaining B105 work: validate the map/MIX catalog end-to-end; finish and
+  validate upstream integration; complete rail behavior, layout backup and
+  command tests (including a supported HOLD decision); verify diagnostics ZIP
+  export/share and cloak rendering; run full signed candidate validation and
+  publish to testing only. Device interaction and official promotion remain
+  unverified/not authorized.
+- `adb devices -l` currently reports no attached device, so Poco interaction,
+  Logcat, diagnostic share/Save ZIP verification, and the reported cloak pixels
+  cannot be checked on-device in this session.
+
 ## Focused touch regression correction
 
 - Run `48823078211` failed three touch tests because an immediate first

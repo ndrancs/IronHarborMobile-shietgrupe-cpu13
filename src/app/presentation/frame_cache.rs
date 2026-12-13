@@ -65,6 +65,11 @@ pub struct PresentationFrameCache {
     /// Whether frames capture the status templates' amounts
     /// (`capture_status_amounts`).
     status_amounts: bool,
+    /// Whether frames capture the local player's planning graph
+    /// (`capture_planning`); off, capture skips scanning entities for planning.
+    capture_planning: bool,
+    /// Collect base providers only while the placement outline can draw.
+    capture_build_area: bool,
     /// Where frames place buildings on high terrain: the config's
     /// `[graphics] high_terrain_building_lift`, given at start-up and never
     /// changed after.
@@ -84,6 +89,8 @@ impl PresentationFrameCache {
             status_rows: false,
             local_looks: LocalLooks::default(),
             status_amounts: false,
+            capture_planning: false,
+            capture_build_area: false,
             high_terrain_lift,
         }
     }
@@ -111,14 +118,19 @@ impl PresentationFrameCache {
         }
         slot.retire_frame();
         let started = Instant::now();
-        let frame = Arc::new(PresentationFrame::capture_with_looks(
+        let mut frame = PresentationFrame::capture_with_looks(
             runtime,
             &slot.sidebar_types,
             self.status_rows,
             &self.local_looks,
             self.status_amounts,
+            self.capture_planning,
             self.high_terrain_lift,
-        ));
+        );
+        if self.capture_build_area {
+            frame.capture_build_area(runtime);
+        }
+        let frame = Arc::new(frame);
         let capture = Some(started.elapsed());
         slot.frame = Some(CapturedFrame {
             world_gen,
@@ -252,6 +264,28 @@ impl PresentationFrameCache {
             self.slot.get_mut().retire_frame();
         }
     }
+
+    /// Starting placement while paused needs fresh provider cells even if the
+    /// world generation has not changed. A lent frame must survive until reclaim.
+    pub(crate) fn capture_build_area(&mut self, host: &SimHost, on: bool) {
+        if on && !self.capture_build_area && !host.is_lent() {
+            self.slot.get_mut().retire_frame();
+        }
+        self.capture_build_area = on;
+    }
+
+    /// Have frames capture the local player's planning graph while Planning
+    /// Mode is active, or skip it when inactive. Turning it on retires any
+    /// cached home frame so the next draw captures the planning graph at once.
+    pub fn capture_planning(&mut self, host: &SimHost, on: bool) {
+        if self.capture_planning == on {
+            return;
+        }
+        self.capture_planning = on;
+        if on && !host.is_lent() {
+            self.slot.get_mut().retire_frame();
+        }
+    }
 }
 
 #[cfg(all(test, tests_app_presentation))]
@@ -262,7 +296,7 @@ mod tests {
 
     #[test]
     fn removing_world_retires_cached_presentation_frame() {
-        let mut host = SimHost::new();
+        let mut host = SimHost::without_drivers_for_test();
         let mut cache = PresentationFrameCache::default();
         host.install(Some(SimRuntime::from_simulation(Simulation::with_seed(1))));
         let first = cache.frame(&host).expect("frame captured for home world");
@@ -280,7 +314,7 @@ mod tests {
 
     #[test]
     fn prepare_lend_measures_cost_and_counts_capture_for_lend_prepared() {
-        let mut host = SimHost::new();
+        let mut host = SimHost::without_drivers_for_test();
         let mut cache = PresentationFrameCache::default();
         host.install(Some(SimRuntime::from_simulation(Simulation::with_seed(2))));
 
@@ -292,5 +326,39 @@ mod tests {
             host.lend_cost().is_some(),
             "lend_prepared records main-thread lend cost including preparation"
         );
+    }
+
+    #[test]
+    fn planning_graph_is_skipped_while_inactive_and_captured_when_enabled() {
+        let mut sim = Simulation::with_seed(3);
+        let owner = sim.intern("Americans");
+        sim.session_mut_for_test()
+            .set_current_house_for_test(Some(owner));
+        let mut host = SimHost::without_drivers_for_test();
+        let mut cache = PresentationFrameCache::default();
+        host.install(Some(SimRuntime::from_simulation(sim)));
+
+        let inactive = cache.frame(&host).expect("frame captured");
+        assert!(
+            inactive.scene.planning.is_none(),
+            "planning graph must be skipped while Planning Mode is off"
+        );
+
+        cache.capture_planning(&host, true);
+        let active = cache.frame(&host).expect("frame recaptured");
+        assert!(
+            active
+                .scene
+                .planning
+                .as_ref()
+                .is_some_and(|graph| graph.viewer == owner),
+            "enabling planning capture retires the cached home frame and populates the graph"
+        );
+
+        cache.capture_planning(&host, false);
+        // Re-capturing after a write skips planning again.
+        host.write_sim(crate::app::match_runtime::sim_host::SimWrite::Command);
+        let after = cache.frame(&host).expect("frame recaptured after write");
+        assert!(after.scene.planning.is_none());
     }
 }

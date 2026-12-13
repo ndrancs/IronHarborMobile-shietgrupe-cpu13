@@ -105,6 +105,16 @@ released_saves! {
     phobos_airburst_splits: "phobos-airburst-splits", 0xFD8B_B179, Skirmish;
     phobos_missing_cameo: "phobos-missing-cameo", 0xF238_D1CA, Skirmish;
     phobos_veinhole_weeds: "phobos-veinhole-weeds", 0xEF6A_D7E4, Skirmish;
+    phobos_team_considered_as: "phobos-team-considered-as", 0xE803_4946, Skirmish;
+    phobos_timer_blink_color: "phobos-timer-blink-color", 0xC63F_75CC, Skirmish;
+    phobos_keep_target_on_move: "phobos-keep-target-on-move", 0xEE93_CC71, Skirmish;
+    phobos_prone_speed_land_only: "phobos-prone-speed-land-only", 0xEF9A_0D92, Skirmish;
+    phobos_destroy_anim: "phobos-destroy-anim", 0xA024_1FB6, Skirmish;
+    phobos_prone_speed_and_keep_target: "phobos-prone-speed-and-keep-target", 0xA77B_E06C, Skirmish;
+    phobos_deploy_direction: "phobos-deploy-direction", 0x834E_7BFD, Skirmish;
+    astar_corridor: "astar-corridor", 0xCC11_C32D, Skirmish;
+    move_together: "move-together", 0xBDCF_5E7F, Skirmish;
+    adaptive_commander: "adaptive-commander", 0xA4AA_8C96, Skirmish;
 }
 
 const TUNNEL_FIXTURE: &str = "v0.3.9-tunnel";
@@ -207,7 +217,7 @@ fn prepare(
     main: &MainRng,
 ) -> PreparedPlayerSave {
     let bytes = repository.read(path).unwrap();
-    assets
+    let mut prepared = assets
         .prepare_saved_load(|assets| {
             StagedPlayerSave::load(&bytes, SimDrivers::NONE)?.prepare_world(
                 None,
@@ -217,7 +227,11 @@ fn prepare(
                 assets,
             )
         })
-        .unwrap_or_else(|error| panic!("restoring {}: {error}", path.display()))
+        .unwrap_or_else(|error| panic!("restoring {}: {error}", path.display()));
+    // `vera20k-sim-snapshot` sits below `vera20k-sim-commander` and exercises
+    // driverless restore (`SimDrivers::NONE`), so commanders run idle here.
+    prepared.simulation.run_commanders_idle_for_test();
+    prepared
 }
 
 fn fixture_owner() -> NativeRulesProcessOwner {
@@ -663,18 +677,25 @@ fn resume_player_file(
             let unstarted: &[u8] = &[0xFF, 0xFF, 0xFF, 0xFF, 0, 0, 0, 0];
             let vehicle_cap_fifty: &[u8] = &[50, 0, 0, 0];
             let credits_threshold_1500: &[u8] = &[0xDC, 0x05, 0, 0];
+            let timer_blink_color_five: &[u8] = &[5, 0, 0, 0];
             let missing_cameo_stock: &[u8] = b"\x0a\x00\x00\x00\x00\x00\x00\x00XXICON.SHP";
+            // Two deployment keys default to yes: reverse-on-undeploy and the
+            // unit drawer, each a one-byte bincode bool.
+            let deploy_anim_yes: &[u8] = &[1];
             // Each new field reads as zeros, except the audited non-zero
             // constructor fills: an unstarted clock, a Phobos `[CrateRules]`
-            // default (`UnitCrateVehicleCap=50`, `FreeMCV.CreditsThreshold=1500`)
-            // or the stock `MissingCameo=XXICON.SHP` name.
+            // default (`UnitCrateVehicleCap=50`, `FreeMCV.CreditsThreshold=1500`),
+            // the stock `MissingCameo=XXICON.SHP` name or the third `[Colors]`
+            // entry `TimerBlinkColorScheme=5`.
             let mut expected = std::collections::BTreeMap::new();
             for (_, fill) in GameSnapshot::inserted_field_fills(&original, header.layout).unwrap() {
                 assert!(
                     fill == unstarted
                         || fill == vehicle_cap_fifty
                         || fill == credits_threshold_1500
+                        || fill == timer_blink_color_five
                         || fill == missing_cameo_stock
+                        || fill == deploy_anim_yes
                         || fill.iter().all(|&byte| byte == 0),
                     "conversion inserted unaudited fill {fill:02X?}"
                 );

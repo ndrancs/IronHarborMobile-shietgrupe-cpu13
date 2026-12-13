@@ -210,6 +210,13 @@ pub fn render_game<S>(
         &GameScreen,
     ),
 ) -> Result<GameRenderOutput> {
+    // The draw reads the live world whenever no world copy stands
+    // (`SimHost::presentation`). The process's Dummy is the simulation's
+    // state: while this thread draws, a lookup that misses stamps a private
+    // word instead, so a peer that draws a frame and one that does not stay
+    // in step. No frame runs inside the draw
+    // (`Simulation::debug_assert_dummy_attached`).
+    let _drawing = state.process_assets.shared_cell_dummy.detach();
     // Phase accounting for the dashboard's render breakdown and the performance panel's
     // Most CPU row. One clock read per phase boundary; the spans are handed
     // back on `GameRenderOutput` and never written into the world here.
@@ -221,6 +228,15 @@ pub fn render_game<S>(
     );
     state.renderer.ensure_depth_target((sw as u32, sh as u32));
     // What this picture draws of the world (`presentation::frame`).
+    state.match_state.match_presentation.capture_build_area(
+        state.match_state.sim_runtime,
+        state.match_state.input,
+        state.settings,
+    );
+    state.match_state.match_presentation.capture_planning(
+        state.match_state.sim_runtime,
+        state.match_state.input.planning().active(),
+    );
     state
         .match_state
         .match_presentation
@@ -494,6 +510,14 @@ pub fn render_game<S>(
     // F10 cone: the render feed reads through SimView getters. This site
     // holds `&mut state.shroud_buffer`, so it keeps the field chain and views
     // the runtime directly for split borrows.
+    let shroud_frame = (!sandbox)
+        .then(|| {
+            state
+                .match_state
+                .match_presentation
+                .frame(state.match_state.sim_runtime)
+        })
+        .flatten();
     if let Some(shroud_buf) = state
         .match_state
         .match_presentation
@@ -518,16 +542,12 @@ pub fn render_game<S>(
                 .and_then(|house| view.houses().get(&house))
                 .is_some_and(|house| house.is_defeated()),
         };
-        let rules = &rt.resources.rules;
-        shroud_buf.set_alpha_shapes(view.simulation().alpha_shape_draws(rules).filter_map(
-            |shape| {
-                Some(crate::render::shroud_buffer::AlphaShapeDraw {
-                    origin: shape.origin,
-                    image: rules.alpha_image(shape.image)?.clone(),
-                    frame: shape.frame,
-                })
-            },
-        ));
+        shroud_buf.set_alpha_shapes(
+            shroud_frame
+                .as_deref()
+                .into_iter()
+                .flat_map(|frame| frame.scene.alpha_shapes.iter().cloned()),
+        );
         shroud_buf.rebuild_if_needed(
             state.renderer.gpu.device(),
             state.renderer.gpu.queue(),
@@ -904,7 +924,7 @@ pub fn render_game<S>(
         || !line_trails.is_empty()
         || !radiation_beams.is_empty()
         || !ui.tactical_line_calls.is_empty()
-        || !ui.target_line.is_empty()
+        || ui.target_line_animated
         || !radials.draws.is_empty();
     // Empty unless the sim emitted Ares bounty text, so this runs in every game.
     let animated = animated || !flying_credits.is_empty();
@@ -1541,6 +1561,17 @@ fn upload_to_gpu(
         build_text_fill.clear();
         build_text_text.clear();
     }
+    // The experimental bars over the battlefield are screen-anchored too:
+    // the left support powers bar (`left_sw_*`) and the per-factory bar
+    // (`per_factory_*`) upload nothing for a whole-map picture.
+    let no_left_sw_bar = crate::app::presentation::left_sw_bar::LeftSwBarInstances::default();
+    let no_per_factory_bar =
+        crate::app::presentation::per_factory_bar::PerFactoryBarInstances::default();
+    let (left_sw_bar, per_factory_bar) = if map_picture {
+        (&no_left_sw_bar, &no_per_factory_bar)
+    } else {
+        (&sidebar.left_sw_bar, &sidebar.per_factory)
+    };
     // The client modules' panels and the map's overlay (`ui.wasm`, map
     // `[VeraUI]`): laid out and painted at the frame's pixels, as the
     // sidebar's text is.
@@ -1757,41 +1788,30 @@ fn upload_to_gpu(
     pool.upload_following("sidebar_label_text", &sidebar.label_text, text_camera);
     pool.upload_following("sidebar_cameo_overlay", &sidebar.cameo_overlay, ui_camera);
     pool.upload_following("sidebar_text", &sidebar.text, text_camera);
-    pool.upload_following(
-        "left_sw_chrome_fill",
-        &sidebar.left_sw_bar.chrome_fill,
-        ui_camera,
-    );
-    pool.upload_following(
-        "left_sw_chrome_text",
-        &sidebar.left_sw_bar.chrome_text,
-        ui_camera,
-    );
-    pool.upload_following("left_sw_cameo", &sidebar.left_sw_bar.cameo, ui_camera);
-    pool.upload_following("left_sw_gclock", &sidebar.left_sw_bar.gclock, ui_camera);
-    pool.upload_following("left_sw_overlay", &sidebar.left_sw_bar.overlay, ui_camera);
-    pool.upload_following("left_sw_text", &sidebar.left_sw_bar.text, ui_camera);
-    pool.upload_following(
-        "left_sw_badge_fill",
-        &sidebar.left_sw_bar.badge_fill,
-        ui_camera,
-    );
-    pool.upload_following(
-        "left_sw_badge_text",
-        &sidebar.left_sw_bar.badge_text,
-        ui_camera,
-    );
-    {
-        pool.upload("sw_sidebar_chrome", &sidebar.sw_sidebar_chrome);
-        pool.upload("sw_sidebar_cameo", &sidebar.sw_sidebar_cameo);
-        pool.upload("sw_sidebar_darken", &sidebar.sw_sidebar_darken);
-        pool.upload("sw_sidebar_gclock", &sidebar.sw_sidebar_gclock);
-        pool.upload("sw_sidebar_hover", &sidebar.sw_sidebar_hover);
-        pool.upload("sw_sidebar_overlay", &sidebar.sw_sidebar_overlay);
-        pool.upload("sw_sidebar_text", &sidebar.sw_sidebar_text);
+    pool.upload_following("left_sw_chrome_fill", &left_sw_bar.chrome_fill, ui_camera);
+    pool.upload_following("left_sw_chrome_text", &left_sw_bar.chrome_text, ui_camera);
+    pool.upload_following("left_sw_cameo", &left_sw_bar.cameo, ui_camera);
+    pool.upload_following("left_sw_gclock", &left_sw_bar.gclock, ui_camera);
+    pool.upload_following("left_sw_overlay", &left_sw_bar.overlay, ui_camera);
+    pool.upload_following("left_sw_text", &left_sw_bar.text, ui_camera);
+    pool.upload_following("left_sw_badge_fill", &left_sw_bar.badge_fill, ui_camera);
+    pool.upload_following("left_sw_badge_text", &left_sw_bar.badge_text, ui_camera);
+    // Phobos SuperWeaponSidebar: screen-fixed, its positions carry the camera.
+    // A whole-map picture carries no screen-anchored UI (`map_picture`).
+    for (key, lane) in [
+        ("sw_sidebar_chrome", &sidebar.sw_sidebar_chrome),
+        ("sw_sidebar_cameo", &sidebar.sw_sidebar_cameo),
+        ("sw_sidebar_darken", &sidebar.sw_sidebar_darken),
+        ("sw_sidebar_gclock", &sidebar.sw_sidebar_gclock),
+        ("sw_sidebar_hover", &sidebar.sw_sidebar_hover),
+        ("sw_sidebar_overlay", &sidebar.sw_sidebar_overlay),
+        ("sw_sidebar_text", &sidebar.sw_sidebar_text),
+    ] {
+        let lane: &[crate::render::batch::SpriteInstance] = if map_picture { &[] } else { lane };
+        pool.upload_following(key, lane, ui_camera);
     }
     // VERA `PerFactoryQueues=yes`: the bottom production bar, screen-fixed.
-    let bar = &sidebar.per_factory;
+    let bar = per_factory_bar;
     pool.upload_following("per_factory_fill", &bar.fill, ui_camera);
     pool.upload_following("per_factory_art", &bar.art, ui_camera);
     pool.upload_following("per_factory_cameo", &bar.cameo, ui_camera);

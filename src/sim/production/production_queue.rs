@@ -13,7 +13,6 @@ use crate::sim::world::Simulation;
 
 use super::PRODUCTION_STEPS;
 use super::factory::FactoryHolder;
-use super::factory_lifecycle;
 use super::production_spawn::{
     ExitArm, dock_exit, exit_arm, held_naval_unit_coord, mark_war_factory_spawn_contact,
     naval_exit_cell,
@@ -157,31 +156,29 @@ pub fn publish_production_changes(
     let Some(owner) = control_projection(&sim.session, &sim.houses).local_command_house() else {
         return;
     };
-    for &visit in effects.production_factories() {
-        if !sim
-            .production
-            .edit_factories()
-            .take_changed_complete(owner, visit)
+    let published = sim
+        .production
+        .collect_published_completions(owner, effects.production_factories());
+    for item in published {
+        if item.first_completion
+            && sim
+                .interner
+                .object_type_in_category(
+                    item.type_id,
+                    item.visit.category.object_category(),
+                    rules,
+                )
+                .is_some_and(|object| object.category == crate::rules::object_type::ObjectCategory::Building)
         {
-            continue;
+            sim.sound_events.emit(crate::sim::world::SimSoundEvent::BuildingComplete {
+                owner,
+                type_id: item.type_id,
+            });
         }
-        factory_lifecycle::publish_completion(
-            &sim.interner,
-            &mut sim.production,
-            &mut sim.sound_events,
-            rules,
-            owner,
-            visit.category,
-        );
-        // StripAI6A8E48 -> SetSidebarTabObject734250 follows every admitted
-        // changed+complete Building, even after once-only accounting/EVA.
-        // Class and BuildCat come from the actual held entity's type.
-        if let Some(stable_id) = factory_lifecycle::active_entity_id(
-            &sim.substrate.entities,
-            &sim.production,
-            owner,
-            visit.category,
-        ) && let Some(entity) = sim.substrate.entities.get(stable_id)
+        if let Some(stable_id) = item
+            .entity_id
+            .filter(|&stable_id| sim.substrate.entities.contains(stable_id))
+            && let Some(entity) = sim.substrate.entities.get(stable_id)
             && entity.category() == EntityCategory::Structure
             && let Some(object_type) = entity_object_type(&sim.interner, entity, rules)
         {
@@ -192,8 +189,6 @@ pub fn publish_production_changes(
                     stable_id,
                 },
             );
-            // Native6A8E4D joins the next visit; Building publication does
-            // not enter the mobile PLACE/request-clear tail.
             continue;
         }
         let Some(record) = encode_place_mobile_record(
@@ -202,7 +197,7 @@ pub fn publish_production_changes(
             &sim.session,
             &sim.houses,
             owner,
-            visit.category,
+            item.visit.category,
             rules,
         ) else {
             continue;
@@ -211,7 +206,7 @@ pub fn publish_production_changes(
             record,
             sim.session.tick(),
         ));
-        effects.clear_production_request(visit.type_id);
+        effects.clear_production_request(item.visit.type_id);
     }
 }
 
@@ -1566,8 +1561,12 @@ fn generic_exit_tail(
 /// (`0x00443CB4..`), after the production-mode step and the unit-choice
 /// clear: with a contact slot free or already its own (`0x0065ADF0`,
 /// `0x00443CD4`) the aircraft is unlimboed at the factory's dock coordinate
-/// for it (vt+0xA8, `0x00447B20`) facing Rules PoseDir (`0x00417FD0`), its
-/// Z first zeroed (`ObjectClass::SetZ @ 0x005F6060`). The factory then sends
+/// for it (vt+0xA8, `0x00447B20`) facing stock Rules PoseDir (`0x00417FD0`), its
+/// Z first zeroed (`ObjectClass::SetZ @ 0x005F6060`). Phobos `0x443FC7` keeps
+/// that stock direction while `AircraftDockingDir.DefaultToPoseDir` is its
+/// `true` default and the dock has no `AircraftDockingDir*`; its `0x44402E`
+/// hook then writes `PoseDir.Production` to SecondaryFacing, the facing a Fly
+/// locomotor draws with. The factory then sends
 /// it HELLO and TETHER (vt+0x278, answers ignored): HELLO links the slot,
 /// TETHER tethers only an aircraft that is not `AirportBound=`
 /// (`0x006F4B4B`). The aircraft moves to the dock coordinate of that slot
@@ -1642,10 +1641,21 @@ fn exit_aircraft(
             sim.map.resolved_terrain.as_ref(),
             &sim.interner,
         );
+        // Phobos `BuildingClass_ExitObject` asks `GetLandingDir` twice. At
+        // `0x443FC7` (`isProduction` false) its default
+        // `AircraftDockingDir.DefaultToPoseDir=true` and a factory dock without
+        // `AircraftDockingDir` reach the stock `PoseDir`, which Unlimbo snaps
+        // into PrimaryFacing. At `0x44402E` (`isProduction` true) it returns
+        // `PoseDir.Production`: Phobos writes it to SecondaryFacing, the facing
+        // a Fly locomotor draws with, and also to PrimaryFacing when the
+        // aircraft's effective `ExtendedAircraftMissions` is on. A stock game
+        // writes stock `PoseDir` to both.
+        let production_dir = rules.pose_dir_production();
+        let unlimbo_dir = rules.general.pose_dir as u8;
         let Some(spawned) = sim.reveal_constructed_object_at_coord_with_overlay_context(
             stable_id,
             dock,
-            rules.general.pose_dir as u8,
+            unlimbo_dir,
             crate::sim::world::PlacementEvidence::EvaluateMark,
             rules,
             overlay_registry,
@@ -1653,6 +1663,23 @@ fn exit_aircraft(
         ) else {
             break 'placement None;
         };
+        if let Some(plane) = sim.substrate.entities.get_mut(spawned) {
+            let production_facing = u16::from(production_dir) << 8;
+            let extended_aircraft_missions = sim
+                .interner
+                .object_type(plane.type_ref(), rules)
+                .is_some_and(|object| {
+                    object.extended_aircraft_missions(rules.general.extended_aircraft_missions)
+                });
+            if extended_aircraft_missions {
+                plane
+                    .body_facing
+                    .snap(production_facing, sim.session.binary_frame());
+            }
+            if let Some(barrel) = plane.barrel_facing.as_mut() {
+                barrel.snap(production_facing, sim.session.binary_frame());
+            }
+        }
         for message in [RadioMessage::Hello, RadioMessage::Tether] {
             radio::transmit(
                 sim,
@@ -1789,21 +1816,20 @@ pub fn queue_view_for_owner(sim: &Simulation, rules: &RuleSet, owner: &str) -> V
     items
         .into_iter()
         .map(
-            |(queue_category, _stamp, type_id, state, _progress, source)| {
+            |(queue_category, _stamp, type_id, state, progress, source)| {
                 let type_str = sim.interner.resolve(type_id);
                 let display_name = rules
                     .object(type_str)
                     .and_then(|obj| obj.name.clone())
                     .unwrap_or_else(|| type_str.to_string());
-                QueueItemView {
+                QueueItemView::new(
                     type_id,
                     display_name,
                     queue_category,
                     state,
                     source,
-                    #[cfg(any(test, feature = "test-support"))]
-                    progress: _progress,
-                }
+                    progress,
+                )
             },
         )
         .collect()

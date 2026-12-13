@@ -415,6 +415,16 @@ impl SpawnSlowPc {
     }
 }
 
+/// Without a room, each network player supplies the same subset of their own
+/// rules to the probe and the launch. The building queue needs a room host.
+pub(super) fn unhosted_network_rules(
+    own: &crate::rules::personal_rules::PersonalRules,
+) -> crate::skirmish_launch::HostRules {
+    let mut rules = crate::skirmish_launch::HostRules::from_own(own);
+    rules.building_production_queue = false;
+    rules
+}
+
 impl App {
     /// CnCNet runs the executable with its game directory as cwd and writes
     /// spawn.ini immediately before launch. Read once, before window creation.
@@ -481,17 +491,10 @@ impl App {
             // put in the session (docs/en/spawn.md "Online rooms"). A
             // launcher's room without it has no host to share rules: each
             // player plays their own, which its ExpectedRulesDigest and the
-            // start agreement (`lan_service::install_gameplay`) compare. The
-            // Building Production Queue stays off: the launcher's probe
-            // leaves it out (`spawn_probe::existing_personal_rules`), and a
-            // direct launch whose players differ would only time out.
-            // `HostRules` has no Original AI, so computers play VERA AI.
+            // start agreement (`lan_service::install_gameplay`) compare.
             if !network.plays_room() {
-                let mut rules = crate::skirmish_launch::HostRules::from_own(
-                    state.process_assets.personal_rules(),
-                );
-                rules.building_production_queue = false;
-                network.session.options.host_rules = rules;
+                network.session.options.host_rules =
+                    unhosted_network_rules(state.process_assets.personal_rules());
             }
             // The expectations below hash the rules this match plays.
             state.process_assets.use_personal_rules(
@@ -557,7 +560,8 @@ impl App {
             }
         }
         state.external_launch.begin(progress);
-        state.settings.choose_game_speed(request.game_speed);
+        state.settings.use_launch_speed(request.game_speed);
+        state.settings.use_launch_cheats(request.offline_cheats);
         super::shell_movies_credits::destroy_current_shell_dialog(
             &mut state.frontend.chrome,
             &mut state.frontend.main_menu,
@@ -588,7 +592,7 @@ impl App {
                 let side = campaign.side;
                 let campaign_id = campaign.campaign_id;
                 let startup = campaign.prepare_startup(catalog, request.game_speed, &mut clock)?;
-                state.settings.choose_difficulty(startup.difficulty());
+                state.settings.use_launch_difficulty(startup.difficulty());
                 state.frontend.chrome.set_shell_route(crate::app::shell_route::ShellRoute::MainMenu);
                 log::info!(
                     "CnCNet campaign: scenario={}, side={}, difficulty={}, client_campaign_id={}",

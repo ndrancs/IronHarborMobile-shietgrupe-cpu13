@@ -1,10 +1,10 @@
 //! Explicit conversions between audited player-save layouts.
 
-use super::manager_stores::ManagerStores;
 use super::{
     GameSnapshot, GameSnapshotHeader, GameSnapshotPreamble, SNAPSHOT_ENVELOPE_VERSION,
     SNAPSHOT_PRODUCT_MAGIC, SnapshotError, save_codec, snapshot_layout,
 };
+use crate::sim::snapshot_restore::ManagerStores;
 
 const MIGRATION_ENVELOPE_VERSION: u32 = 2;
 // The stock desktop v0.3.8 and v0.3.9 writers share this layout.
@@ -333,6 +333,74 @@ const MISSING_CAMEO_FIELD: (&str, &[&str]) = ("NativeRulesRegistryState", &["rul
 /// so those fields convert absent: `None`, empty maps/sets and a clear
 /// `IsVeins` bit. The current value is filled from the writer after the merge.
 const PHOBOS_VEINHOLE_WEEDS: u32 = 0xEF6A_D7E4;
+/// The considered-as writer adds the team definitions' recruit map. Every
+/// earlier world has no map, so it converts with no considered types, exactly
+/// as those matches recruited.
+const PHOBOS_TEAM_CONSIDERED_AS: u32 = 0xE803_4946;
+const TEAM_CONSIDERED_AS: (&str, &[&str]) = ("TeamScriptVm", &["member_considered_as"]);
+/// The timer-blink-colour writer stores Phobos'
+/// `[AudioVisual] TimerBlinkColorScheme=` in every build. Earlier writers
+/// compiled the field out, so their saves restore the constructor value 5,
+/// the third `[Colors]` entry the stock game blinks in.
+const PHOBOS_TIMER_BLINK_COLOR: u32 = 0xC63F_75CC;
+const TIMER_BLINK_COLOR_FIELD: (&str, &[&str]) = (
+    "NativeRulesRegistryState",
+    &["rules_timer_blink_color_scheme"],
+);
+/// The `KeepTargetOnMove` writer adds the Unit latch to every `GameEntity`.
+/// Earlier worlds never kept a target across a Move order, so their absent
+/// zero read is the constructor false.
+const PHOBOS_KEEP_TARGET_ON_MOVE: u32 = 0xEE93_CC71;
+const KEEP_TARGET_ON_MOVE_FIELD: (&str, &[&str]) = ("GameEntity", &["keep_target_on_move"]);
+/// The Phobos constructor value for `TimerBlinkColorScheme`: scheme 5.
+const TIMER_BLINK_COLOR_FIVE: &[u8] = &[5, 0, 0, 0];
+/// The prone-speed writer stores Phobos' `ProneSpeed.Crawls`/`NoCrawls`,
+/// `[InfantryType] ProneSpeed` and the ART image key
+/// `SecondaryFireSequenceLandOnly` in every build. The rules keys are read
+/// from the saved INI text, but earlier writers compiled the ART answer out,
+/// so their infantry convert with none and take `[General]`, as those matches
+/// played.
+const PHOBOS_PRONE_SPEED_AND_LAND_ONLY: u32 = 0xEF9A_0D92;
+/// The writer after Phobos' `DestroyAnim.Random=` was added to processed
+/// techno references. Old saves leave that optional field as `None`.
+const PHOBOS_DESTROY_ANIM: u32 = 0xA024_1FB6;
+const DESTROY_ANIM_RANDOM_FIELD: (&str, &[&str]) =
+    ("TechnoTypeReferences", &["destroy_anim_random"]);
+const INFANTRY_ART_SECONDARY_FIRE_SEQUENCE_LAND_ONLY: (&str, &[&str]) =
+    ("InfantryArt", &["secondary_fire_sequence_land_only"]);
+// The merged writer stores main's destroy-anim reference, prone-speed fields
+// and keep-target latch together with this branch's deployment keys; its test
+// build's overlay fields give the layout the frozen save check names.
+const PHOBOS_PRONE_SPEED_AND_KEEP_TARGET: u32 = 0xA77B_E06C;
+/// The deploy-direction writer adds the eight Phobos `[VehicleType]`
+/// deployment keys on `TechnoTypeReferences` to the keep-target layout. Every
+/// earlier writer stored none, so their saves convert with the constructor
+/// values below.
+const PHOBOS_DEPLOY_DIRECTION: u32 = 0x834E_7BFD;
+// Group arrival and approach orders survive a save between ticks.
+// Earlier path batches have neither kind of order.
+const ASTAR_CORRIDOR: u32 = 0xCC11_C32D;
+// Older orders retain their arrivals and approach files with no pacing.
+const MOVE_TOGETHER: u32 = 0xBDCF_5E7F;
+// Only explicitly selected VERA AI seats use the new profile. Older
+// commanders resume on their original plan with no adaptive strategy.
+const ADAPTIVE_COMMANDER: u32 = 0xA4AA_8C96;
+const ARMY_STRATEGY: (&str, &[&str]) = ("ArmyState", &["strategy"]);
+const ADAPTIVE_PROFILE: (&str, &str) = ("AiProfile", "Adaptive");
+const PATH_BATCH_ORDERS: (&str, &[&str]) = ("PathBatch", &["arrivals", "paced", "files"]);
+const PROCESSED_TYPE_DEPLOY_DIRECTION: (&str, &[&str]) = (
+    "TechnoTypeReferences",
+    &[
+        "deploying_anims",
+        "deploying_anim_keep_unit_visible",
+        "deploying_anim_reverse_for_undeploy",
+        "deploying_anim_use_unit_drawer",
+        "deploying_anim_allow_any_direction",
+        "deploy_dir",
+        "is_simple_deployer_consider_pathfinding",
+        "is_simple_deployer_disallowed_land_types",
+    ],
+);
 const TERRAIN_VEINHOLE: (&str, &[&str]) = ("TerrainObjectState", &["veinhole"]);
 const TERRAIN_VEINHOLE_STORE: (&str, &[&str]) = (
     "TerrainObjectStore",
@@ -352,7 +420,10 @@ const MISSING_CAMEO_DEFAULT: &[u8] = b"\x0a\x00\x00\x00\x00\x00\x00\x00XXICON.SH
 macro_rules! with_projectile_and_missing_cameo {
     ($($field:expr),* $(,)?) => {
         &[$($field,)* PROJECTILE_GRAVITY, PROJECTILE_FIREPOWER_MULTIPLIER, MISSING_CAMEO_FIELD,
-          TERRAIN_VEINHOLE, TERRAIN_VEINHOLE_STORE, ANIM_IS_VEINS, TERRAIN_VEIN_ATTACHED]
+          TERRAIN_VEINHOLE, TERRAIN_VEINHOLE_STORE, ANIM_IS_VEINS, TERRAIN_VEIN_ATTACHED,
+          TEAM_CONSIDERED_AS, TIMER_BLINK_COLOR_FIELD,
+          INFANTRY_ART_SECONDARY_FIRE_SEQUENCE_LAND_ONLY, DESTROY_ANIM_RANDOM_FIELD,
+          KEEP_TARGET_ON_MOVE_FIELD, PROCESSED_TYPE_DEPLOY_DIRECTION, PATH_BATCH_ORDERS, ARMY_STRATEGY]
     };
 }
 const CRATE_RULES_FIELDS: (&str, &[&str]) = (
@@ -420,7 +491,7 @@ pub fn supports(header: &GameSnapshotHeader) -> bool {
         && previous_layout(header.layout).is_some()
         && header.compatibility().matches_build()
         && SNAPSHOT_ENVELOPE_VERSION == MIGRATION_ENVELOPE_VERSION
-        && snapshot_layout() == PHOBOS_VEINHOLE_WEEDS
+        && snapshot_layout() == ADAPTIVE_COMMANDER
 }
 
 pub(crate) fn previous_layout(source: u32) -> Option<save_codec::PreviousLayout> {
@@ -2431,7 +2502,17 @@ pub(crate) fn previous_layout(source: u32) -> Option<save_codec::PreviousLayout>
         | PHOBOS_ALTERNATE_FLH_PORTS
         | PHOBOS_ALTERNATE_FLH_AND_HEAL_BASE
         | PROJECTILE_PHOBOS_FIELDS
-        | PHOBOS_MISSING_CAMEO => &[],
+        | PHOBOS_MISSING_CAMEO
+        | PHOBOS_VEINHOLE_WEEDS
+        | PHOBOS_TEAM_CONSIDERED_AS
+        | PHOBOS_TIMER_BLINK_COLOR
+        | PHOBOS_DESTROY_ANIM
+        | PHOBOS_KEEP_TARGET_ON_MOVE
+        | PHOBOS_PRONE_SPEED_AND_LAND_ONLY
+        | PHOBOS_PRONE_SPEED_AND_KEEP_TARGET
+        | PHOBOS_DEPLOY_DIRECTION
+        | ASTAR_CORRIDOR
+        | MOVE_TOGETHER => &[],
         _ => return None,
     };
     // The PipScale writer already has the spawner and weed-storage fields;
@@ -2440,12 +2521,65 @@ pub(crate) fn previous_layout(source: u32) -> Option<save_codec::PreviousLayout>
     // stores `OnParachuted`, none before the harvester-gathering writer
     // stores the `OreGathering.*` lists, and none before the alternate FLH
     // ports writer stores Phobos' own `AlternateFLHs`.
-    let common_absent_fields: &[(&str, &[&str])] = if source == PHOBOS_MISSING_CAMEO {
+    let common_absent_fields: &[(&str, &[&str])] = if source == MOVE_TOGETHER {
+        &[ARMY_STRATEGY]
+    } else if source == ASTAR_CORRIDOR {
+        &[("PathBatch", &["paced"]), ARMY_STRATEGY]
+    } else if source == PHOBOS_DEPLOY_DIRECTION {
+        &[PATH_BATCH_ORDERS, ARMY_STRATEGY]
+    } else if source == PHOBOS_PRONE_SPEED_AND_KEEP_TARGET {
+        &[
+            PROCESSED_TYPE_DEPLOY_DIRECTION,
+            PATH_BATCH_ORDERS,
+            ARMY_STRATEGY,
+        ]
+    } else if source == PHOBOS_KEEP_TARGET_ON_MOVE {
+        &[
+            INFANTRY_ART_SECONDARY_FIRE_SEQUENCE_LAND_ONLY,
+            DESTROY_ANIM_RANDOM_FIELD,
+            PROCESSED_TYPE_DEPLOY_DIRECTION,
+            PATH_BATCH_ORDERS,
+            ARMY_STRATEGY,
+        ]
+    } else if source == PHOBOS_DESTROY_ANIM {
+        &[
+            KEEP_TARGET_ON_MOVE_FIELD,
+            PROCESSED_TYPE_DEPLOY_DIRECTION,
+            PATH_BATCH_ORDERS,
+            ARMY_STRATEGY,
+        ]
+    } else if source == PHOBOS_PRONE_SPEED_AND_LAND_ONLY {
+        &[
+            DESTROY_ANIM_RANDOM_FIELD,
+            KEEP_TARGET_ON_MOVE_FIELD,
+            PROCESSED_TYPE_DEPLOY_DIRECTION,
+            PATH_BATCH_ORDERS,
+            ARMY_STRATEGY,
+        ]
+    } else if source == PHOBOS_TEAM_CONSIDERED_AS {
+        &[
+            TIMER_BLINK_COLOR_FIELD,
+            INFANTRY_ART_SECONDARY_FIRE_SEQUENCE_LAND_ONLY,
+            DESTROY_ANIM_RANDOM_FIELD,
+            KEEP_TARGET_ON_MOVE_FIELD,
+            PROCESSED_TYPE_DEPLOY_DIRECTION,
+            PATH_BATCH_ORDERS,
+            ARMY_STRATEGY,
+        ]
+    } else if source == PHOBOS_MISSING_CAMEO {
         &[
             TERRAIN_VEINHOLE,
             TERRAIN_VEINHOLE_STORE,
             ANIM_IS_VEINS,
             TERRAIN_VEIN_ATTACHED,
+            TEAM_CONSIDERED_AS,
+            TIMER_BLINK_COLOR_FIELD,
+            INFANTRY_ART_SECONDARY_FIRE_SEQUENCE_LAND_ONLY,
+            DESTROY_ANIM_RANDOM_FIELD,
+            KEEP_TARGET_ON_MOVE_FIELD,
+            PROCESSED_TYPE_DEPLOY_DIRECTION,
+            PATH_BATCH_ORDERS,
+            ARMY_STRATEGY,
         ]
     } else if source == PROJECTILE_PHOBOS_FIELDS {
         &[
@@ -2454,6 +2588,14 @@ pub(crate) fn previous_layout(source: u32) -> Option<save_codec::PreviousLayout>
             TERRAIN_VEINHOLE_STORE,
             ANIM_IS_VEINS,
             TERRAIN_VEIN_ATTACHED,
+            TEAM_CONSIDERED_AS,
+            TIMER_BLINK_COLOR_FIELD,
+            INFANTRY_ART_SECONDARY_FIRE_SEQUENCE_LAND_ONLY,
+            DESTROY_ANIM_RANDOM_FIELD,
+            KEEP_TARGET_ON_MOVE_FIELD,
+            PROCESSED_TYPE_DEPLOY_DIRECTION,
+            PATH_BATCH_ORDERS,
+            ARMY_STRATEGY,
         ]
     } else if source == PHOBOS_ALTERNATE_FLH_AND_HEAL_BASE {
         with_projectile_and_missing_cameo![]
@@ -2519,6 +2661,43 @@ pub(crate) fn previous_layout(source: u32) -> Option<save_codec::PreviousLayout>
             WEAPON_OFFSETS_PHOBOS_ALTERNATE_FLHS,
             CRATE_RULES_FIELDS
         ]
+    } else if source == PHOBOS_VEINHOLE_WEEDS {
+        &[
+            TEAM_CONSIDERED_AS,
+            TIMER_BLINK_COLOR_FIELD,
+            INFANTRY_ART_SECONDARY_FIRE_SEQUENCE_LAND_ONLY,
+            DESTROY_ANIM_RANDOM_FIELD,
+            KEEP_TARGET_ON_MOVE_FIELD,
+            PROCESSED_TYPE_DEPLOY_DIRECTION,
+            PATH_BATCH_ORDERS,
+            ARMY_STRATEGY,
+        ]
+    } else if source == PHOBOS_TIMER_BLINK_COLOR {
+        // It has every timer field; only the prone ART answer and both newer
+        // fields are absent.
+        &[
+            INFANTRY_ART_SECONDARY_FIRE_SEQUENCE_LAND_ONLY,
+            DESTROY_ANIM_RANDOM_FIELD,
+            KEEP_TARGET_ON_MOVE_FIELD,
+            PROCESSED_TYPE_DEPLOY_DIRECTION,
+            PATH_BATCH_ORDERS,
+            ARMY_STRATEGY,
+        ]
+    } else if source == PHOBOS_PRONE_SPEED_AND_LAND_ONLY {
+        &[
+            DESTROY_ANIM_RANDOM_FIELD,
+            KEEP_TARGET_ON_MOVE_FIELD,
+            PROCESSED_TYPE_DEPLOY_DIRECTION,
+            PATH_BATCH_ORDERS,
+            ARMY_STRATEGY,
+        ]
+    } else if source == PHOBOS_DESTROY_ANIM {
+        &[
+            KEEP_TARGET_ON_MOVE_FIELD,
+            PROCESSED_TYPE_DEPLOY_DIRECTION,
+            PATH_BATCH_ORDERS,
+            ARMY_STRATEGY,
+        ]
     } else {
         with_projectile_and_missing_cameo![
             TERRAIN_READ_SPAWNER,
@@ -2564,11 +2743,29 @@ pub(crate) fn previous_layout(source: u32) -> Option<save_codec::PreviousLayout>
                 "rules_missing_cameo",
                 MISSING_CAMEO_DEFAULT,
             ),
+            (
+                "NativeRulesRegistryState",
+                "rules_timer_blink_color_scheme",
+                TIMER_BLINK_COLOR_FIVE,
+            ),
             ("TerrainObjectState", "veinhole", NONE_OPTION),
             ("TerrainObjectStore", "veinhole_cells", EMPTY_MAP),
             ("TerrainObjectStore", "veinhole_centers", EMPTY_MAP),
             ("AnimRuntime", "is_veins", &[0]),
             ("TerrainObjectStore", "vein_anim_attached", EMPTY_MAP),
+            ("PathBatch", "arrivals", EMPTY_MAP),
+            ("PathBatch", "paced", EMPTY_MAP),
+            ("PathBatch", "files", EMPTY_MAP),
+            (
+                "TechnoTypeReferences",
+                "deploying_anim_reverse_for_undeploy",
+                &[1],
+            ),
+            (
+                "TechnoTypeReferences",
+                "deploying_anim_use_unit_drawer",
+                &[1],
+            ),
         ],
         // Six manager caches lived on GameEntity until the manager-store
         // writer moved them into the envelope block.
@@ -2596,7 +2793,16 @@ pub(crate) fn previous_layout(source: u32) -> Option<save_codec::PreviousLayout>
             | PHOBOS_HEAL_BASE_NO_SCATTER
             | PHOBOS_ALTERNATE_FLH_PORTS
             | PROJECTILE_PHOBOS_FIELDS
-            | PHOBOS_MISSING_CAMEO => &[],
+            | PHOBOS_MISSING_CAMEO
+            | PHOBOS_VEINHOLE_WEEDS
+            | PHOBOS_TEAM_CONSIDERED_AS
+            | PHOBOS_PRONE_SPEED_AND_LAND_ONLY
+            | PHOBOS_DESTROY_ANIM
+            | PHOBOS_KEEP_TARGET_ON_MOVE
+            | PHOBOS_PRONE_SPEED_AND_KEEP_TARGET
+            | PHOBOS_DEPLOY_DIRECTION
+            | ASTAR_CORRIDOR
+            | MOVE_TOGETHER => &[],
             _ => &[(
                 "GameEntity",
                 &[
@@ -2611,7 +2817,11 @@ pub(crate) fn previous_layout(source: u32) -> Option<save_codec::PreviousLayout>
         },
         // Each appended variant kept the older tags in place.
         absent_variants: match source {
-            V0_3_8_AND_0_3_9 => &[("LocomotorKind", "Mech"), ("WeaponSlot", "BunkerAir")],
+            V0_3_8_AND_0_3_9 => &[
+                ("LocomotorKind", "Mech"),
+                ("WeaponSlot", "BunkerAir"),
+                ADAPTIVE_PROFILE,
+            ],
             BUNKER_AIR
             | VERA_AI_COMMANDER
             | RA2_BUILDING_DROP
@@ -2645,20 +2855,23 @@ pub(crate) fn previous_layout(source: u32) -> Option<save_codec::PreviousLayout>
             | PHOBOS_HEAL_BASE_NO_SCATTER
             | PHOBOS_ALTERNATE_FLH_PORTS
             | PROJECTILE_PHOBOS_FIELDS
-            | PHOBOS_MISSING_CAMEO => &[],
-            _ => &[("WeaponSlot", "BunkerAir")],
+            | PHOBOS_MISSING_CAMEO
+            | PHOBOS_VEINHOLE_WEEDS
+            | PHOBOS_TEAM_CONSIDERED_AS
+            | PHOBOS_PRONE_SPEED_AND_LAND_ONLY
+            | PHOBOS_DESTROY_ANIM
+            | PHOBOS_KEEP_TARGET_ON_MOVE
+            | PHOBOS_PRONE_SPEED_AND_KEEP_TARGET
+            | PHOBOS_DEPLOY_DIRECTION
+            | ASTAR_CORRIDOR
+            | MOVE_TOGETHER => &[ADAPTIVE_PROFILE],
+            _ => &[("WeaponSlot", "BunkerAir"), ADAPTIVE_PROFILE],
         },
     })
 }
 
 fn validate_old_power_latches(snapshot: &GameSnapshot) -> Result<(), MigrationError> {
-    if snapshot
-        .sim
-        .substrate
-        .entities
-        .iter_sorted()
-        .any(|(_, entity)| entity.building.building_online.is_derelict())
-    {
+    if snapshot.sim.has_derelict_building() {
         return Err(MigrationError::InvalidBuildingPower);
     }
     Ok(())
@@ -2676,7 +2889,7 @@ pub fn migrate(bytes: &mut Vec<u8>) -> Result<(), MigrationError> {
     crate::sim::game_entity::clear_legacy_miner_decode();
     crate::sim::game_entity::clear_legacy_slave_manager_decode();
     let target = snapshot_layout();
-    if SNAPSHOT_ENVELOPE_VERSION != MIGRATION_ENVELOPE_VERSION || target != PHOBOS_VEINHOLE_WEEDS {
+    if SNAPSHOT_ENVELOPE_VERSION != MIGRATION_ENVELOPE_VERSION || target != ADAPTIVE_COMMANDER {
         return Err(MigrationError::UnsupportedTarget(target));
     }
 
@@ -2732,23 +2945,14 @@ pub fn migrate(bytes: &mut Vec<u8>) -> Result<(), MigrationError> {
                 | AUTO_DEATH_AND_PASSENGER_DELETION
                 | PHOBOS_MOVE_TEAM_STATE
                 | UPGRADE_CRATE_LIMIT
-        ) && decoded
-            .sim
-            .production
-            .factories()
-            .holders_insertion_ordered()
-            .any(|(_, factory)| {
-                factory
-                    .object()
-                    .is_some_and(|object| object.commander_order)
-            })
+        ) && decoded.sim.has_commander_ordered_factory()
         {
             return Err(MigrationError::InvalidFactoryCompletion);
         }
         GameSnapshot::validate_admitted(&mut decoded)?;
         let resources = decoded.require_player_resources()?;
         if preamble.layout == V0_3_8_AND_0_3_9 {
-            for (id, entity) in decoded.sim.substrate.entities.iter_sorted() {
+            for (id, entity) in decoded.sim.entities().iter_sorted() {
                 if let Some(transit) = entity.low_bridge_tube_state.as_deref()
                     && !valid_old_transit(*transit, resources.terrain())
                 {
@@ -2834,7 +3038,7 @@ pub fn migrate_named(mut bytes: Vec<u8>, description: &str) -> Result<Vec<u8>, M
         let preamble = GameSnapshot::read_preamble(&bytes)?;
         GameSnapshot::validate_version(preamble.envelope_version)?;
         if SNAPSHOT_ENVELOPE_VERSION != MIGRATION_ENVELOPE_VERSION
-            || snapshot_layout() != PHOBOS_VEINHOLE_WEEDS
+            || snapshot_layout() != ADAPTIVE_COMMANDER
         {
             return Err(MigrationError::UnsupportedTarget(snapshot_layout()));
         }
@@ -2884,7 +3088,7 @@ fn valid_old_transit(
         })
 }
 
-#[cfg(all(test, tests_sim_p_s))]
+#[cfg(all(test, tests_sim_snapshot))]
 mod tests {
     use super::*;
     use crate::sim::world::Simulation;
@@ -2939,7 +3143,226 @@ mod tests {
 
     #[test]
     fn the_current_writer_layout_is_the_audited_migration_target() {
-        assert_eq!(snapshot_layout(), PHOBOS_VEINHOLE_WEEDS);
+        assert_eq!(snapshot_layout(), ADAPTIVE_COMMANDER);
+    }
+
+    #[test]
+    fn old_path_batches_keep_their_turns_and_start_without_corridor_orders() {
+        use crate::sim::movement::path_batch::PathBatch;
+        let previous = previous_layout(PHOBOS_DEPLOY_DIRECTION).unwrap();
+        assert_eq!(
+            previous.common_absent_fields,
+            &[PATH_BATCH_ORDERS, ARMY_STRATEGY]
+        );
+
+        // The frozen skirmish can have no batch. Exercise a present one
+        // with a following field so a misplaced fill cannot pass unnoticed.
+        let batch = (Some(PathBatch::default()), 729_u64);
+        let current = save_codec::serialize(&batch).unwrap();
+        for (writer, fields) in [(PHOBOS_DEPLOY_DIRECTION, 3), (ASTAR_CORRIDOR, 1)] {
+            let previous = previous_layout(writer).unwrap();
+            let old = save_codec::serialize_previous(&batch, &previous).unwrap();
+            assert_eq!(current.len(), old.len() + fields * EMPTY_MAP.len());
+            let mut missing = Vec::new();
+            let (resumed, rest): ((Option<PathBatch>, u64), _) =
+                save_codec::deserialize_previous(&old, previous, &mut missing).unwrap();
+            assert!(rest.is_empty());
+            assert_eq!(missing.len(), fields);
+            assert!(missing.iter().all(|&(_, bytes)| bytes == EMPTY_MAP));
+            assert_eq!(save_codec::serialize(&resumed).unwrap(), current);
+        }
+    }
+
+    #[test]
+    fn the_considered_as_writer_converts_the_previous_layout() {
+        let previous = previous_layout(PHOBOS_VEINHOLE_WEEDS).expect("the veinhole writer");
+        assert!(previous.absent_fields.is_empty());
+        assert_eq!(
+            previous.common_absent_fields,
+            &[
+                TEAM_CONSIDERED_AS,
+                TIMER_BLINK_COLOR_FIELD,
+                INFANTRY_ART_SECONDARY_FIRE_SEQUENCE_LAND_ONLY,
+                DESTROY_ANIM_RANDOM_FIELD,
+                KEEP_TARGET_ON_MOVE_FIELD,
+                PROCESSED_TYPE_DEPLOY_DIRECTION,
+                PATH_BATCH_ORDERS,
+                ARMY_STRATEGY,
+            ]
+        );
+        assert!(previous.removed_fields.is_empty());
+        assert_eq!(previous.absent_variants, &[ADAPTIVE_PROFILE]);
+        crate::test_fixture::on_game_stack(|| {
+            let mut current = super::super::storage::decode(crate::test_fixture::bytes(
+                "tools/save_compatibility/fixtures/brutal-queues-a4464d4c8.sav",
+            ))
+            .unwrap();
+            migrate(&mut current).unwrap();
+            assert_eq!(
+                GameSnapshot::read_preamble(&current).unwrap().layout,
+                ADAPTIVE_COMMANDER
+            );
+            let _: GameSnapshot = save_codec::deserialize(&current).unwrap();
+            GameSnapshot::load_with_resources(&current).unwrap();
+        });
+    }
+
+    #[test]
+    fn the_considered_as_writer_converts_the_timer_scheme_to_five() {
+        use crate::rules::ini_parser::IniFile;
+        use crate::rules::native_processing::{ProcessedRulesLayers, RulesLayerStack};
+
+        let previous =
+            previous_layout(PHOBOS_TEAM_CONSIDERED_AS).expect("the considered-as writer");
+        assert!(previous.absent_fields.is_empty());
+        assert_eq!(
+            previous.common_absent_fields,
+            &[
+                TIMER_BLINK_COLOR_FIELD,
+                INFANTRY_ART_SECONDARY_FIRE_SEQUENCE_LAND_ONLY,
+                DESTROY_ANIM_RANDOM_FIELD,
+                KEEP_TARGET_ON_MOVE_FIELD,
+                PROCESSED_TYPE_DEPLOY_DIRECTION,
+                PATH_BATCH_ORDERS,
+                ARMY_STRATEGY,
+            ]
+        );
+        let processed = RulesLayerStack::new(IniFile::from_str(
+            "[AudioVisual]\nTimerBlinkColorScheme=7\n\
+             [VehicleTypes]\n0=T\n[T]\nImage=A\n",
+        ))
+        .process_with_fixed_art(&IniFile::from_str("[A]\n"))
+        .unwrap();
+        let old = save_codec::serialize_previous(&processed, &previous).unwrap();
+        let mut missing = Vec::new();
+        let (decoded, rest): (ProcessedRulesLayers, _) =
+            save_codec::deserialize_previous(&old, previous, &mut missing).unwrap();
+        assert!(rest.is_empty());
+        assert!(
+            missing
+                .iter()
+                .any(|&(_, bytes)| bytes == TIMER_BLINK_COLOR_FIVE),
+            "the timer field is absent"
+        );
+        assert_eq!(decoded.timer_blink_color_scheme(), 5);
+    }
+
+    /// The prone-speed writer predates the optional DestroyAnim.Random answer
+    /// and this branch's keep-target latch.
+    #[test]
+    fn the_prone_speed_writer_lacks_the_destroy_anim_and_keep_answers() {
+        let previous =
+            previous_layout(PHOBOS_PRONE_SPEED_AND_LAND_ONLY).expect("the prone-speed writer");
+        assert_eq!(
+            previous.common_absent_fields,
+            &[
+                DESTROY_ANIM_RANDOM_FIELD,
+                KEEP_TARGET_ON_MOVE_FIELD,
+                PROCESSED_TYPE_DEPLOY_DIRECTION,
+                PATH_BATCH_ORDERS,
+                ARMY_STRATEGY,
+            ]
+        );
+    }
+
+    /// An old world leaves the optional answer unset, so the General answer
+    /// keeps deciding.
+    #[test]
+    fn the_prone_speed_writer_converts_destroy_anim_random_to_none() {
+        use crate::rules::ini_parser::IniFile;
+        use crate::rules::native_processing::{ProcessedRulesLayers, RulesLayerStack};
+        use crate::rules::ruleset::RuleSet;
+
+        let previous =
+            previous_layout(PHOBOS_PRONE_SPEED_AND_LAND_ONLY).expect("the prone-speed writer");
+        let processed = RulesLayerStack::new(IniFile::from_str(
+            "[General]\nDestroyAnim.Random=no\n\
+             [VehicleTypes]\n0=T\n[T]\nImage=A\n",
+        ))
+        .process_with_fixed_art(&IniFile::from_str("[A]\n"))
+        .unwrap();
+        let old = save_codec::serialize_previous(&processed, &previous).unwrap();
+        let mut missing = Vec::new();
+        let (decoded, rest): (ProcessedRulesLayers, _) =
+            save_codec::deserialize_previous(&old, previous, &mut missing).unwrap();
+        assert!(rest.is_empty());
+        let rules = RuleSet::from_processed_rules(&decoded).unwrap();
+        assert_eq!(
+            rules.object("T").unwrap().phobos_destroy_anim_random,
+            None,
+            "an absent per-type answer follows [General]"
+        );
+        assert!(
+            !rules.phobos_globals.destroy_anim_random,
+            "the saved General answer still decides"
+        );
+    }
+
+    /// The timer-blink writer lacks the ART image answer for the land-only
+    /// secondary sequences and the keep-target latch. Its infantry convert
+    /// with none, so the `[General]` answer those matches played keeps deciding,
+    /// while the saved rules text keeps the prone multiplier; its units
+    /// convert with the latch clear.
+    #[test]
+    fn the_timer_writer_lacks_the_land_only_image_answer() {
+        use crate::rules::ini_parser::IniFile;
+        use crate::rules::native_processing::{ProcessedRulesLayers, RulesLayerStack};
+        use crate::rules::ruleset::RuleSet;
+
+        let previous = previous_layout(PHOBOS_TIMER_BLINK_COLOR).expect("the timer writer");
+        assert!(previous.absent_fields.is_empty());
+        assert_eq!(
+            previous.common_absent_fields,
+            &[
+                INFANTRY_ART_SECONDARY_FIRE_SEQUENCE_LAND_ONLY,
+                DESTROY_ANIM_RANDOM_FIELD,
+                KEEP_TARGET_ON_MOVE_FIELD,
+                PROCESSED_TYPE_DEPLOY_DIRECTION,
+                PATH_BATCH_ORDERS,
+                ARMY_STRATEGY,
+            ]
+        );
+        let processed = RulesLayerStack::new(IniFile::from_str(
+            "[General]\nProneSpeed.Crawls=0.5\n\
+             [InfantryTypes]\n0=E1\n[E1]\nImage=A\nProneSpeed=0.75\n",
+        ))
+        .process_with_fixed_art(&IniFile::from_str(
+            "[A]\nCrawls=no\nSecondaryFireSequenceLandOnly=no\n",
+        ))
+        .unwrap();
+        let before = RuleSet::from_processed_rules(&processed).unwrap();
+        let ty = before.object("E1").unwrap();
+        assert_eq!(before.prone_speed_for(ty), Some(f64::from(0.75_f32)));
+        assert!(!before.secondary_fire_sequence_land_only_for(ty));
+        let old = save_codec::serialize_previous(&processed, &previous).unwrap();
+        let mut missing = Vec::new();
+        let (decoded, rest): (ProcessedRulesLayers, _) =
+            save_codec::deserialize_previous(&old, previous, &mut missing).unwrap();
+        assert!(rest.is_empty());
+        assert!(
+            !missing.is_empty(),
+            "each infantry image gains the answer absent"
+        );
+        assert!(
+            missing
+                .iter()
+                .all(|&(_, bytes)| bytes == NONE_OPTION || bytes == EMPTY_MAP || bytes == [1]),
+            "the image answer and the keep-target latch convert as all-zero bytes; \
+             the deployment list converts empty, and the two deployment answers that \
+             default to yes convert as one"
+        );
+        let rules = RuleSet::from_processed_rules(&decoded).unwrap();
+        let ty = rules.object("E1").unwrap();
+        assert_eq!(ty.secondary_fire_sequence_land_only(), None);
+        assert_eq!(
+            rules.prone_speed_for(ty),
+            Some(f64::from(0.75_f32)),
+            "the saved rules text keeps the prone multiplier"
+        );
+        assert!(
+            rules.secondary_fire_sequence_land_only_for(ty),
+            "the converted image defers to the General answer, which defaults true"
+        );
     }
 
     #[test]
@@ -2992,6 +3415,14 @@ mod tests {
                 TERRAIN_VEINHOLE_STORE,
                 ANIM_IS_VEINS,
                 TERRAIN_VEIN_ATTACHED,
+                TEAM_CONSIDERED_AS,
+                TIMER_BLINK_COLOR_FIELD,
+                INFANTRY_ART_SECONDARY_FIRE_SEQUENCE_LAND_ONLY,
+                DESTROY_ANIM_RANDOM_FIELD,
+                KEEP_TARGET_ON_MOVE_FIELD,
+                PROCESSED_TYPE_DEPLOY_DIRECTION,
+                PATH_BATCH_ORDERS,
+                ARMY_STRATEGY,
             ]
         );
         assert_eq!(
@@ -3070,7 +3501,7 @@ mod tests {
             &[SHIELD_FIELDS, SHIELD_TIMER_FIELDS]
         );
         assert!(previous.removed_fields.is_empty());
-        assert!(previous.absent_variants.is_empty());
+        assert_eq!(previous.absent_variants, &[ADAPTIVE_PROFILE]);
     }
 
     #[test]
@@ -3096,6 +3527,14 @@ mod tests {
                 TERRAIN_VEINHOLE_STORE,
                 ANIM_IS_VEINS,
                 TERRAIN_VEIN_ATTACHED,
+                TEAM_CONSIDERED_AS,
+                TIMER_BLINK_COLOR_FIELD,
+                INFANTRY_ART_SECONDARY_FIRE_SEQUENCE_LAND_ONLY,
+                DESTROY_ANIM_RANDOM_FIELD,
+                KEEP_TARGET_ON_MOVE_FIELD,
+                PROCESSED_TYPE_DEPLOY_DIRECTION,
+                PATH_BATCH_ORDERS,
+                ARMY_STRATEGY,
             ]
         );
 
@@ -3121,7 +3560,7 @@ mod tests {
     fn the_ore_spawner_writer_lacks_the_later_house_insignia_and_crash_rotation() {
         let previous = previous_layout(PHOBOS_ORE_SPAWNERS).unwrap();
         assert!(previous.absent_fields.is_empty());
-        assert!(previous.absent_variants.is_empty());
+        assert_eq!(previous.absent_variants, &[ADAPTIVE_PROFILE]);
         assert!(previous.removed_fields.is_empty());
         assert_eq!(
             previous.common_absent_fields,
@@ -3141,6 +3580,14 @@ mod tests {
                 TERRAIN_VEINHOLE_STORE,
                 ANIM_IS_VEINS,
                 TERRAIN_VEIN_ATTACHED,
+                TEAM_CONSIDERED_AS,
+                TIMER_BLINK_COLOR_FIELD,
+                INFANTRY_ART_SECONDARY_FIRE_SEQUENCE_LAND_ONLY,
+                DESTROY_ANIM_RANDOM_FIELD,
+                KEEP_TARGET_ON_MOVE_FIELD,
+                PROCESSED_TYPE_DEPLOY_DIRECTION,
+                PATH_BATCH_ORDERS,
+                ARMY_STRATEGY,
             ]
         );
 
@@ -3176,6 +3623,14 @@ mod tests {
                 TERRAIN_VEINHOLE_STORE,
                 ANIM_IS_VEINS,
                 TERRAIN_VEIN_ATTACHED,
+                TEAM_CONSIDERED_AS,
+                TIMER_BLINK_COLOR_FIELD,
+                INFANTRY_ART_SECONDARY_FIRE_SEQUENCE_LAND_ONLY,
+                DESTROY_ANIM_RANDOM_FIELD,
+                KEEP_TARGET_ON_MOVE_FIELD,
+                PROCESSED_TYPE_DEPLOY_DIRECTION,
+                PATH_BATCH_ORDERS,
+                ARMY_STRATEGY,
             ]
         );
     }
@@ -3184,7 +3639,7 @@ mod tests {
     fn the_insignia_writer_lacks_only_the_jumpjet_crash_rotation() {
         let previous = previous_layout(PHOBOS_INSIGNIA).unwrap();
         assert!(previous.absent_fields.is_empty());
-        assert!(previous.absent_variants.is_empty());
+        assert_eq!(previous.absent_variants, &[ADAPTIVE_PROFILE]);
         assert!(previous.removed_fields.is_empty());
         assert_eq!(
             previous.common_absent_fields,
@@ -3202,6 +3657,14 @@ mod tests {
                 TERRAIN_VEINHOLE_STORE,
                 ANIM_IS_VEINS,
                 TERRAIN_VEIN_ATTACHED,
+                TEAM_CONSIDERED_AS,
+                TIMER_BLINK_COLOR_FIELD,
+                INFANTRY_ART_SECONDARY_FIRE_SEQUENCE_LAND_ONLY,
+                DESTROY_ANIM_RANDOM_FIELD,
+                KEEP_TARGET_ON_MOVE_FIELD,
+                PROCESSED_TYPE_DEPLOY_DIRECTION,
+                PATH_BATCH_ORDERS,
+                ARMY_STRATEGY,
             ]
         );
     }
@@ -3212,7 +3675,7 @@ mod tests {
     fn the_jumpjet_climb_writer_lacks_only_the_per_factory_waiting_orders() {
         let previous = previous_layout(PHOBOS_JUMPJET_CLIMB).unwrap();
         assert!(previous.absent_fields.is_empty());
-        assert!(previous.absent_variants.is_empty());
+        assert_eq!(previous.absent_variants, &[ADAPTIVE_PROFILE]);
         assert!(previous.removed_fields.is_empty());
         assert_eq!(
             previous.common_absent_fields,
@@ -3229,6 +3692,14 @@ mod tests {
                 TERRAIN_VEINHOLE_STORE,
                 ANIM_IS_VEINS,
                 TERRAIN_VEIN_ATTACHED,
+                TEAM_CONSIDERED_AS,
+                TIMER_BLINK_COLOR_FIELD,
+                INFANTRY_ART_SECONDARY_FIRE_SEQUENCE_LAND_ONLY,
+                DESTROY_ANIM_RANDOM_FIELD,
+                KEEP_TARGET_ON_MOVE_FIELD,
+                PROCESSED_TYPE_DEPLOY_DIRECTION,
+                PATH_BATCH_ORDERS,
+                ARMY_STRATEGY,
             ]
         );
 
@@ -3250,7 +3721,7 @@ mod tests {
     fn the_falling_damage_writer_lacks_the_ore_gathering_lists_and_phobos_ports() {
         let previous = previous_layout(PHOBOS_FALLING_DAMAGE).unwrap();
         assert!(previous.absent_fields.is_empty());
-        assert!(previous.absent_variants.is_empty());
+        assert_eq!(previous.absent_variants, &[ADAPTIVE_PROFILE]);
         assert!(previous.removed_fields.is_empty());
         assert_eq!(
             previous.common_absent_fields,
@@ -3265,6 +3736,14 @@ mod tests {
                 TERRAIN_VEINHOLE_STORE,
                 ANIM_IS_VEINS,
                 TERRAIN_VEIN_ATTACHED,
+                TEAM_CONSIDERED_AS,
+                TIMER_BLINK_COLOR_FIELD,
+                INFANTRY_ART_SECONDARY_FIRE_SEQUENCE_LAND_ONLY,
+                DESTROY_ANIM_RANDOM_FIELD,
+                KEEP_TARGET_ON_MOVE_FIELD,
+                PROCESSED_TYPE_DEPLOY_DIRECTION,
+                PATH_BATCH_ORDERS,
+                ARMY_STRATEGY,
             ]
         );
 
@@ -3288,7 +3767,7 @@ mod tests {
 
         let previous = previous_layout(PHOBOS_ORE_GATHERING).unwrap();
         assert!(previous.absent_fields.is_empty());
-        assert!(previous.absent_variants.is_empty());
+        assert_eq!(previous.absent_variants, &[ADAPTIVE_PROFILE]);
         assert!(previous.removed_fields.is_empty());
         assert_eq!(
             previous.common_absent_fields,
@@ -3302,6 +3781,14 @@ mod tests {
                 TERRAIN_VEINHOLE_STORE,
                 ANIM_IS_VEINS,
                 TERRAIN_VEIN_ATTACHED,
+                TEAM_CONSIDERED_AS,
+                TIMER_BLINK_COLOR_FIELD,
+                INFANTRY_ART_SECONDARY_FIRE_SEQUENCE_LAND_ONLY,
+                DESTROY_ANIM_RANDOM_FIELD,
+                KEEP_TARGET_ON_MOVE_FIELD,
+                PROCESSED_TYPE_DEPLOY_DIRECTION,
+                PATH_BATCH_ORDERS,
+                ARMY_STRATEGY,
             ]
         );
 
@@ -3356,6 +3843,14 @@ mod tests {
                 TERRAIN_VEINHOLE_STORE,
                 ANIM_IS_VEINS,
                 TERRAIN_VEIN_ATTACHED,
+                TEAM_CONSIDERED_AS,
+                TIMER_BLINK_COLOR_FIELD,
+                INFANTRY_ART_SECONDARY_FIRE_SEQUENCE_LAND_ONLY,
+                DESTROY_ANIM_RANDOM_FIELD,
+                KEEP_TARGET_ON_MOVE_FIELD,
+                PROCESSED_TYPE_DEPLOY_DIRECTION,
+                PATH_BATCH_ORDERS,
+                ARMY_STRATEGY,
             ]
         );
 
@@ -3410,6 +3905,14 @@ mod tests {
                 TERRAIN_VEINHOLE_STORE,
                 ANIM_IS_VEINS,
                 TERRAIN_VEIN_ATTACHED,
+                TEAM_CONSIDERED_AS,
+                TIMER_BLINK_COLOR_FIELD,
+                INFANTRY_ART_SECONDARY_FIRE_SEQUENCE_LAND_ONLY,
+                DESTROY_ANIM_RANDOM_FIELD,
+                KEEP_TARGET_ON_MOVE_FIELD,
+                PROCESSED_TYPE_DEPLOY_DIRECTION,
+                PATH_BATCH_ORDERS,
+                ARMY_STRATEGY,
             ]
         );
 
@@ -3453,6 +3956,14 @@ mod tests {
                 TERRAIN_VEINHOLE_STORE,
                 ANIM_IS_VEINS,
                 TERRAIN_VEIN_ATTACHED,
+                TEAM_CONSIDERED_AS,
+                TIMER_BLINK_COLOR_FIELD,
+                INFANTRY_ART_SECONDARY_FIRE_SEQUENCE_LAND_ONLY,
+                DESTROY_ANIM_RANDOM_FIELD,
+                KEEP_TARGET_ON_MOVE_FIELD,
+                PROCESSED_TYPE_DEPLOY_DIRECTION,
+                PATH_BATCH_ORDERS,
+                ARMY_STRATEGY,
             ]
         );
 
@@ -3492,6 +4003,14 @@ mod tests {
                 TERRAIN_VEINHOLE_STORE,
                 ANIM_IS_VEINS,
                 TERRAIN_VEIN_ATTACHED,
+                TEAM_CONSIDERED_AS,
+                TIMER_BLINK_COLOR_FIELD,
+                INFANTRY_ART_SECONDARY_FIRE_SEQUENCE_LAND_ONLY,
+                DESTROY_ANIM_RANDOM_FIELD,
+                KEEP_TARGET_ON_MOVE_FIELD,
+                PROCESSED_TYPE_DEPLOY_DIRECTION,
+                PATH_BATCH_ORDERS,
+                ARMY_STRATEGY,
             ]
         );
     }
@@ -3587,7 +4106,7 @@ mod tests {
             ]
         );
         assert!(previous.removed_fields.is_empty());
-        assert!(previous.absent_variants.is_empty());
+        assert_eq!(previous.absent_variants, &[ADAPTIVE_PROFILE]);
     }
 
     /// The Upgrade Crate Limit writer lacks the later upgrade options and the
@@ -3609,7 +4128,7 @@ mod tests {
             ]
         );
         assert!(previous.removed_fields.is_empty());
-        assert!(previous.absent_variants.is_empty());
+        assert_eq!(previous.absent_variants, &[ADAPTIVE_PROFILE]);
     }
 
     /// The Extra Upgrade Crates writer lacks the AttachEffect list and the
@@ -3629,7 +4148,7 @@ mod tests {
             ]
         );
         assert!(previous.removed_fields.is_empty());
-        assert!(previous.absent_variants.is_empty());
+        assert_eq!(previous.absent_variants, &[ADAPTIVE_PROFILE]);
     }
 
     /// The AlternateFLH writer already kept the managers in the envelope and
@@ -3692,7 +4211,7 @@ mod tests {
             ]
         );
         assert!(previous.removed_fields.is_empty());
-        assert!(previous.absent_variants.is_empty());
+        assert_eq!(previous.absent_variants, &[ADAPTIVE_PROFILE]);
     }
 
     /// v0.4.7 writes the AlternateFLH layout, and its games hold random-map
@@ -3701,41 +4220,17 @@ mod tests {
     /// those writers stored it, converts and loads with it intact.
     #[test]
     fn alternate_flh_and_radiation_saves_with_derelicts_and_commander_orders_convert() {
-        use crate::map::entities::EntityCategory;
-
         fn holds_commander_order(snapshot: &GameSnapshot) -> bool {
-            snapshot
-                .sim
-                .production
-                .factories()
-                .holders_insertion_ordered()
-                .any(|(_, factory)| {
-                    factory
-                        .object()
-                        .is_some_and(|object| object.commander_order)
-                })
+            snapshot.sim.has_commander_ordered_factory()
         }
         fn holds_derelict(snapshot: &GameSnapshot) -> bool {
-            snapshot
-                .sim
-                .substrate
-                .entities
-                .iter_sorted()
-                .any(|(_, entity)| entity.building.building_online.is_derelict())
+            snapshot.sim.has_derelict_building()
         }
         fn keep(_: &mut GameSnapshot) {}
         // The commander world's one building, its war factory, left derelict
         // as a random map leaves an offline building.
         fn make_derelict(snapshot: &mut GameSnapshot) {
-            let entities = &mut snapshot.sim.substrate.entities;
-            let id = entities
-                .iter_sorted()
-                .find(|(_, entity)| entity.category() == EntityCategory::Structure)
-                .map(|(id, _)| id)
-                .expect("the commander world's WEAP");
-            let factory = entities.get_mut_for_test(id).unwrap();
-            factory.set_building_online_for_test(false);
-            factory.building.building_online.mark_derelict_if_offline();
+            snapshot.sim.mark_first_structure_derelict_for_test();
         }
         type Check = fn(&GameSnapshot) -> bool;
         type Edit = fn(&mut GameSnapshot);
@@ -3792,7 +4287,7 @@ mod tests {
             migrate(&mut current).unwrap();
             let mut snapshot: GameSnapshot = save_codec::deserialize(&current).unwrap();
             let id = 0x00F0_0000;
-            let type_id = snapshot.sim.interner.intern("TESTANIM");
+            let type_id = snapshot.sim.intern("TESTANIM");
             let anim = AnimObject::new_unattached_for_test(
                 id,
                 0x00F0_0000,
@@ -3818,7 +4313,13 @@ mod tests {
                 },
             );
             assert_eq!(anim.invoker_house(), None);
-            assert!(snapshot.sim.substrate.anims.insert(anim.clone()).is_none());
+            assert!(
+                snapshot
+                    .sim
+                    .anims_mut_for_test()
+                    .insert_for_test(anim.clone())
+                    .is_none()
+            );
             for layout in [
                 PHOBOS_ALTERNATE_FLH,
                 PHOBOS_AIRSTRIKE_MARKER,
@@ -3836,7 +4337,11 @@ mod tests {
                 migrate(&mut old).unwrap_or_else(|error| panic!("from {layout:#X}: {error}"));
                 let converted = GameSnapshot::load_with_resources(&old).unwrap();
                 assert_eq!(
-                    converted.sim.substrate.anims.get(id),
+                    converted
+                        .sim
+                        .anims()
+                        .find(|&(anim_id, _)| *anim_id == id)
+                        .map(|(_, anim)| anim),
                     Some(&anim),
                     "from {layout:#X}"
                 );
@@ -3961,7 +4466,7 @@ mod tests {
 
         fn assert_unstarted(snapshot: &GameSnapshot) {
             let mut objects = 0;
-            for (id, entity) in snapshot.sim.substrate.entities.iter_sorted() {
+            for (id, entity) in snapshot.sim.entities().iter_sorted() {
                 assert_eq!(entity.auto_death_timer(), CdTimer::default(), "{id}");
                 assert_eq!(
                     entity.passenger_deletion_timer(),
@@ -4020,7 +4525,7 @@ mod tests {
             ]
         );
         assert!(previous.removed_fields.is_empty());
-        assert!(previous.absent_variants.is_empty());
+        assert_eq!(previous.absent_variants, &[ADAPTIVE_PROFILE]);
         crate::test_fixture::on_game_stack(move || {
             let mut current = super::super::storage::decode(crate::test_fixture::bytes(
                 "tools/save_compatibility/fixtures/brutal-queues-a4464d4c8.sav",
@@ -4056,7 +4561,7 @@ mod tests {
             let mut updated = original.to_vec();
             migrate(&mut updated).unwrap();
             let migrated = GameSnapshot::read_preamble(&updated).unwrap();
-            assert_eq!(migrated.layout, PHOBOS_VEINHOLE_WEEDS);
+            assert_eq!(migrated.layout, ADAPTIVE_COMMANDER);
             GameSnapshot::load_with_resources(&updated).unwrap();
         });
     }
@@ -4148,7 +4653,7 @@ mod tests {
         let error = migrate(&mut bytes).unwrap_err();
         assert_eq!(bytes, original);
         if SNAPSHOT_ENVELOPE_VERSION != MIGRATION_ENVELOPE_VERSION
-            || snapshot_layout() != PHOBOS_VEINHOLE_WEEDS
+            || snapshot_layout() != ADAPTIVE_COMMANDER
         {
             assert!(matches!(error, MigrationError::UnsupportedTarget(_)));
             return;
@@ -4219,6 +4724,62 @@ mod tests {
         assert_eq!(target.temporal.chain_head(), Some(head));
         assert!(target.is_warped_out());
         assert!(!restored.get(head).unwrap().is_warped_out());
+    }
+
+    #[test]
+    fn vera_seat_saves_empty_and_active_searches_and_resumes_brutal_without_strategy() {
+        use crate::rules::{ini_parser::IniFile, ruleset::RuleSet, vera_ai::AiProfile};
+        use crate::sim::commander_state::{Approach, PerimeterSearch, Strategy};
+        use crate::sim::house_state::{HouseDifficulty, HouseState};
+
+        let rules = RuleSet::from_ini(&IniFile::from_str("[General]\nVeraAI=yes\n")).unwrap();
+        let mut house = HouseState::new(Default::default(), 0, None, false, 500, 10);
+        house.set_difficulty_for_test(HouseDifficulty::Hard);
+        house.play_ai_profile(AiProfile::Vera, &rules, 0, 0);
+        let previous = previous_layout(MOVE_TOGETHER).unwrap();
+        let old = save_codec::serialize_previous(&house, &previous).unwrap();
+        let (restored, rest) =
+            save_codec::deserialize_previous::<HouseState>(&old, previous, &mut Vec::new())
+                .unwrap();
+        assert!(rest.is_empty());
+        assert_eq!(restored.ai_profile(), AiProfile::Vera);
+        assert_eq!(
+            restored.vera_commander().unwrap().army.strategy,
+            Strategy::default()
+        );
+        assert_eq!(
+            save_codec::serialize(&restored).unwrap(),
+            save_codec::serialize(&house).unwrap()
+        );
+
+        house.play_ai_profile(AiProfile::Adaptive, &rules, 0, 0);
+        let tag = save_codec::serialize(&AiProfile::Adaptive).unwrap();
+        assert!(
+            save_codec::deserialize_previous::<AiProfile>(&tag, previous, &mut Vec::new()).is_err()
+        );
+        for perimeter in [
+            None,
+            Some(PerimeterSearch {
+                center: (17, 26),
+                checked: 5,
+                since: Some(81),
+            }),
+        ] {
+            let strategy = Strategy {
+                approach: Approach::LastStand,
+                perimeter,
+                idle_since: Some(3087),
+                output: 4300,
+                ..Strategy::default()
+            };
+            house.vera_commander_mut().unwrap().army.strategy = strategy;
+            let bytes = save_codec::serialize(&house).unwrap();
+            let current: HouseState = save_codec::deserialize(&bytes).unwrap();
+            assert_eq!(current.ai_profile(), AiProfile::Adaptive);
+            assert!(current.plays_commander());
+            assert_eq!(current.vera_commander().unwrap().army.strategy, strategy);
+            assert_eq!(save_codec::serialize(&current).unwrap(), bytes);
+        }
     }
 
     #[test]

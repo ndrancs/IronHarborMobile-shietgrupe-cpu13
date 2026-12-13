@@ -76,7 +76,7 @@ pub(super) fn brutal_vera_bans_civilian(
         && (obj.civilian || obj.techno_category == TechnoTypeCategory::Civilian)
         && houses.get(&owner).is_some_and(|house| {
             !house.is_human()
-                && house.ai_profile() == crate::rules::vera_ai::AiProfile::Vera
+                && house.ai_profile() != crate::rules::vera_ai::AiProfile::Original
                 && house.difficulty() == HouseDifficulty::Hard
         })
 }
@@ -1860,7 +1860,7 @@ pub(crate) fn initialize_factory_primary(
             })
     });
     if !keep {
-        production.set_primary_factory(id);
+        production.mark_primary_factory(id);
     }
     if ty.factory_type() == Some(FactoryType::BuildingType) {
         determine_house_edge(
@@ -1946,7 +1946,7 @@ pub(crate) fn toggle_factory_primary(
         for peer in peers {
             production.clear_primary_factory(peer);
         }
-        production.set_primary_factory(id);
+        production.mark_primary_factory(id);
         if house_is_human_player(session, &*houses, owner) {
             sounds.emit(SimSoundEvent::HouseEva {
                 owner,
