@@ -394,6 +394,14 @@ pub(super) fn experimental_controls(include_android: bool, row: &mut impl FnMut(
         power_options_y + 61,
         420,
     );
+    let build_perimeter_y = occupied_bottom.get() + 8;
+    check_with_width(
+        &mut track,
+        Check::BuildPerimeter,
+        x,
+        build_perimeter_y,
+        420,
+    );
     if include_android {
         track(
             Control::Button(LauncherButton::IronHarborSettings),

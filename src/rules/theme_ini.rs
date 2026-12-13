@@ -173,14 +173,19 @@ fn scan_catalog_availability(
         let [wav, aud] = theme_files(&entry.sound);
         for (index, filename) in [wav, aud].into_iter().enumerate() {
             if let Some(file) = assets.get_music_shared(&filename) {
-                entry.available = true;
-                entry.duration_seconds = if index == 0 {
+                let duration = if index == 0 {
                     crate::assets::wav_file::WavFile::parse(&file)
                         .and_then(|wav| wav.native_duration_seconds())
-                        .unwrap_or(0)
                 } else {
-                    aud_file::duration_seconds(&file).unwrap_or(0)
+                    aud_file::duration_seconds(&file)
                 };
+                // An existing but malformed/silent AUD is not a playable
+                // track. Its header alone must not admit it to the catalog.
+                if index == 1 && duration.is_none() {
+                    continue;
+                }
+                entry.available = true;
+                entry.duration_seconds = duration.unwrap_or(0);
                 break;
             }
             if assets.has_nested_mod_music_asset(&filename) {

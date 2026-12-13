@@ -31,6 +31,18 @@ def test_result_summaries(output: str) -> list[str]:
     return [line.strip() for line in output.splitlines() if line.strip().startswith("test result:")]
 
 
+def parse_test_result_summaries(output: str) -> list[tuple[str, int, int, int]]:
+    """Parse both successful and failing libtest summaries for accurate counts."""
+    return [
+        (status, int(passed), int(failed), int(ignored))
+        for status, passed, failed, ignored in re.findall(
+            r"^test result: (ok|FAILED)\.\s+([0-9]+) passed;\s+([0-9]+) failed;\s+([0-9]+) ignored",
+            output,
+            re.M,
+        )
+    ]
+
+
 def main() -> int:
     log_path = Path("build-logs/regression-group.log")
     log_path.parent.mkdir(parents=True, exist_ok=True)
@@ -143,16 +155,15 @@ def main() -> int:
             closest = get_close_matches(filter_text, test_names, n=3, cutoff=0.18)
             complete += f"UNMATCHED_FILTER {filter_text}; nearest discovered tests: {closest or 'none'}\n"
     log_path.write_text(complete, encoding="utf-8")
-    results = re.findall(
-        r"^test result: ok\.\s+([0-9]+) passed;\s+([0-9]+) failed;\s+([0-9]+) ignored",
-        complete,
-        re.M,
-    )
+    results = parse_test_result_summaries(complete)
     if len(results) != len(filters) + len(ignored_filters):
         failures.append(
             f"expected {len(filters) + len(ignored_filters)} result summaries, found {len(results)}"
         )
-    if any(int(failed) or int(passed) + int(ignored) == 0 for passed, failed, ignored in results):
+    if any(
+        status != "ok" or failed or passed + ignored == 0
+        for status, passed, failed, ignored in results
+    ):
         failures.append("failed or empty test discovery")
     if "SKIPPED" in complete:
         failures.append("retail test skip")

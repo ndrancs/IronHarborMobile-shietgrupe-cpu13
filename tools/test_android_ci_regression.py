@@ -4,6 +4,7 @@ import unittest
 
 from tools.android_ci_regression import (
     missing_ignored_tests,
+    parse_test_result_summaries,
     test_names_from_list,
     test_result_summaries,
 )
@@ -43,6 +44,11 @@ class LibtestListParsingTests(unittest.TestCase):
             test_result_summaries(output),
             ["test result: ok. 1 passed; 0 failed; 0 ignored; finished in 1s"],
         )
+
+    def test_failing_summary_is_counted_and_kept_as_a_failure(self):
+        output = "test result: FAILED. 2 passed; 1 failed; 0 ignored; finished in 1s\n"
+
+        self.assertEqual(parse_test_result_summaries(output), [("FAILED", 2, 1, 0)])
 
 
 if __name__ == "__main__":

@@ -65,6 +65,7 @@ struct Identity {
 #[cfg(not(target_os = "android"))]
 struct Running {
     sha256: String,
+    output: PathBuf,
     child: std::process::Child,
     started: Instant,
 }
@@ -190,7 +191,7 @@ impl MapPictures {
         let Some(running) = self.running.as_mut() else {
             return (None, false);
         };
-        let (drawn, overdue) = match running.child.try_wait() {
+        let (_process_succeeded, overdue) = match running.child.try_wait() {
             Ok(Some(status)) => (status.success(), false),
             Ok(None) if running.started.elapsed() < RUN_TIMEOUT => {
                 return (Some(Instant::now() + POLL_INTERVAL), false);
@@ -205,19 +206,28 @@ impl MapPictures {
         if overdue {
             end(running.child);
         }
-        if !drawn {
-            log::warn!(
-                "Could not draw the map picture {} (logs/map-picture.log has why)",
-                running.sha256
-            );
-            self.failed.insert(running.sha256);
-        }
+        let drawn = self.finish_picture(running.sha256, &running.output);
         start_wanted(self);
         let next = self
             .running
             .is_some()
             .then(|| Instant::now() + POLL_INTERVAL);
         (next, drawn)
+    }
+
+    #[cfg(not(target_os = "android"))]
+    fn finish_picture(&mut self, sha256: String, output: &std::path::Path) -> bool {
+        // The child status alone is not proof that its output is a usable
+        // picture. A valid PNG is accepted even if the helper exits late or
+        // reports failure; corrupt/empty output is cached as a failed render.
+        let drawn = super::read_png(output).is_some();
+        if !drawn {
+            log::warn!(
+                "Could not draw the map picture {sha256} (logs/map-picture.log has why)"
+            );
+            self.failed.insert(sha256);
+        }
+        drawn
     }
 
     /// Android: the menus' side of the `:mappic` helper, while the menus show
@@ -370,6 +380,7 @@ fn start_wanted(pictures: &mut MapPictures) {
             log::info!("Drawing the picture of {}", request.map);
             pictures.running = Some(Running {
                 sha256: request.sha256,
+                output: request.output,
                 child,
                 started: Instant::now(),
             });

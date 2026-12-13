@@ -724,6 +724,17 @@ impl LauncherOptionsLayout {
             })
             .collect();
         let end = page_rows(controls, &settings, first_row, px);
+        // Solo matches retain the audio device picker next to Language on
+        // General, even though Sound has its own sidebar tab.
+        if template == PauseMenuTemplate::Offline && category == Category::General {
+            let device = Setting::List(LauncherComboId::AudioOutput);
+            if device.available() {
+                let dx = dlu_rect(230, 0, 0, 0).x - dlu_rect(ROW_X, 0, 0, 0).x;
+                page_rows(controls, &[device], first_row, |rect| {
+                    px(rect.translate(dx, 0))
+                });
+            }
+        }
         let action = page_button(category, end, px);
         controls.extend(action);
         if category == Category::Display && HAS_SET_WINDOW_SIZE {
@@ -764,9 +775,10 @@ impl LauncherOptionsLayout {
             }
             return layout;
         }
-        let shortcut = match category {
-            Category::Controls => Some(LauncherButton::InGameKeyboard),
-            Category::Audio => Some(LauncherButton::InGameSound),
+        let shortcut = match (template, category) {
+            (PauseMenuTemplate::Offline, _) => None,
+            (_, Category::Controls) => Some(LauncherButton::InGameKeyboard),
+            (_, Category::Audio) => Some(LauncherButton::InGameSound),
             _ => None,
         };
         if let Some(id) = shortcut {
@@ -777,6 +789,15 @@ impl LauncherOptionsLayout {
                 (ROW_X, end + 13)
             };
             controls.push((Control::Button(id), px(dlu_rect(x, y, 83, 15))));
+        }
+        // Keep the Back action last in the navigation button sequence; page
+        // shortcut buttons and other page controls are appended above it.
+        if let Some(index) = controls
+            .iter()
+            .position(|(control, _)| *control == Control::Button(LauncherButton::InGameBack))
+        {
+            let back = controls.remove(index);
+            controls.push(back);
         }
         layout
     }

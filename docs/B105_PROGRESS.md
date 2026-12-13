@@ -571,3 +571,11 @@ Updated: 2026-12-13
   APK packaging disabled, registered as queued in the existing Watch Guard
   registry. Await its terminal event before recording a result or starting the
   full B105 candidate workflow.
+
+## Upstream merge failure correction - 2026-12-13
+
+- Focused run `49114966125` failed on merge source `60829c526801c82a378f0f9b2381af1a8524b72c`. Failed-job logs identified an upstream `push_new_edit` signature update missing `frame_right_px` in `src/app/shell_mods.rs`, removed `MapPictures::finish_picture`/output verification breaking `vera20k-app-leaf`, invalid AUD files incorrectly counted as playable themes, missing `BuildPerimeter` controls, offline General's displaced audio picker, and the regression runner undercounting failing libtest summaries.
+- Working corrections restore PNG output validation and failure caching, pass the zero frame-right inset for the mods-name editor, reject AUD entries without a decodable duration, place Build Perimeter below the existing experimental controls, restore the offline audio-device picker beside Language, and parse both `ok` and `FAILED` test summaries. A summary-parser regression test now covers the undercount case.
+- Local lightweight validation passed: `python -B -m unittest tools.test_android_ci_regression` (5 tests), `python -B -m tools.group_tests check` (80 unique filters, 1 exact ignored test, 31 configurations), Android regression matrix validation, and `git diff --check`. No Rust/Android compilation was run locally.
+- These corrections are not yet CI-validated. Dispatch a validation-only workflow for the affected `vera20k-map`, `vera20k-audio`, `vera20k-ui`, and `vera20k-app-leaf` groups, launcher JVM tests, and standard/performance host plus ARM64 compile preflights. Do not package an APK until this gate and the remaining B105 validation pass.
+- The native Android shortcut rail is already present in the committed Kotlin sources and stays default-off. The prototype's `HOLD` token still has no distinct supported engine command; it remains unresolved rather than being mapped to a fabricated action. Device validation for the rail, diagnostic sharing and cloak rendering is still required.
