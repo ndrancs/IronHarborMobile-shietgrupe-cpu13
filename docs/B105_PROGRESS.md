@@ -564,3 +564,10 @@ Updated: 2026-12-13
   action and must not be fabricated; no Android device is attached for rail,
   cloak or diagnostic-sharing verification. Continue investigation and test
   these on-device before B105 completion.
+
+- Focused validation of the upstream merge was dispatched as run `49114966125`
+  on exact source commit `60829c526801c82a378f0f9b2381af1a8524b72c`, covering map,
+  audio, rules, UI, render and affected app packages. It is validation-only with
+  APK packaging disabled, registered as queued in the existing Watch Guard
+  registry. Await its terminal event before recording a result or starting the
+  full B105 candidate workflow.
