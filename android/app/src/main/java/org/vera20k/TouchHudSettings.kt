@@ -28,6 +28,19 @@ internal object TouchHudSettings {
     const val MODE_TOUCH = "touch"
     const val MODE_MIXED = "mixed"
     const val MODE_EXTERNAL = "external"
+    const val DEFAULT_RAIL_ENABLED = false
+    const val RAIL_ENABLED = "shortcut_rail_enabled"
+    const val RAIL_VISIBLE = "shortcut_rail_visible"
+    const val RAIL_ORDER = "shortcut_rail_order"
+    const val RAIL_COLLAPSED = "shortcut_rail_collapsed"
+    const val RAIL_PANEL = "shortcut_rail_panel"
+    const val RAIL_HEADER = "shortcut_rail_header"
+    const val RAIL_TILE = "shortcut_rail_tile"
+    const val RAIL_KEY_COLOR = "shortcut_rail_key_color"
+    const val RAIL_TEXT_COLOR = "shortcut_rail_text_color"
+    const val RAIL_BORDER = "shortcut_rail_border"
+    const val RAIL_OPACITY = "shortcut_rail_opacity"
+    const val RAIL_ZOOM = "shortcut_rail_zoom"
 
     fun parseControlMode(value: String?): String = when (value?.trim()?.lowercase()) {
         MODE_TOUCH -> MODE_TOUCH
@@ -105,6 +118,80 @@ internal object TouchHudSettings {
     // but remain outside key remapping and engine command bindings.
     val buttons: List<Button> = commandButtons.take(4) + groupButtons + commandButtons.drop(4) + setSelectorButtons
     val layoutButtons: List<Button> = buttons + utilityButtons
+    data class Shortcut(val id: String, val token: String)
+    private val railKeyActions = listOf(
+        Button("KEY_Q", "Q", KeyEvent.KEYCODE_Q),
+        Button("KEY_W", "W", KeyEvent.KEYCODE_W),
+        Button("KEY_E", "E", KeyEvent.KEYCODE_E),
+        Button("KEY_R", "R", KeyEvent.KEYCODE_R),
+    )
+    private val shortcutActionCatalog = (buttons + railKeyActions)
+        .filterNot { it.id == SET_ONE || it.id == SET_TWO }
+    private val railPreferredOrder = groupButtons.map { it.id } + railKeyActions.map { it.id } +
+        listOf("TYPE", "FIRE", "STOP", "GUARD", "DEPLOY", "HOME")
+    private val orderedRailActions = railPreferredOrder.mapNotNull { id ->
+        shortcutActionCatalog.firstOrNull { it.id == id }
+    } + shortcutActionCatalog.filterNot { action -> railPreferredOrder.contains(action.id) }
+    val shortcutCatalog: List<Shortcut> = orderedRailActions
+        .map { button -> Shortcut(button.id, when (button.id) {
+            "FIRE" -> "FATTACK"
+            "MOVE" -> "FMOVE"
+            "ATTACK" -> "AMOVE"
+            "TYPE" -> "T"
+            "HOME" -> "BASE"
+            "KEY_Q" -> "Q"
+            "KEY_W" -> "W"
+            "KEY_E" -> "E"
+            "KEY_R" -> "R"
+            else -> button.groupNumber?.let { "C$it" } ?: button.id
+        }) }
+    val defaultRailVisible: Set<String> = shortcutCatalog.mapTo(linkedSetOf()) { it.id }
+    val defaultRailOrder: List<String> = shortcutCatalog.map { it.id }
+    fun shortcutAction(id: String): Button? = buttons.firstOrNull { it.id == id } ?: railKeyActions.firstOrNull { it.id == id }
+    fun parseRailIds(encoded: String?, fallback: Set<String> = emptySet()): Set<String> {
+        if (encoded == null) return fallback.toSet()
+        val valid = shortcutCatalog.mapTo(hashSetOf()) { it.id }
+        return encoded.split(',').map(String::trim).filter { it in valid }.toCollection(linkedSetOf())
+    }
+    fun encodeRailIds(ids: Set<String>): String = shortcutCatalog.asSequence()
+        .map { it.id }.filter { it in ids }.joinToString(",")
+    fun parseRailOrder(encoded: String?): List<String> {
+        val valid = shortcutCatalog.mapTo(hashSetOf()) { it.id }
+        val parsed = encoded.orEmpty().split(',').map(String::trim).filter { it in valid }.distinct()
+        return parsed + shortcutCatalog.map { it.id }.filterNot { it in parsed }
+    }
+    fun encodeRailOrder(ids: List<String>): String = parseRailOrder(ids.joinToString(",")).joinToString(",")
+    fun clampRailOpacity(value: Int): Int = value.coerceIn(25, 100)
+    fun clampRailZoom(value: Int): Int = value.coerceIn(75, 250)
+    fun railTileHeight(basePx: Int, zoom: Int): Int =
+        (basePx.toLong() * clampRailZoom(zoom) / 100).coerceAtLeast(1).toInt()
+    data class RailBounds(val left: Int, val top: Int, val width: Int, val height: Int)
+    fun railBounds(screenWidth: Int, screenHeight: Int, density: Float): RailBounds {
+        val width = (94 * density).toInt().coerceAtLeast(1)
+        val height = minOf((screenHeight * 0.72f).toInt(), (560 * density).toInt())
+            .coerceAtMost(screenHeight).coerceAtLeast(1)
+        return RailBounds((10 * density).toInt(), (screenHeight - height) / 2, width, height)
+    }
+    fun railHitIndex(
+        x: Float,
+        y: Float,
+        bounds: RailBounds,
+        scrollY: Int,
+        tileHeight: Int,
+        count: Int,
+        headerHeight: Int = 0,
+        tileMargin: Int = 0,
+    ): Int? {
+        if (x < bounds.left || x >= bounds.left + bounds.width ||
+            y < bounds.top || y >= bounds.top + bounds.height || tileHeight <= 0 || headerHeight < 0 || tileMargin < 0
+        ) return null
+        val contentY = (y - bounds.top - headerHeight + scrollY - tileMargin).toInt()
+        val stride = tileHeight + 2 * tileMargin
+        if (contentY < 0 || stride <= 0) return null
+        val index = contentY / stride
+        val offsetInRow = contentY % stride
+        return index.takeIf { it in 0 until count && offsetInRow < tileHeight }
+    }
     val defaultVisible: Set<String> = commandButtons.take(4).mapTo(linkedSetOf()) { it.id } +
         groupButtons.take(5).map { it.id } + listOf("TYPE") + setSelectorButtons.map { it.id }
     val remappableActions: List<Button> = commandButtons
@@ -303,9 +390,16 @@ internal object TouchHudSettings {
         hidden: Boolean = false,
         buttonOpacities: Map<String, Int> = emptyMap(),
         buttonLabels: Map<String, String> = emptyMap(),
+        railEnabled: Boolean = DEFAULT_RAIL_ENABLED,
+        railVisible: Set<String> = defaultRailVisible,
+        railOrder: List<String> = defaultRailOrder,
+        railCollapsed: Boolean = false,
+        railColors: Map<String, Int> = emptyMap(),
+        railOpacity: Int = 95,
+        railZoom: Int = 100,
     ): String = listOf(
         "format=iron-harbor-hud",
-        "version=5",
+        "version=6",
         "visible=${encodeVisible(visible)}",
         "positions=${encodePositions(positions)}",
         "sizes=${encodeSizes(sizes)}",
@@ -316,6 +410,18 @@ internal object TouchHudSettings {
         "hidden=$hidden",
         "buttonOpacities=${encodeButtonOpacities(buttonOpacities)}",
         "buttonLabels=${encodeButtonLabels(buttonLabels)}",
+        "railEnabled=$railEnabled",
+        "railVisible=${encodeRailIds(railVisible)}",
+        "railOrder=${encodeRailOrder(railOrder)}",
+        "railCollapsed=$railCollapsed",
+        "railPanel=${railColors[RAIL_PANEL] ?: 0xFF10191D.toInt()}",
+        "railHeader=${railColors[RAIL_HEADER] ?: 0xFF26383A.toInt()}",
+        "railTile=${railColors[RAIL_TILE] ?: 0xFF293B38.toInt()}",
+        "railKeyColor=${railColors[RAIL_KEY_COLOR] ?: 0xFFDFBD76.toInt()}",
+        "railTextColor=${railColors[RAIL_TEXT_COLOR] ?: 0xFFEDF2EC.toInt()}",
+        "railBorder=${railColors[RAIL_BORDER] ?: 0xFF7C9C7C.toInt()}",
+        "railOpacity=${clampRailOpacity(railOpacity)}",
+        "railZoom=${clampRailZoom(railZoom)}",
         "scale=${clampScale(scale)}",
         "opacity=${clampOpacity(opacity)}",
         "layout=${layout.coerceIn(LAYOUT_FREE, LAYOUT_YURI)}",
@@ -336,6 +442,13 @@ internal object TouchHudSettings {
         val hidden: Boolean,
         val buttonOpacities: Map<String, Int>,
         val buttonLabels: Map<String, String>,
+        val railEnabled: Boolean,
+        val railVisible: Set<String>,
+        val railOrder: List<String>,
+        val railCollapsed: Boolean,
+        val railColors: Map<String, Int>,
+        val railOpacity: Int,
+        val railZoom: Int,
     )
 
     fun decodeLayoutBackup(source: String): LayoutBackup? {
@@ -344,7 +457,7 @@ internal object TouchHudSettings {
             if (separator <= 0) null else line.substring(0, separator) to line.substring(separator + 1)
         }.toMap()
         val version = fields["version"]?.toIntOrNull()
-        if (fields["format"] != "iron-harbor-hud" || version == null || version !in 1..5) return null
+        if (fields["format"] != "iron-harbor-hud" || version == null || version !in 1..6) return null
         val visible = parseVisible(fields["visible"], true)
         val scale = fields["scale"]?.toIntOrNull() ?: return null
         val opacity = fields["opacity"]?.toIntOrNull() ?: return null
@@ -357,6 +470,25 @@ internal object TouchHudSettings {
             else -> return null
         }
         if (scale !in 70..150 || opacity !in 30..100 || layout !in LAYOUT_FREE..LAYOUT_YURI || dock !in 0..2 || activeSet !in 1..2) return null
+        fun backupBoolean(key: String, fallback: Boolean): Boolean? = when (fields[key]?.lowercase()) {
+            null -> fallback
+            "true" -> true
+            "false" -> false
+            else -> null
+        }
+        val railEnabled = backupBoolean("railEnabled", DEFAULT_RAIL_ENABLED) ?: return null
+        val railCollapsed = backupBoolean("railCollapsed", false) ?: return null
+        val railOpacity = fields["railOpacity"]?.toIntOrNull() ?: 95
+        val railZoom = fields["railZoom"]?.toIntOrNull() ?: 100
+        if (railOpacity !in 25..100 || railZoom !in 75..250) return null
+        val railColors = if (version >= 6) mapOf(
+            RAIL_PANEL to (fields["railPanel"]?.toIntOrNull() ?: return null),
+            RAIL_HEADER to (fields["railHeader"]?.toIntOrNull() ?: return null),
+            RAIL_TILE to (fields["railTile"]?.toIntOrNull() ?: return null),
+            RAIL_KEY_COLOR to (fields["railKeyColor"]?.toIntOrNull() ?: return null),
+            RAIL_TEXT_COLOR to (fields["railTextColor"]?.toIntOrNull() ?: return null),
+            RAIL_BORDER to (fields["railBorder"]?.toIntOrNull() ?: return null),
+        ) else emptyMap()
         return LayoutBackup(
             visible,
             parsePositions(fields["positions"]),
@@ -371,6 +503,13 @@ internal object TouchHudSettings {
             hidden,
             if (version >= 4) parseButtonOpacities(fields["buttonOpacities"]) else emptyMap(),
             if (version >= 5) parseButtonLabels(fields["buttonLabels"]) else emptyMap(),
+            if (version >= 6) railEnabled else false,
+            if (version >= 6) parseRailIds(fields["railVisible"]) else defaultRailVisible,
+            if (version >= 6) parseRailOrder(fields["railOrder"]) else defaultRailOrder,
+            if (version >= 6) railCollapsed else false,
+            railColors,
+            if (version >= 6) clampRailOpacity(railOpacity) else 95,
+            if (version >= 6) clampRailZoom(railZoom) else 100,
         )
     }
 

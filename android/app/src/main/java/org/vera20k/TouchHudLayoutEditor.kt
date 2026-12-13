@@ -19,6 +19,8 @@ import android.view.ViewGroup
 import android.view.WindowManager
 import android.widget.ArrayAdapter
 import android.widget.Button
+import android.widget.CheckBox
+import android.widget.EditText
 import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.ScrollView
@@ -200,6 +202,95 @@ internal class TouchHudLayoutEditor(private val activity: Activity) {
         }
         dialog.show()
         dialog.window?.setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
+    }
+
+    fun showShortcutRailSettings() {
+        val prefs = activity.getSharedPreferences(TouchHudSettings.PREFS, 0)
+        val selected = TouchHudSettings.parseRailIds(
+            prefs.getString(TouchHudSettings.RAIL_VISIBLE, null), TouchHudSettings.defaultRailVisible,
+        ).toMutableSet()
+        val order = TouchHudSettings.parseRailOrder(prefs.getString(TouchHudSettings.RAIL_ORDER, null)).toMutableList()
+        val root = ScrollView(activity)
+        val content = LinearLayout(activity).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(12), dp(8), dp(12), dp(8)) }
+        root.addView(content)
+        val scroll = ScrollView(activity)
+        val rows = LinearLayout(activity).apply { orientation = LinearLayout.VERTICAL }
+        scroll.addView(rows)
+        content.addView(scroll, LinearLayout.LayoutParams(-1, dp(260)))
+        lateinit var renderRows: () -> Unit
+        renderRows = {
+            rows.removeAllViews()
+            order.forEachIndexed { index, id ->
+                val token = TouchHudSettings.shortcutCatalog.first { it.id == id }.token
+                val row = LinearLayout(activity).apply { gravity = Gravity.CENTER_VERTICAL }
+                val check = CheckBox(activity).apply {
+                    text = token
+                    isChecked = id in selected
+                    setOnCheckedChangeListener { _, checked -> if (checked) selected.add(id) else selected.remove(id) }
+                }
+                row.addView(check, LinearLayout.LayoutParams(0, dp(44), 1f))
+                row.addView(controlButton("↑") {
+                    if (index > 0) { order.add(index - 1, order.removeAt(index)); renderRows() }
+                }, LinearLayout.LayoutParams(dp(48), dp(42)))
+                row.addView(controlButton("↓") {
+                    if (index < order.lastIndex) { order.add(index + 1, order.removeAt(index)); renderRows() }
+                }, LinearLayout.LayoutParams(dp(48), dp(42)))
+                rows.addView(row)
+            }
+        }
+        renderRows()
+
+        val colors = linkedMapOf(
+            "Panel" to (TouchHudSettings.RAIL_PANEL to 0xF010191D.toInt()),
+            "Header" to (TouchHudSettings.RAIL_HEADER to 0xFF26383A.toInt()),
+            "Key button" to (TouchHudSettings.RAIL_TILE to 0xFF293B38.toInt()),
+            "Key text/accent" to (TouchHudSettings.RAIL_KEY_COLOR to 0xFFDFBD76.toInt()),
+            "Text" to (TouchHudSettings.RAIL_TEXT_COLOR to 0xFFEDF2EC.toInt()),
+            "Border" to (TouchHudSettings.RAIL_BORDER to 0xFF7C9C7C.toInt()),
+        )
+        val colorInputs = linkedMapOf<String, EditText>()
+        colors.forEach { (name, pair) ->
+            val input = EditText(activity).apply {
+                setSingleLine(true)
+                hint = "#AARRGGBB"
+                setText(String.format("#%08X", prefs.getInt(pair.first, pair.second)))
+                contentDescription = "$name color"
+            }
+            colorInputs[pair.first] = input
+            content.addView(label(name, 12))
+            content.addView(input)
+        }
+        val opacity = SeekBar(activity).apply {
+            max = 75
+            progress = TouchHudSettings.clampRailOpacity(prefs.getInt(TouchHudSettings.RAIL_OPACITY, 95)) - 25
+        }
+        content.addView(label("Rail opacity  /  ${opacity.progress + 25}%", 12))
+        content.addView(opacity)
+        val zoom = SeekBar(activity).apply {
+            max = 175
+            progress = TouchHudSettings.clampRailZoom(prefs.getInt(TouchHudSettings.RAIL_ZOOM, 100)) - 75
+        }
+        content.addView(label("Shortcut Key Zoom  /  ${zoom.progress + 75}%", 12))
+        content.addView(zoom)
+
+        AlertDialog.Builder(activity)
+            .setTitle("SKEYS shortcut rail")
+            .setView(root)
+            .setNegativeButton("Cancel", null)
+            .setPositiveButton("Save") { _, _ ->
+                val edit = prefs.edit()
+                    .putString(TouchHudSettings.RAIL_VISIBLE, TouchHudSettings.encodeRailIds(selected))
+                    .putString(TouchHudSettings.RAIL_ORDER, TouchHudSettings.encodeRailOrder(order))
+                    .putInt(TouchHudSettings.RAIL_OPACITY, opacity.progress + 25)
+                    .putInt(TouchHudSettings.RAIL_ZOOM, zoom.progress + 75)
+                colorInputs.forEach { (key, field) ->
+                    runCatching { android.graphics.Color.parseColor(field.text.toString().trim()) }
+                        .getOrNull()?.let { edit.putInt(key, it) }
+                }
+                edit.apply()
+                activity.reloadTouchHud()
+            }
+            .show()
     }
 
     private fun showRestoreDialog(visible: MutableSet<String>, preview: TouchHudLayoutPreview) {

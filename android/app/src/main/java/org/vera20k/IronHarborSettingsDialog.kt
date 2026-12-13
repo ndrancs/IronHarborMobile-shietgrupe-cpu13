@@ -87,6 +87,19 @@ object IronHarborSettingsDialog {
             }
         }
         root.addView(hudEnabledBox)
+        val railEnabledBox = CheckBox(activity).apply {
+            text = "Enable Scrollable Shortcut Rail"
+            setTextColor(0xFFF1F2F3.toInt())
+            isChecked = hudPrefs.getBoolean(TouchHudSettings.RAIL_ENABLED, TouchHudSettings.DEFAULT_RAIL_ENABLED)
+            setOnCheckedChangeListener { _, checked ->
+                hudPrefs.edit().putBoolean(TouchHudSettings.RAIL_ENABLED, checked).apply()
+                activity.reloadTouchHud()
+            }
+        }
+        root.addView(railEnabledBox)
+        root.addView(actionButton("Shortcut Visibility, Order and Appearance") {
+            TouchHudLayoutEditor(activity).showShortcutRailSettings()
+        }, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(4) })
         var dialogRef: AlertDialog? = null
         root.addView(actionButton("Edit Floating HUD Layout Live") {
             dialogRef?.dismiss()

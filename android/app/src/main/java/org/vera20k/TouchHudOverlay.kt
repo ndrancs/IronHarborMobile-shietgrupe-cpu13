@@ -3,6 +3,7 @@ package org.vera20k
 import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
+import android.os.Build
 import android.os.SystemClock
 import android.view.Gravity
 import android.view.KeyCharacterMap
@@ -10,6 +11,8 @@ import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.View
 import android.widget.FrameLayout
+import android.widget.LinearLayout
+import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
 import kotlin.math.abs
@@ -35,6 +38,9 @@ internal class TouchHudOverlay(
     }
     val view: View get() = overlay
     private val buttons = LinkedHashMap<String, TextView>()
+    private var railHost: FrameLayout? = null
+    private var railPanel: LinearLayout? = null
+    private var railToggle: TextView? = null
     private val defaultLabels = HashMap<String, String>()
     private val heldKeyDownTimes = HashMap<Int, Long>()
     private val heldKeys = TouchHudKeyLatch { keyCode, pressed ->
@@ -77,7 +83,6 @@ internal class TouchHudOverlay(
         addButton("kb", "KB", "Open or hide Android soft keyboard") {
             activity.toggleManualKeyboard()
         }
-
         TouchHudSettings.buttons.forEach { action ->
             val id = overlayId(action)
             val label = buttonLabel(id, action)
@@ -104,7 +109,11 @@ internal class TouchHudOverlay(
                 }
             }
         }
-        overlay.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> positionButtons() }
+        createShortcutRail()
+        overlay.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
+            positionButtons()
+            updateShortcutRail()
+        }
         setVisibility()
         overlay.post { positionButtons() }
     }
@@ -162,6 +171,122 @@ internal class TouchHudOverlay(
         val size = buttonPixels(id)
         overlay.addView(button, FrameLayout.LayoutParams(size, size))
         return button
+    }
+
+    private fun createShortcutRail() {
+        val host = FrameLayout(activity).apply { clipChildren = false; elevation = 8 * density }
+        val panel = LinearLayout(activity).apply {
+            orientation = LinearLayout.VERTICAL
+            isClickable = true
+            background = GradientDrawable().apply {
+                setColor(preferences.getInt(TouchHudSettings.RAIL_PANEL, 0xFF10191D.toInt()))
+                setStroke((density).toInt().coerceAtLeast(1), preferences.getInt(TouchHudSettings.RAIL_BORDER, 0xFF7C9C7C.toInt()))
+            }
+        }
+        val header = TextView(activity).apply {
+            text = "SKEYS"
+            gravity = Gravity.CENTER
+            textSize = 10f
+            typeface = Typeface.DEFAULT_BOLD
+            setTextColor(preferences.getInt(TouchHudSettings.RAIL_TEXT_COLOR, 0xFFEDF2EC.toInt()))
+            setBackgroundColor(preferences.getInt(TouchHudSettings.RAIL_HEADER, 0xFF26383A.toInt()))
+        }
+        val scroller = ScrollView(activity).apply {
+            isFillViewport = false
+            overScrollMode = View.OVER_SCROLL_NEVER
+            isVerticalScrollBarEnabled = true
+        }
+        val list = LinearLayout(activity).apply { orientation = LinearLayout.VERTICAL }
+        val visible = TouchHudSettings.parseRailIds(
+            preferences.getString(TouchHudSettings.RAIL_VISIBLE, null), TouchHudSettings.defaultRailVisible,
+        )
+        TouchHudSettings.parseRailOrder(preferences.getString(TouchHudSettings.RAIL_ORDER, null))
+            .filter { it in visible }
+            .forEach { id ->
+                val item = TouchHudSettings.shortcutCatalog.firstOrNull { it.id == id } ?: return@forEach
+                val action = TouchHudSettings.shortcutAction(id) ?: return@forEach
+                val zoom = TouchHudSettings.clampRailZoom(preferences.getInt(TouchHudSettings.RAIL_ZOOM, 100))
+                val tile = TextView(activity).apply {
+                    text = item.token
+                    gravity = Gravity.CENTER
+                    maxLines = 1
+                    textSize = 10f * zoom / 100f
+                    typeface = Typeface.create("sans-serif-condensed", Typeface.BOLD)
+                    setTextColor(preferences.getInt(TouchHudSettings.RAIL_KEY_COLOR, 0xFFDFBD76.toInt()))
+                    background = GradientDrawable().apply {
+                        setColor(preferences.getInt(TouchHudSettings.RAIL_TILE, 0xFF293B38.toInt()))
+                        setStroke((density).toInt().coerceAtLeast(1), preferences.getInt(TouchHudSettings.RAIL_BORDER, 0xFF7C9C7C.toInt()))
+                    }
+                    isClickable = true
+                    isFocusable = true
+                    setOnClickListener { activate(action) }
+                }
+                val tileHeight = TouchHudSettings.railTileHeight((27 * density).toInt(), zoom)
+                list.addView(tile, LinearLayout.LayoutParams(-1, tileHeight).apply {
+                    setMargins((5 * density).toInt(), (2 * density).toInt(), (5 * density).toInt(), (2 * density).toInt())
+                })
+            }
+        scroller.addView(list)
+        panel.addView(header, LinearLayout.LayoutParams(-1, (30 * density).toInt()))
+        panel.addView(scroller, LinearLayout.LayoutParams(-1, 0, 1f))
+        host.addView(panel, FrameLayout.LayoutParams((94 * density).toInt(), -1, Gravity.START))
+        val toggle = TextView(activity).apply {
+            text = "‹"
+            gravity = Gravity.CENTER
+            textSize = 20f
+            setTextColor(preferences.getInt(TouchHudSettings.RAIL_KEY_COLOR, 0xFFDFBD76.toInt()))
+            setBackgroundColor(preferences.getInt(TouchHudSettings.RAIL_PANEL, 0xF010191D.toInt()))
+            isClickable = true
+            setOnClickListener {
+                val collapsed = !preferences.getBoolean(TouchHudSettings.RAIL_COLLAPSED, false)
+                preferences.edit().putBoolean(TouchHudSettings.RAIL_COLLAPSED, collapsed).apply()
+                updateShortcutRail()
+            }
+        }
+        host.addView(toggle, FrameLayout.LayoutParams((22 * density).toInt(), (54 * density).toInt(), Gravity.END or Gravity.CENTER_VERTICAL))
+        railHost = host
+        railPanel = panel
+        railToggle = toggle
+        overlay.addView(host)
+        updateShortcutRail()
+    }
+
+    private fun updateShortcutRail() {
+        val host = railHost ?: return
+        val collapsed = preferences.getBoolean(TouchHudSettings.RAIL_COLLAPSED, false)
+        val enabled = preferences.getBoolean(TouchHudSettings.RAIL_ENABLED, TouchHudSettings.DEFAULT_RAIL_ENABLED)
+        host.alpha = TouchHudSettings.clampRailOpacity(preferences.getInt(TouchHudSettings.RAIL_OPACITY, 95)) / 100f
+        host.visibility = if (foreground && matchVisible && controlsVisible && enabled) View.VISIBLE else View.GONE
+        if (!enabled || collapsed) releaseHeldInputs()
+        val width = if (collapsed) (22 * density).toInt() else (116 * density).toInt()
+        val insets = overlay.rootWindowInsets
+        val safe = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && insets != null) {
+            insets.getInsets(android.view.WindowInsets.Type.systemBars() or android.view.WindowInsets.Type.displayCutout())
+        } else null
+        val legacyCutout = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) insets?.displayCutout else null
+        val safeLeft = safe?.left ?: maxOf(insets?.systemWindowInsetLeft ?: 0, legacyCutout?.safeInsetLeft ?: 0)
+        val safeTop = safe?.top ?: maxOf(insets?.systemWindowInsetTop ?: 0, legacyCutout?.safeInsetTop ?: 0)
+        val safeBottom = safe?.bottom ?: maxOf(insets?.systemWindowInsetBottom ?: 0, legacyCutout?.safeInsetBottom ?: 0)
+        val availableHeight = (overlay.height - safeTop - safeBottom).coerceAtLeast(1)
+        val height = minOf((availableHeight * 0.72f).toInt(), (560 * density).toInt())
+            .coerceAtLeast((180 * density).toInt()).coerceAtMost(availableHeight)
+        host.layoutParams = (host.layoutParams as? FrameLayout.LayoutParams
+            ?: FrameLayout.LayoutParams(width, height)).apply {
+            this.width = width
+            this.height = height
+            gravity = Gravity.START or Gravity.CENTER_VERTICAL
+            leftMargin = safeLeft + if (collapsed) 0 else (10 * density).toInt()
+            topMargin = safeTop
+            bottomMargin = safeBottom
+        }
+        railPanel?.visibility = if (collapsed) View.GONE else View.VISIBLE
+        railToggle?.apply {
+            text = if (collapsed) "›" else "‹"
+            (layoutParams as? FrameLayout.LayoutParams)?.let { params ->
+                params.gravity = (if (collapsed) Gravity.START else Gravity.END) or Gravity.CENTER_VERTICAL
+                layoutParams = params
+            }
+        }
     }
 
     private fun toggleControls() {
@@ -228,6 +353,7 @@ internal class TouchHudOverlay(
                 height = size
             }
         }
+        updateShortcutRail()
         buttons["edit"]?.apply {
             text = if (editing) "DONE" else buttonLabels[TouchHudSettings.HUD_EDIT] ?: "EDIT"
             contentDescription = if (editing) "Finish moving touch controls" else "Move controls; hold to open layout editor"
@@ -253,6 +379,12 @@ internal class TouchHudOverlay(
                 preferences.getString(TouchHudSettings.HUD_BUTTON_LABELS, null),
             ),
         )
+        releaseHeldInputs()
+        railHost?.let(overlay::removeView)
+        railHost = null
+        railPanel = null
+        railToggle = null
+        createShortcutRail()
         setVisibility()
     }
 

@@ -234,3 +234,43 @@ Updated: 2026-12-12
   path before `ModFolder::loose` consumes it, retaining the original path for
   the test asset manager. The focused map regression has not yet been rerun on
   this fix; APK validation and the shortcut-rail implementation remain pending.
+
+## Native SKEYS rail implementation in progress
+
+- The native Android implementation is being added to `TouchHudSettings`,
+  `TouchHudOverlay`, `TouchHudLayoutEditor`, and the existing
+  `IronHarborSettingsDialog`; no HTML runtime or second dispatcher is used.
+- The rail is opt-in (default off), uses the existing HUD action path, excludes
+  SET selectors, supports ordered/visible shortcuts, colors, opacity and
+  tile-only zoom, and retains the legacy HUD controls. Layout backup encoding
+  is version 6; imports of versions 1–5 take rail defaults.
+- Focused JVM tests cover shortcut filtering/order, Force Fire routing,
+  control-group identity, zoom bounds and legacy backup migration. These
+  changes have not yet been run on CI or device-tested. The registered map
+  validation run `49099405120` is also pending at this checkpoint.
+
+## B105 resume checkpoint — 2026-12-13
+
+- Fetched `feature/b105-upstream-cloak-diagnostics`; remote head remains
+  `257a3e51886cdab41925059a57e81f011a808f28`. The working branch has six
+  modified tracked files plus the pre-existing untracked
+  `candidate-verification/`; all are preserved.
+- `python -m tools.group_tests check` and `git diff --check` both passed on the
+  current working changes. No local Android or Rust build was run.
+- The rail editor now scrolls its full settings form on short screens. Settings
+  reload rebuilds the rail so saved ordering, visibility, colors, opacity and
+  zoom are reflected immediately. Tests include all six saved colors and the
+  explicit default-off setting.
+- No existing IronHarbor/VERA HUD action named `HOLD` was found in the current
+  source catalog or command router. Do not fabricate a new engine action; the
+  requested HOLD tile remains unresolved pending confirmation of a real
+  supported command mapping.
+- The focused map regression for the ownership correction is assigned to
+  workflow `49099405120` at source SHA
+  `257a3e51886cdab41925059a57e81f011a808f28`; it is registered with the
+  existing Watch Guard and has one background watcher. Its terminal result
+  has not yet been consumed here.
+- Next: complete read-only rail review; run the focused Android JVM tests on
+  Actions for the rail commit; consume the map workflow's terminal result;
+  then continue the remaining upstream, cloak-rendering, diagnostics and
+  compatibility work before any signed B105 testing candidate.

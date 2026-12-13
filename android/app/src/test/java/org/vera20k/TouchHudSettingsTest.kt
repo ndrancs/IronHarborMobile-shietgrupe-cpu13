@@ -240,6 +240,20 @@ class TouchHudSettingsTest {
             true,
             mapOf("STOP" to 45, "C3" to 100, "UNKNOWN" to 80),
             mapOf("STOP" to "HALT", "C3" to "Team 3", "UNKNOWN" to "ignored"),
+            railEnabled = true,
+            railVisible = setOf("C1", "FIRE", "GUARD"),
+            railOrder = listOf("GUARD", "FIRE", "C1"),
+            railCollapsed = true,
+            railColors = mapOf(
+                TouchHudSettings.RAIL_PANEL to 0xFF123456.toInt(),
+                TouchHudSettings.RAIL_HEADER to 0xFF234567.toInt(),
+                TouchHudSettings.RAIL_TILE to 0xFF345678.toInt(),
+                TouchHudSettings.RAIL_KEY_COLOR to 0xFF456789.toInt(),
+                TouchHudSettings.RAIL_TEXT_COLOR to 0xFF56789A.toInt(),
+                TouchHudSettings.RAIL_BORDER to 0xFF6789AB.toInt(),
+            ),
+            railOpacity = 67,
+            railZoom = 175,
         )
         val decoded = TouchHudSettings.decodeLayoutBackup(encoded)
         assertEquals(setOf("STOP", "C3"), decoded?.visible)
@@ -254,23 +268,40 @@ class TouchHudSettingsTest {
         assertEquals(2, decoded?.dock)
         assertEquals(2, decoded?.activeSet)
         assertTrue(decoded?.hidden == true)
+        assertTrue(decoded?.railEnabled == true)
+        assertTrue(decoded?.railCollapsed == true)
+        assertEquals(setOf("C1", "FIRE", "GUARD"), decoded?.railVisible)
+        assertEquals(listOf("GUARD", "FIRE", "C1") + TouchHudSettings.defaultRailOrder.filterNot { it in setOf("GUARD", "FIRE", "C1") }, decoded?.railOrder)
+        assertEquals(0xFF123456.toInt(), decoded?.railColors?.get(TouchHudSettings.RAIL_PANEL))
+        assertEquals(0xFF234567.toInt(), decoded?.railColors?.get(TouchHudSettings.RAIL_HEADER))
+        assertEquals(0xFF345678.toInt(), decoded?.railColors?.get(TouchHudSettings.RAIL_TILE))
+        assertEquals(0xFF456789.toInt(), decoded?.railColors?.get(TouchHudSettings.RAIL_KEY_COLOR))
+        assertEquals(0xFF56789A.toInt(), decoded?.railColors?.get(TouchHudSettings.RAIL_TEXT_COLOR))
+        assertEquals(0xFF6789AB.toInt(), decoded?.railColors?.get(TouchHudSettings.RAIL_BORDER))
+        assertEquals(67, decoded?.railOpacity)
+        assertEquals(175, decoded?.railZoom)
         assertEquals(0.9f, decoded?.positions?.get(TouchHudSettings.HUD_TOGGLE)?.second ?: Float.NaN, 0.0001f)
         assertEquals(0.03f, decoded?.positions?.get(TouchHudSettings.HUD_EDIT)?.first ?: Float.NaN, 0.0001f)
         assertEquals(110, decoded?.sizes?.get(TouchHudSettings.HUD_TOGGLE))
-        assertEquals(null, TouchHudSettings.decodeLayoutBackup(encoded.replace("version=5", "version=88")))
+        assertEquals(null, TouchHudSettings.decodeLayoutBackup(encoded.replace("version=6", "version=88")))
         assertEquals(null, TouchHudSettings.decodeLayoutBackup(encoded.replace("scale=120", "scale=999")))
         assertEquals(mapOf("GUARD" to 29), TouchHudSettings.parseKeyBindings("GUARD:29;STOP:0;FIRE:nope;OTHER:41"))
         assertEquals(mapOf("MOVE" to 2), TouchHudSettings.parseControlSets("MOVE:2;STOP:9;C1:1;BAD:nope"))
-        val b4 = encoded.replace("version=5", "version=4").lineSequence()
+        val b5 = encoded.replace("version=6", "version=5").lineSequence()
+            .filterNot { it.startsWith("rail") }.joinToString("\n")
+        val legacyRail = TouchHudSettings.decodeLayoutBackup(b5)
+        assertFalse(legacyRail?.railEnabled ?: true)
+        assertEquals(TouchHudSettings.defaultRailVisible, legacyRail?.railVisible)
+        val b4 = b5.replace("version=5", "version=4").lineSequence()
             .filterNot { it.startsWith("buttonLabels=") }.joinToString("\n")
         assertEquals(emptyMap<String, String>(), TouchHudSettings.decodeLayoutBackup(b4)?.buttonLabels)
-        val b3 = encoded.replace("version=5", "version=3").lineSequence()
+        val b3 = b5.replace("version=5", "version=3").lineSequence()
             .filterNot { it.startsWith("buttonOpacities=") || it.startsWith("buttonLabels=") }.joinToString("\n")
         assertEquals(emptyMap<String, Int>(), TouchHudSettings.decodeLayoutBackup(b3)?.buttonOpacities)
-        val b14 = encoded.replace("version=5", "version=2").lineSequence()
+        val b14 = b5.replace("version=5", "version=2").lineSequence()
             .filterNot { it.startsWith("dock=") || it.startsWith("buttonOpacities=") || it.startsWith("buttonLabels=") }.joinToString("\n")
         assertEquals(mapOf("FIRE" to 1, "MOVE" to 0, "PATROL" to 2), TouchHudSettings.decodeLayoutBackup(b14)?.controlSets)
-        val legacy = encoded.replace("version=5", "version=1").lineSequence()
+        val legacy = b5.replace("version=5", "version=1").lineSequence()
             .filterNot {
                 it.startsWith("controlsets=") || it.startsWith("dock=") ||
                     it.startsWith("activeSet=") || it.startsWith("hidden=") ||
@@ -280,6 +311,44 @@ class TouchHudSettingsTest {
         assertEquals(1, TouchHudSettings.decodeLayoutBackup(legacy)?.activeSet)
         assertFalse(TouchHudSettings.decodeLayoutBackup(legacy)?.hidden ?: true)
         assertEquals(0, TouchHudSettings.decodeLayoutBackup(legacy)?.dock)
+    }
+
+    @Test fun shortcutRailDefaultsOffFiltersAndOrdersOnlyRegisteredCommands() {
+        assertFalse(TouchHudSettings.DEFAULT_RAIL_ENABLED)
+        assertTrue(TouchHudSettings.defaultRailOrder.isNotEmpty())
+        assertEquals("FATTACK", TouchHudSettings.shortcutCatalog.first { it.id == "FIRE" }.token)
+        assertTrue(listOf("KEY_Q", "KEY_W", "KEY_E", "KEY_R").all { id ->
+            TouchHudSettings.shortcutCatalog.any { it.id == id }
+        })
+        assertEquals(KeyEvent.KEYCODE_Q, TouchHudSettings.shortcutAction("KEY_Q")?.defaultKeyCode)
+        assertFalse(TouchHudSettings.shortcutCatalog.any { it.id == TouchHudSettings.SET_ONE || it.id == TouchHudSettings.SET_TWO })
+        assertEquals(setOf("C1", "FIRE"), TouchHudSettings.parseRailIds("C1,FIRE,SET1,UNKNOWN"))
+        assertEquals(listOf("FIRE", "C1") + TouchHudSettings.defaultRailOrder.filterNot { it in setOf("FIRE", "C1") },
+            TouchHudSettings.parseRailOrder("FIRE,C1,FIRE,UNKNOWN"))
+        assertEquals(1, TouchHudSettings.buttons.first { it.id == "C1" }.groupNumber)
+        assertEquals(listOf(KeyEvent.KEYCODE_CTRL_LEFT), TouchHudSettings.modifierKeys("FIRE"))
+        assertEquals("{\"c\":\"order\",\"order\":\"forceFire\"}", IronHarborHudCommands.direct("FIRE"))
+    }
+
+    @Test fun railZoomChangesTileAndScrollHitTestingWithoutChangingDrawerBounds() {
+        val normal = TouchHudSettings.railBounds(1080, 2400, 3f)
+        val zoomed = TouchHudSettings.railBounds(1080, 2400, 3f)
+        assertEquals(normal, zoomed)
+        assertTrue(TouchHudSettings.railTileHeight(81, 200) > TouchHudSettings.railTileHeight(81, 100))
+        val secondScrolledTileY = normal.top + 30 + 2 + 2 * (40 + 4) + 20 - 100
+        assertEquals(2, TouchHudSettings.railHitIndex(
+            (normal.left + 5).toFloat(), secondScrolledTileY.toFloat(), normal, 100, 40, 10,
+            headerHeight = 30, tileMargin = 2,
+        ))
+        assertEquals(null, TouchHudSettings.railHitIndex(
+            500f, (normal.top + 50).toFloat(), normal, 0, 40, 10,
+            headerHeight = 30, tileMargin = 2,
+        ))
+        val tileGapY = normal.top + 30 + 2 + 40 + 1
+        assertEquals(null, TouchHudSettings.railHitIndex(
+            (normal.left + 5).toFloat(), tileGapY.toFloat(), normal, 0, 40, 10,
+            headerHeight = 30, tileMargin = 2,
+        ))
     }
 
     @Test fun buttonOpacitySettingsClampAndIgnoreUnknownOrMalformedButtons() {
