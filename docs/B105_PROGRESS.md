@@ -664,3 +664,7 @@ Updated: 2026-12-13
 
 - Run `49119407852` completed with failure on source `c641970be204730e95f5e3383f8888e688c6164e`; GitHub reports all 42 jobs terminal. Failed groups were the four already diagnosed: stale `sim-world`/`sim-bridge` filter owners, stale `radio::contacts` owner in `sim-p-s`, and missing `SimHost` import in root app tests. No new failure category appeared. Its Watch Guard terminal event was reconciled with GitHub's failure result and acknowledged after consuming the failed-group artifacts.
 - The corrected inventory, radio owner and app test import are in subsequent feature commits; do not use this failed run as B105 release evidence or publish its artifact.
+
+## Passing B105 areas in terminal run 49119407852
+
+- GitHub job metadata for the terminal run confirms success for the map regression group (`vera20k-map`), Android launcher JVM tests, app-leaf, and all three app-input groups. This verifies the mod/MIX map catalog and the existing Android input/launcher test sets at source `c641970be204730e95f5e3383f8888e688c6164e`; the run still cannot be release evidence because the four diagnosed simulation/root-app groups failed.
