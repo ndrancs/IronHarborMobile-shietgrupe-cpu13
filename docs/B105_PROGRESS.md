@@ -692,3 +692,9 @@ Updated: 2026-12-13
 
 - Run `49123078002` targets feature source `d45aa8860481210f5320819e7e299741a9025b88` and the corrected `vera20k-app-online` regression package. It is `test_only=true`, so Android JVM and selected app regression tests run without ARM64 compilation or APK packaging.
 - The run was registered with the existing Watch Guard at dispatch and the supervisor recognizes its queued record. Consume its terminal event before starting the full B105 candidate workflow.
+
+## Shortcut rail and input focused gate passed - 2026-12-13
+
+- Watch Guard reported terminal completion for run `49122385978`; one GitHub snapshot confirms success on exact source `71027f4361041de5ca374f467f06963f34aecfa0` with all 10 jobs completed successfully.
+- Android launcher JVM tests passed, including the new `HOLD` token/order/disabled-dispatch assertions, and both app-input groups plus app-leaf standard/performance regression groups passed. Native compile preflight and APK packaging were intentionally skipped by this test-only run.
+- The terminal event was acknowledged after consuming the results. The corrected WOL package validation run `49123078002` remains active; full candidate validation still waits for its terminal success.
