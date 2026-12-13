@@ -710,3 +710,9 @@ Updated: 2026-12-13
 - Commit `a8c142b1d7a06778b3d8f142f69781b7d95b964e` adds the prototype's native header settings control and `KEYS` / `STYLE` footer controls to the collapsible SKEYS rail. All open the existing in-game rail settings editor; shortcut tiles and command dispatch are unchanged. `git diff --check` passed before commit; Android JVM validation is pending.
 - Test-only GitHub Actions run `49129537420` targets that exact source SHA and runs launcher JVM tests plus `vera20k-app-leaf`. It skips native compilation and APK packaging. The run is registered in the existing Watch Guard registry under its documented per-file lock. The installed supervisor reports healthy and sees one queued job for this project.
 - No B105 candidate has been published from this revision. `HOLD` remains disabled pending a real supported action mapping; physical-device checks still require an attached Android device.
+
+## Native rail focused gate passed - 2026-12-13
+
+- Run `49129537420` completed successfully on source SHA `a8c142b1d7a06778b3d8f142f69781b7d95b964e`. Android launcher JVM tests passed with the rail settings controls; the `vera20k-app-leaf` regression group also passed. ARM64 compilation and APK packaging were skipped by `test_only=true`.
+- The Watch Guard terminal event was reconciled against GitHub's successful conclusion and acknowledged through its supported `ack` command. The existing supervisor remained healthy.
+- The exact B105 candidate source has not yet been built. Full regression validation, signed ARM64 packaging, artifact verification and testing publication remain outstanding.
