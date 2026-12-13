@@ -375,6 +375,9 @@ fn start_wanted(pictures: &mut MapPictures) {
     let Some(request) = pictures.wanted.take() else {
         return;
     };
+    if pictures.failed.contains(&request.sha256) {
+        return;
+    }
     match start(&request, &pictures.mod_args) {
         Ok(child) => {
             log::info!("Drawing the picture of {}", request.map);
@@ -514,7 +517,13 @@ mod tests {
     fn a_complete_png_is_accepted_even_without_a_success_status() {
         let root = tempfile::tempdir().unwrap();
         let output = root.path().join("preview.png");
-        super::super::write_png(&output, 1, 1, &[10, 20, 30]).unwrap();
+        super::super::write_png(
+            &output,
+            2,
+            2,
+            &[10, 20, 30, 40, 50, 60, 70, 80, 90, 100, 110, 120],
+        )
+        .unwrap();
         let mut pictures = MapPictures::default();
         let sha256 = "b".repeat(64);
 
