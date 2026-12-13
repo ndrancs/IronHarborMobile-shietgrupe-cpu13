@@ -500,3 +500,28 @@ Updated: 2026-12-12
   Validation-only run `49111783847` targets that SHA for both app-input groups,
   launcher JVM tests and native compile preflights. The run is registered with
   the healthy Watch Guard supervisor as queued; APK packaging is disabled.
+
+## B105 validation follow-up — 2026-12-13
+
+- Watch Guard reported run `49111783847` terminal `failed` on source
+  `7e57cecc5c336adcac014cfdb0b5d46c6eb61bd7`. Android launcher JVM tests,
+  both app-input regression groups, `arm64-mappic`, `host-standard` and
+  `host-perf` passed. `arm64-game-standard` and `arm64-game-perf` failed with
+  the same `E0425`: `android/lib_main/src/lib.rs` registered and exported
+  `nativeConfigPath`, which called the removed
+  `vera20k::util::config::config_write_path` API.
+- The Kotlin/Java source has no `nativeConfigPath` declaration or caller. The
+  live GameRoot save path is `IronHarborBridge.nativeSetGameRoot`, which writes
+  `Documents/RA2Harbor/Config/config.toml` directly. Removed the obsolete JNI
+  export and registration rather than restoring a dead alternate path. This
+  keeps the existing centralized UserDataRoot/GameRoot behavior intact.
+- The SKEYS rail and its focused JVM coverage are present at this SHA. The
+  491117 launcher JVM job passed; review of the full test matrix and command
+  behavior remains part of B105 validation. The map catalog and
+  `mod_dir.clone()` ownership fix remain in the source; run the focused map
+  group against the corrected JNI source before continuing the broader B105
+  integration.
+- No local build was run. `git diff --check` passed after the JNI cleanup.
+  A corrected focused Actions run is pending dispatch after this change is
+  committed and registered with Watch Guard. No APK has been built or
+  published for B105.

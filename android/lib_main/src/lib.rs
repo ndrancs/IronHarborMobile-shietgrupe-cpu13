@@ -939,22 +939,6 @@ pub extern "system" fn Java_org_vera20k_VeraActivity_nativeSelectImportedGame(
     }
 }
 
-/// The config.toml this process writes. Kotlin publishes an import's config
-/// here so it agrees with the engine's read order.
-#[unsafe(no_mangle)]
-pub extern "system" fn Java_org_vera20k_VeraActivity_nativeConfigPath(
-    mut env: jni::JNIEnv,
-    _activity: JObject,
-) -> jstring {
-    match vera20k::util::config::config_write_path() {
-        Some(path) => env
-            .new_string(path.to_string_lossy())
-            .map(|value| value.into_raw())
-            .unwrap_or(std::ptr::null_mut()),
-        None => std::ptr::null_mut(),
-    }
-}
-
 /// The import's copy progress, in bytes. Runs on the copy's own thread.
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_org_vera20k_VeraActivity_nativeImportProgress(
@@ -1013,11 +997,6 @@ fn register_folder_picker_native() -> bool {
                 sig: "(Ljava/lang/String;)V".into(),
                 fn_ptr: Java_org_vera20k_VeraActivity_nativeSelectImportedGame
                     as *mut std::ffi::c_void,
-            },
-            jni::NativeMethod {
-                name: "nativeConfigPath".into(),
-                sig: "()Ljava/lang/String;".into(),
-                fn_ptr: Java_org_vera20k_VeraActivity_nativeConfigPath as *mut std::ffi::c_void,
             },
             jni::NativeMethod {
                 name: "nativeOnLanNetworkChanged".into(),
