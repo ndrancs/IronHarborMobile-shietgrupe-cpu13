@@ -181,3 +181,52 @@ Updated: 2026-12-12
   `48840778797` is registered with Watch Guard; its validation and testing-only
   publication are pending. `adb devices -l` currently reports no connected
   device, so physical checks must wait until one is available.
+
+
+## Shortcut rail UX addition — 2026-12-13
+
+- Added the compact mobile shortcut-rail HTML reference at
+  [ironharbor-shortcut-rail.html](ironharbor-shortcut-rail.html), commit
+  \`0ce0ee6d6a37738fc5fc739e05911d3fb37728e8\`.
+- The intended UI is one narrow, vertically scrollable drawer labelled
+  \`SKEYS\`. Each tile displays only its shortcut token (for example \`C1\`,
+  \`Q\`, \`FATTACK\`, \`HOLD\`, \`STOP\`); no descriptions, group-name subtitles,
+  HUD button, SET 1 or SET 2 controls are placed inside the drawer.
+- A small edge handle collapses/expands the whole drawer. The rail is optional
+  and must have an enable/disable switch in the existing in-game
+  \`Options -> Game Controls -> IronHarbor Settings -> Floating HUD\` settings
+  surface (also reachable through the existing Experimental entry).
+- Style controls: configurable panel/header/key-tile/key-text/text/border
+  colors, rail opacity, and shortcut-key zoom. Zoom scales only each key
+  tile's height and glyph size; it must not change drawer width, viewport
+  height, anchor or overall footprint. A larger zoom therefore shows fewer
+  keys at once while preserving vertical scrolling.
+- This is a design/prototype addition only. The HTML is a visual interaction
+  reference; the shipped feature must be native Android UI and reuse the
+  existing TouchHudSettings, TouchHudOverlay, TouchHudLayoutEditor,
+  IronHarborSettingsDialog and engine command routing. Do not ship a WebView.
+- Preserve the existing floating HUD, C1-C10 control-group semantics,
+  SET1/SET2 legacy behavior outside the new rail, key/modifier dispatch,
+  per-button customization and layout backup compatibility. The new rail
+  must not create a second command dispatcher.
+- Native implementation, automated tests, GitHub Actions validation and
+  physical-device verification are not yet complete.
+
+## B105 remote checkpoint — 2026-12-13
+
+- The remote integration branch was checked after the last map-catalog work.
+  Its head was \`d4072af2336fbea5f25c2c8e54030ec1c6832f04\`; no later B105
+  implementation commit or active workflow was present at that checkpoint.
+- Latest workflow \`49063054398\` completed with failure. Launcher JVM tests,
+  ARM64 compile preflight and other regression groups passed, but the map
+  regression group could not compile:
+  \`error[E0382]: borrow of moved value: mod_dir\` at
+  \`src/map/scenario_sources.rs:1105:87\`. The regression filters did not run,
+  and APK packaging was skipped. Fix this compile error and rerun the focused
+  map group before treating the map-catalog change as validated.
+- Latest workflow:
+  https://github.com/shietgrupe-cpu13/IronHarborMobile/actions/runs/49063054398
+- No B105 APK has been produced by that failed run. Do not promote or publish
+  an unverified candidate. Continue from the current branch head after checking
+  the local worktree and Watch Guard registry; do not overwrite concurrent
+  Codex changes or create duplicate watchers.
