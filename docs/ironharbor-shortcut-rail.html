@@ -1,0 +1,78 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#111a1d">
+<title>IronHarbor Shortcut Rail — Native UI Reference</title>
+<style>
+:root{color-scheme:dark;--panel:#10191d;--header:#26383a;--tile:#293b38;--key:#101b1d;--accent:#dfbd76;--text:#edf2ec;--border:#7c9c7c;--opacity:.95;--zoom:1}
+*{box-sizing:border-box}body{margin:0;background:#1d302b;color:var(--text);font:14px system-ui,Segoe UI,sans-serif;min-height:100vh;overflow:hidden}
+.scene{height:100dvh;min-height:420px;position:relative;background:radial-gradient(ellipse at 60% 40%,#79946b55,transparent 40%),repeating-linear-gradient(0deg,transparent 0 42px,#dce8d011 43px),repeating-linear-gradient(90deg,transparent 0 42px,#dce8d011 43px),linear-gradient(140deg,#405b45,#233b35)}
+.brand{position:absolute;top:15px;left:16px;font-weight:900;letter-spacing:.18em;font-size:11px}.caption{font-size:9px;color:#c1d1c4;letter-spacing:.12em;margin-top:4px}
+.battle{position:absolute;left:54%;top:43%;transform:translate(-50%,-50%);font-size:clamp(22px,4vw,44px);font-weight:900;letter-spacing:.2em;color:#e4efdc55}
+.rail{position:absolute;left:10px;top:50%;transform:translateY(-50%);width:94px;height:min(72vh,560px);min-height:210px;display:flex;flex-direction:column;overflow:hidden;border:1px solid color-mix(in srgb,var(--border) 75%,transparent);border-radius:9px;background:color-mix(in srgb,var(--panel) calc(var(--opacity)*100%),transparent);box-shadow:0 12px 34px #0008;transition:transform .2s}
+.rail.closed{transform:translate(calc(-100% - 12px),-50%)}
+.head{flex:none;padding:7px 6px;background:var(--header);border-bottom:1px solid var(--border);display:flex;justify-content:space-between;align-items:center}
+.head strong{font-size:10px;letter-spacing:.15em}.gear{width:23px;height:23px;border-radius:5px;border:1px solid var(--border);background:var(--tile);color:var(--accent);cursor:pointer}
+.list{flex:1;min-height:0;overflow-y:auto;overscroll-behavior:contain;padding:5px;display:flex;flex-direction:column;gap:4px;scrollbar-width:thin;scrollbar-color:var(--accent) var(--panel)}
+.key{flex:none;width:100%;height:calc(27px * var(--zoom));min-height:calc(27px * var(--zoom));display:grid;place-items:center;padding:2px 3px;border:1px solid var(--border);border-radius:4px;background:var(--tile);color:var(--accent);font-size:calc(10px * var(--zoom));font-weight:900;letter-spacing:.01em;white-space:nowrap;overflow:hidden;cursor:pointer}
+.key:active{filter:brightness(1.3);transform:scale(.98)}
+.foot{flex:none;padding:5px;display:flex;gap:4px;border-top:1px solid var(--border);background:var(--panel)}
+.foot button{flex:1;min-width:0;padding:6px 1px;border:1px solid var(--border);border-radius:4px;background:var(--tile);color:var(--text);font-size:8px;font-weight:900;cursor:pointer}
+.toggle{position:absolute;left:0;top:50%;transform:translateY(-50%);width:21px;height:54px;border:1px solid var(--border);border-left:0;border-radius:0 7px 7px 0;background:var(--panel);color:var(--accent);font-size:18px;cursor:pointer;z-index:2}
+.toggle.open{left:106px}
+.overlay{display:none;position:absolute;inset:0;background:#0009;z-index:5;align-items:center;justify-content:center;padding:14px}.overlay.show{display:flex}
+.dialog{width:min(340px,100%);max-height:85vh;overflow:auto;background:#142326;border:1px solid #78927a;border-radius:10px;padding:14px;box-shadow:0 20px 55px #000a}
+.dialog h2{font-size:13px;letter-spacing:.12em;margin:0 0 12px}
+.row{display:flex;align-items:center;justify-content:space-between;gap:10px;margin:10px 0;font-size:10px;color:#dce8dc}
+input[type=color]{width:38px;height:26px;border:0;background:none}input[type=range]{width:100%;accent-color:#a9d19a}
+.presets,.actions{display:flex;gap:6px;margin-top:10px}.presets button,.actions button{flex:1;padding:8px 4px;border:1px solid #66856b;border-radius:5px;background:#263b34;color:#e6f0e2;font-size:9px;font-weight:900}
+.actions .done{background:#4a704a}.hint{font-size:9px;color:#aab9ae;line-height:1.45}
+@media(max-width:480px){.rail{left:7px;width:88px;height:70vh}.toggle.open{left:99px}}
+</style></head>
+<body><main class="scene">
+<div class="brand">IRONHARBOR<div class="caption">SHORTCUT RAIL · MOBILE UI CONCEPT</div></div>
+<div class="battle">BATTLEFIELD</div>
+<aside class="rail" id="rail">
+ <div class="head"><strong>SKEYS</strong><button class="gear" id="style" aria-label="Shortcut rail style">⚙</button></div>
+ <div class="list" id="list"></div>
+ <div class="foot"><button id="choose">KEYS</button><button id="appearance">STYLE</button></div>
+</aside>
+<button class="toggle open" id="toggle" aria-label="Hide shortcut rail">‹</button>
+<div class="overlay" id="picker"><section class="dialog"><h2>VISIBLE SHORTCUTS</h2><div id="choices"></div><div class="actions"><button id="cancel">CANCEL</button><button class="done" id="apply">APPLY</button></div></section></div>
+<div class="overlay" id="styler"><section class="dialog">
+<h2>SHORTCUT RAIL STYLE</h2>
+<div class="row">Panel <input type="color" data-color="panel" value="#10191d"></div>
+<div class="row">Header <input type="color" data-color="header" value="#26383a"></div>
+<div class="row">Key buttons <input type="color" data-color="tile" value="#293b38"></div>
+<div class="row">Key text <input type="color" data-color="accent" value="#dfbd76"></div>
+<div class="row">Text <input type="color" data-color="text" value="#edf2ec"></div>
+<div class="row">Border <input type="color" data-color="border" value="#7c9c7c"></div>
+<div class="row"><label for="opacity">OPACITY</label><b id="opacityValue">95%</b></div><input id="opacity" type="range" min="25" max="100" value="95">
+<div class="row"><label for="zoom">KEY ZOOM</label><b id="zoomValue">100%</b></div><input id="zoom" type="range" min="75" max="250" step="5" value="100">
+<p class="hint">The drawer width and viewport stay fixed. Zoom changes only each key tile's height and text size: larger keys mean fewer visible shortcuts, with scrolling for the rest.</p>
+<div class="presets"><button data-zoom="100">NORMAL</button><button data-zoom="150">LARGE</button><button data-zoom="225">XL</button></div>
+<div class="actions"><button id="reset">RESET</button><button class="done" id="done">DONE</button></div>
+</section></div>
+</main>
+<script>
+const commands=["C1","C2","C3","C4","C5","C6","C7","C8","C9","C10","Q","W","E","R","T","FATTACK","HOLD","STOP","GUARD","DEPLOY","BASE","SCATTER","FMOVE","AMOVE"];
+let visible=new Set(commands);
+const rail=document.querySelector("#rail"),toggle=document.querySelector("#toggle"),list=document.querySelector("#list"),picker=document.querySelector("#picker"),styler=document.querySelector("#styler");
+const defaults={panel:"#10191d",header:"#26383a",tile:"#293b38",accent:"#dfbd76",text:"#edf2ec",border:"#7c9c7c",opacity:95,zoom:100};
+function render(){list.replaceChildren();commands.filter(k=>visible.has(k)).forEach(k=>{const b=document.createElement("button");b.className="key";b.textContent=k;b.addEventListener("click",()=>{b.animate([{filter:"brightness(1.5)"},{filter:"brightness(1)"}],{duration:180})});list.append(b)})}
+function show(el){el.classList.add("show")}function hide(el){el.classList.remove("show")}
+toggle.addEventListener("click",()=>{const closed=rail.classList.toggle("closed");toggle.classList.toggle("open",!closed);toggle.textContent=closed?"›":"‹";toggle.setAttribute("aria-label",closed?"Show shortcut rail":"Hide shortcut rail")});
+function openPicker(){const box=document.querySelector("#choices");box.replaceChildren();commands.forEach(k=>{const l=document.createElement("label");l.className="row";const c=document.createElement("input");c.type="checkbox";c.checked=visible.has(k);c.value=k;l.append(k,c);box.append(l)});show(picker)}
+document.querySelector("#choose").onclick=openPicker;document.querySelector("#apply").onclick=()=>{visible=new Set([...document.querySelectorAll("#choices input:checked")].map(x=>x.value));render();hide(picker)};document.querySelector("#cancel").onclick=()=>hide(picker);
+function applyStyle(a){Object.entries(a).forEach(([k,v])=>{if(k==="opacity"){document.documentElement.style.setProperty("--opacity",v/100);document.querySelector("#opacity").value=v;document.querySelector("#opacityValue").textContent=v+"%"}else if(k==="zoom"){document.documentElement.style.setProperty("--zoom",v/100);document.querySelector("#zoom").value=v;document.querySelector("#zoomValue").textContent=v+"%"}else{document.documentElement.style.setProperty("--"+k,v);document.querySelector('[data-color="'+k+'"]').value=v}})}
+function readStyle(){const a={};document.querySelectorAll("[data-color]").forEach(x=>a[x.dataset.color]=x.value);a.opacity=+document.querySelector("#opacity").value;a.zoom=+document.querySelector("#zoom").value;return a}
+function saveStyle(){localStorage.setItem("ironharbor-shortcut-rail-style",JSON.stringify(readStyle()))}
+function openStyle(){show(styler)}
+document.querySelector("#style").onclick=openStyle;document.querySelector("#appearance").onclick=openStyle;document.querySelector("#done").onclick=()=>{saveStyle();hide(styler)};
+document.querySelectorAll("[data-color],#opacity,#zoom").forEach(x=>x.addEventListener("input",()=>applyStyle(readStyle())));
+document.querySelectorAll("[data-zoom]").forEach(x=>x.onclick=()=>{document.querySelector("#zoom").value=x.dataset.zoom;applyStyle(readStyle())});
+document.querySelector("#reset").onclick=()=>{applyStyle(defaults);saveStyle()};
+try{applyStyle({...defaults,...JSON.parse(localStorage.getItem("ironharbor-shortcut-rail-style")||"{}")})}catch{applyStyle(defaults)}
+render();
+</script></body></html>
