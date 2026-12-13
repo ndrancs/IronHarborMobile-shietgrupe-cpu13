@@ -579,3 +579,9 @@ Updated: 2026-12-13
 - Local lightweight validation passed: `python -B -m unittest tools.test_android_ci_regression` (5 tests), `python -B -m tools.group_tests check` (80 unique filters, 1 exact ignored test, 31 configurations), Android regression matrix validation, and `git diff --check`. No Rust/Android compilation was run locally.
 - These corrections are not yet CI-validated. Dispatch a validation-only workflow for the affected `vera20k-map`, `vera20k-audio`, `vera20k-ui`, and `vera20k-app-leaf` groups, launcher JVM tests, and standard/performance host plus ARM64 compile preflights. Do not package an APK until this gate and the remaining B105 validation pass.
 - The native Android shortcut rail is already present in the committed Kotlin sources and stays default-off. The prototype's `HOLD` token still has no distinct supported engine command; it remains unresolved rather than being mapped to a fabricated action. Device validation for the rail, diagnostic sharing and cloak rendering is still required.
+
+## Corrective validation dispatched ? 2026-12-13
+
+- Fix commit `727e3f651aa3c9ea3292b7f05f0c3caab6777e0c` is pushed to `feature/b105-upstream-cloak-diagnostics`.
+- Validation-only workflow `49117766002` was dispatched for the affected map, audio, UI and app-leaf regressions, launcher JVM tests and host/ARM64 compile preflights. It is registered as queued in the existing AndroidDevSkill Watch Guard registry. APK packaging is disabled. Do not poll GitHub Actions; consume the Watch Guard terminal event and then record the verified result.
+- Current device query returned no attached ADB devices. Rail, diagnostic sharing and cloak rendering cannot be physically verified in this session.
