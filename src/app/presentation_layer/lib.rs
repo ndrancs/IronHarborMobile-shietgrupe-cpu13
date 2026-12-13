@@ -82,6 +82,8 @@ pub mod app {
 
     pub mod input {
         pub use vera20k_app_input::app::input::*;
+        #[cfg(target_os = "android")]
+        pub use vera20k_app_input::app::input::android_hud;
 
         pub mod chrome_input;
         pub mod layout_edit;

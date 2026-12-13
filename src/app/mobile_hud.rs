@@ -359,7 +359,7 @@ pub enum HudStep {
 /// before calling again, then finishes the tick with [`finish_tick`].
 pub fn step_next_command(ctx: &mut MobileHudCtx<'_>) -> Option<HudStep> {
     #[cfg(target_os = "android")]
-    let external_hud = crate::app::android_touch_hud::external_hud_active();
+    let external_hud = crate::app::input::android_hud::external_hud_active();
     #[cfg(not(target_os = "android"))]
     let external_hud = false;
     if !active() && !external_hud {
