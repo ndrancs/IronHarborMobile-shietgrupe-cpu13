@@ -34,6 +34,8 @@ public class DiagnosticLogArchivePipelineTest {
         };
 
         File userRoot = temporary.newFolder("Documents-RA2Harbor");
+        Files.write(new File(files, "except.txt").toPath(),
+                "private root crash-recovery report".getBytes(StandardCharsets.UTF_8));
         File logs = new File(userRoot, "Logs");
         assertTrue(logs.mkdir());
         Files.write(new File(logs, "ra2.log").toPath(), "engine session log".getBytes(StandardCharsets.UTF_8));
@@ -57,14 +59,18 @@ public class DiagnosticLogArchivePipelineTest {
                 "private native crash recovery report".getBytes(StandardCharsets.UTF_8));
 
         DiagnosticLogArchive.ExportBundle bundle = DiagnosticLogArchive.createZip(context, userRoot);
+        assertTrue("private crash-recovery report is included", bundle.crashIncluded);
         try (ZipFile zip = new ZipFile(bundle.file)) {
             assertEquals("engine session log", read(zip, "logs/ra2.log"));
+            assertEquals("private root crash-recovery report", read(zip, "crash/private-except.txt"));
             assertEquals("launcher session evidence",
                     read(zip, "sessions/session-20261210-120000-launcher-p44.log"));
             assertEquals("private native crash recovery report",
                     read(zip, "sessions/session-20261210-120001-game-p45/crash/except.txt"));
             assertEquals("tick,working_set_mb\n1,12\n", read(zip, "perf/perf-123-456.csv"));
             assertNotNull("startup diagnostics are part of IHLOGS", zip.getEntry("startup-diagnostics.txt"));
+            assertTrue(read(zip, "contents.txt").contains("crash/private-except.txt"));
+            assertTrue(read(zip, "manifest.json").contains("crash/private-except.txt"));
             assertNotNull(zip.getEntry("manifest.json"));
         }
 

@@ -270,6 +270,8 @@ final class DiagnosticLogArchive {
         children.stream().filter(DiagnosticLogArchive::isCrashReport)
                 .limit(2).forEach(crashReports::add);
         File panicReport = regularFile(new File(filesDir, "except.txt"));
+        File privatePanicReport = fallbackFilesDir == null || fallbackFilesDir.equals(filesDir)
+                ? null : regularFile(new File(fallbackFilesDir, "except.txt"));
         List<SessionFile> sessionFiles = diagnosticSessionFiles(filesDir, fallbackFilesDir);
         String fileName = exportFileName(buildLabel);
         File archive = new File(exportDirectory, fileName);
@@ -286,12 +288,13 @@ final class DiagnosticLogArchive {
                 putText(zip, written, "startup-diagnostics.txt", startupDiagnostics, MAX_STARTUP_REPORT_BYTES);
             }
             putText(zip, written, "contents.txt",
-                    contentsReport(logs, stageTrace, sessionLogs, crashReports, panicReport, startupDiagnostics, perfCsv)
+                    contentsReport(logs, stageTrace, sessionLogs, crashReports, panicReport,
+                            privatePanicReport, startupDiagnostics, perfCsv)
                             + sessionContentsReport(sessionFiles),
                     MAX_DIAGNOSTIC_SUMMARY_BYTES);
             putText(zip, written, "manifest.json",
-                    buildManifestJson(logs, stageTrace, sessionLogs, crashReports, panicReport, startupDiagnostics, perfCsv,
-                            sessionFiles),
+                    buildManifestJson(logs, stageTrace, sessionLogs, crashReports, panicReport,
+                            privatePanicReport, startupDiagnostics, perfCsv, sessionFiles),
                     MAX_DIAGNOSTIC_SUMMARY_BYTES);
             if (perfCsv != null) {
                 putBoundedFile(zip, written, "perf/" + perfCsv.getName(), perfCsv, MAX_PERF_CSV_BYTES);
@@ -312,6 +315,10 @@ final class DiagnosticLogArchive {
             }
             if (panicReport != null) {
                 putBoundedFile(zip, written, "crash/except.txt", panicReport, MAX_CRASH_REPORT_BYTES);
+            }
+            if (privatePanicReport != null) {
+                putBoundedFile(zip, written, "crash/private-except.txt", privatePanicReport,
+                        MAX_CRASH_REPORT_BYTES);
             }
             for (File crashReport : crashReports) {
                 putBoundedFile(zip, written, "crash/" + crashReport.getName(), crashReport, MAX_CRASH_REPORT_BYTES);
@@ -335,7 +342,7 @@ final class DiagnosticLogArchive {
             throw new IOException("Could not finalize diagnostic ZIP");
         }
         pruneOldExports(exportDirectory, 5);
-        return new ExportBundle(archive, logs.size(), panicReport != null);
+        return new ExportBundle(archive, logs.size(), panicReport != null || privatePanicReport != null);
     }
 
     /** Copy into a stable directory, verify every ZIP entry, then expose the completed file. */
@@ -607,8 +614,8 @@ final class DiagnosticLogArchive {
     }
 
     private static String contentsReport(
-            List<File> logs, File stageTrace, List<File> sessionLogs, List<File> crashReports, File panicReport,
-            String startupDiagnostics, File perfCsv) {
+            List<File> logs, File stageTrace, List<File> sessionLogs, List<File> crashReports,
+            File panicReport, File privatePanicReport, String startupDiagnostics, File perfCsv) {
         StringBuilder contents = new StringBuilder(
                 "Included current-session diagnostics and bounded best-effort Android logs:\n"
                         + "android-logcat.txt (filtered to this app UID; capture may be unavailable)\n");
@@ -621,7 +628,7 @@ final class DiagnosticLogArchive {
         } else {
             contents.append("No current-session performance CSV was available; captures from earlier sessions were omitted.\n");
         }
-        if (logs.isEmpty() && crashReports.isEmpty() && panicReport == null) {
+        if (logs.isEmpty() && crashReports.isEmpty() && panicReport == null && privatePanicReport == null) {
             contents.append("No current engine log or panic report was present.\n");
         }
         for (File log : logs) {
@@ -637,6 +644,10 @@ final class DiagnosticLogArchive {
         }
         if (panicReport != null) {
             appendBoundedFile(contents, "crash/except.txt", panicReport, MAX_CRASH_REPORT_BYTES);
+        }
+        if (privatePanicReport != null) {
+            appendBoundedFile(contents, "crash/private-except.txt", privatePanicReport,
+                    MAX_CRASH_REPORT_BYTES);
         }
         for (File crashReport : crashReports) {
             appendBoundedFile(contents, "crash/" + crashReport.getName(), crashReport,
@@ -657,15 +668,18 @@ final class DiagnosticLogArchive {
     }
 
     private static String buildManifestJson(
-            List<File> logs, File stageTrace, List<File> sessionLogs, List<File> crashReports, File panicReport,
-            String startupDiagnostics, File perfCsv, List<SessionFile> sessionFiles) {
+            List<File> logs, File stageTrace, List<File> sessionLogs, List<File> crashReports,
+            File panicReport, File privatePanicReport, String startupDiagnostics, File perfCsv,
+            List<SessionFile> sessionFiles) {
         StringBuilder json = new StringBuilder(1024);
         json.append("{\n");
         json.append("  \"schema\": 1,\n");
         json.append("  \"generated_utc\": \"")
                 .append(Instant.now().truncatedTo(java.time.temporal.ChronoUnit.SECONDS))
                 .append("\",\n");
-        json.append("  \"crash_report_included\": ").append(panicReport != null || !crashReports.isEmpty()).append(",\n");
+        json.append("  \"crash_report_included\": ")
+                .append(panicReport != null || privatePanicReport != null || !crashReports.isEmpty())
+                .append(",\n");
         json.append("  \"startup_diagnostics_included\": ").append(hasText(startupDiagnostics)).append(",\n");
         json.append("  \"perf_csv_included\": ")
                 .append(perfCsv != null || sessionFiles.stream().anyMatch(
@@ -680,6 +694,7 @@ final class DiagnosticLogArchive {
         for (File s : sessionLogs) entries.add("sessions/" + s.getName());
         for (SessionFile s : sessionFiles) entries.add(s.entryName);
         if (panicReport != null) entries.add("crash/except.txt");
+        if (privatePanicReport != null) entries.add("crash/private-except.txt");
         for (File c : crashReports) entries.add("crash/" + c.getName());
         List<String> ordered = new ArrayList<>(entries);
         for (int i = 0; i < ordered.size(); i++) {
