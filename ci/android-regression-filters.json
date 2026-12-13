@@ -300,8 +300,8 @@
     "filter": "sim::world::follow_ups::tests::"
   },
   {
-    "package": "vera20k",
-    "features": "tests-app",
+    "package": "vera20k-app-online",
+    "features": "test-support,tests-app-online-wol",
     "filter": "app::shell_wol::login::tests::"
   },
   {

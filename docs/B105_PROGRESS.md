@@ -675,3 +675,9 @@ Updated: 2026-12-13
 - Test-only run `49122385978` targets that exact commit and the `vera20k-app-leaf` / `vera20k-app-input` regression packages. It runs Android launcher JVM tests and the selected host input regressions, with ARM64 compilation and APK packaging disabled. The run is registered with Watch Guard; its last registry state is `running`.
 - Corrected Rust/app validation run `49121524716` remains registered as `running`; no terminal event is recorded yet. Wait for Watch Guard before retrieving failed-job evidence or starting the full corrected candidate workflow.
 - Current testing APK remains versionCode 314. B105 candidate versionCode 316 has not been rebuilt or published from the corrected source. No official or nightly release has been changed.
+
+## WOL filter ownership correction - 2026-12-13
+
+- Focused run `49121524716` completed with one failure on source `d959001bb3f1eb116b69db7c7ee32dfe15ab521d`. The root `vera20k` application regression compiled and passed four filters; `app::shell_wol::login::tests::` was unmatched because WOL login tests now belong to `vera20k-app-online` and feature group `tests-app-online-wol`.
+- Moved that filter to `vera20k-app-online` with `test-support,tests-app-online-wol`. The run's failed Watch Guard event was reconciled with GitHub's failure conclusion and acknowledged after consuming its failed-job log.
+- The corrected inventory passes `python -m tools.group_tests check` and `python -m tools.android_ci_matrix validate` (80 unique filters, 1 exact ignored test, 35 configurations). Validate the online package on GitHub Actions before another full candidate run.
