@@ -704,3 +704,9 @@ Updated: 2026-12-13
 - One authoritative GitHub snapshot confirms run `49123078002` completed successfully on exact source SHA `d45aa8860481210f5320819e7e299741a9025b88`. Android launcher JVM tests and the `vera20k-app-online` WOL regression group both passed; native compilation and APK packaging were skipped as intended.
 - The current feature head `753610b781984ec707dd47408c967a6d72c3ff2a` differs only by documentation commits after that validation, so the WOL source is unchanged. The other targeted groups and shortcut rail tests have their passing results recorded above.
 - Watch Guard's installed supervisor and registry are rooted at `C:\Users\justi\.local\share\opencode`; the project instruction for this session is E: only. No access or write was made to that C: state. This prevents the required locked registry reconciliation/registration here. Do not dispatch the full candidate until Watch Guard registration can be performed within the E-only constraint.
+
+## Native rail quick settings and focused validation - 2026-12-13
+
+- Commit `a8c142b1d7a06778b3d8f142f69781b7d95b964e` adds the prototype's native header settings control and `KEYS` / `STYLE` footer controls to the collapsible SKEYS rail. All open the existing in-game rail settings editor; shortcut tiles and command dispatch are unchanged. `git diff --check` passed before commit; Android JVM validation is pending.
+- Test-only GitHub Actions run `49129537420` targets that exact source SHA and runs launcher JVM tests plus `vera20k-app-leaf`. It skips native compilation and APK packaging. The run is registered in the existing Watch Guard registry under its documented per-file lock. The installed supervisor reports healthy and sees one queued job for this project.
+- No B105 candidate has been published from this revision. `HOLD` remains disabled pending a real supported action mapping; physical-device checks still require an attached Android device.
