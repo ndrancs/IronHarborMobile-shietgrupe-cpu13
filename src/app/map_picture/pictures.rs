@@ -423,8 +423,8 @@ fn end(mut child: std::process::Child) {
 /// Whether the picture of `file_name` is being drawn, by the helper process on
 /// Android or the child run on the desktop, or waits for its turn: the
 /// picture of its bytes as [`MapPictures::picture_for_map`] last read them,
-/// which a copy under another name shares. The menus' preview box shows
-/// black while it is, not the map's own smaller preview.
+/// which a copy under another name shares. Meanwhile the menus' preview box
+/// shows the map's own preview, or nothing for a map without one.
 pub fn drawing_map(pictures: &MapPictures, file_name: &str) -> bool {
     let Some(identity) = pictures.identities.get(&file_name.to_ascii_lowercase()) else {
         return false;
@@ -461,6 +461,55 @@ pub fn stop_for_exit(pictures: &mut MapPictures) {
 #[cfg(all(test, tests_app_leaf))]
 mod tests {
     use super::*;
+
+    #[test]
+    fn corrupt_output_fails_the_render_and_blocks_another_worker() {
+        let root = tempfile::tempdir().unwrap();
+        let output = root.path().join("preview.png");
+        std::fs::write(&output, b"\x89PNG\r\n\x1a\n").unwrap();
+        let mut pictures = MapPictures::default();
+        let sha256 = "a".repeat(64);
+
+        assert!(!pictures.finish_picture(sha256.clone(), &output));
+        assert!(pictures.failed.contains(&sha256));
+        want(
+            &mut pictures,
+            MapPictureRequest::for_menus("map.yrm".into(), sha256, output),
+        );
+        assert!(pictures.wanted.is_none());
+        #[cfg(not(target_os = "android"))]
+        assert!(pictures.running.is_none());
+    }
+
+    #[cfg(not(target_os = "android"))]
+    #[test]
+    fn a_request_queued_before_a_failure_does_not_start_another_worker() {
+        let mut pictures = MapPictures::default();
+        let sha256 = "c".repeat(64);
+        pictures.failed.insert(sha256.clone());
+        pictures.wanted = Some(MapPictureRequest::for_menus(
+            "map.yrm".into(),
+            sha256,
+            PathBuf::from("MapPreviews").join("x.png"),
+        ));
+
+        start_wanted(&mut pictures);
+
+        assert!(pictures.wanted.is_none());
+        assert!(pictures.running.is_none());
+    }
+
+    #[test]
+    fn a_complete_png_is_accepted_even_without_a_success_status() {
+        let root = tempfile::tempdir().unwrap();
+        let output = root.path().join("preview.png");
+        super::super::write_png(&output, 1, 1, &[10, 20, 30]).unwrap();
+        let mut pictures = MapPictures::default();
+        let sha256 = "b".repeat(64);
+
+        assert!(pictures.finish_picture(sha256.clone(), &output));
+        assert!(!pictures.failed.contains(&sha256));
+    }
 
     #[test]
     fn a_map_whose_picture_waits_its_turn_counts_as_drawn_under_every_name_of_its_bytes() {

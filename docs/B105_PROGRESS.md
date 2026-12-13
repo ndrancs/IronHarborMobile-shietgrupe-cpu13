@@ -541,3 +541,26 @@ Updated: 2026-12-13
   The upstream changes are not integrated yet; preserve the centralized
   storage path, map catalog scanner, native HUD dispatch and Android packed
   snapshot fallback during that merge.
+
+## B105 implementation update ? 2026-12-13
+
+- Watch Guard and GitHub verified validation-only run `49113056669` succeeded on
+  commit `2836ca0208152b7beda7f4f43f8da49f754ff9ff`: the focused
+  `vera20k-map` regression (including the `mod_dir.clone()` ownership fix),
+  Android launcher JVM tests, ARM64 game standard/perf preflights, ARM64 mappic,
+  and host standard/perf preflights passed. APK packaging was disabled.
+- Integrated fetched upstream `main` at
+  `901533b3579267549b8f5187f4993a2d651a27eb`. The merge includes 241 changed
+  paths. Conflict resolutions preserve the mod-folder music lookup, map image
+  fallback behavior, diagnostics, centralized `Documents/RA2Harbor` paths,
+  Android launcher settings hooks, and Android packed-snapshot fallback. The
+  map catalog ownership fix and loose/MIX catalog tests remain in the merged
+  source. Static checks (`git diff --check`, group inventory, CI matrix) pass.
+- Upstream merge focused CI is still required before treating the integration
+  as validated. Then run the full mandatory B105 regression and signed ARM64
+  testing-candidate workflow. Do not publish until all gates and APK identity,
+  certificate and checksum verification pass.
+- Remaining product gaps: prototype `HOLD` has no distinct supported engine
+  action and must not be fabricated; no Android device is attached for rail,
+  cloak or diagnostic-sharing verification. Continue investigation and test
+  these on-device before B105 completion.
