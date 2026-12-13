@@ -110,10 +110,10 @@ Updated: 2026-12-12
 
 ## B105 continuation: map ownership, SKEYS rail, and current upstream
 
-- Fetched the latest upstream `main` at `a24ce6dde87779227328fe9611254117718c060f`.
-  Integration is in progress in this worktree; it is not yet committed or
+- Fetched the latest upstream `main` at `a24ce6dde87779227328fe9611254117718c060f`
+  and integrated it in merge commit `b0b6ccabb1`. This source is not yet
   CI-validated. The existing IronHarbor GameRoot chooser, UserDataRoot adoption,
-  HUD actions, and touch path are being preserved during conflict resolution.
+  HUD actions, and touch path were preserved during conflict resolution.
 - The reported map compile error was fixed in commit `87c165cf28` by cloning
   the mod directory at the ownership boundary. Its scenario-source regression
   still needs a focused CI run; no map test result is claimed for this update.
@@ -134,7 +134,8 @@ Updated: 2026-12-12
   user data. Rust regressions cover missing shared roots, rejection of a
   private-files pointer, and backward-compatible `VERA.INI` migration into
   `Config/` without removing or overwriting profiles. These tests are included
-  in the existing util regression group and still require GitHub Actions.
+  in the existing util regression group and still require GitHub Actions; they
+  are part of merge commit `b0b6ccabb1`.
 - Workflow `49101717130` is still assigned to the existing Watch Guard watcher
   for its original source SHA. No status query or duplicate workflow has been
   issued while that watcher is active. Its result must be reconciled before a
