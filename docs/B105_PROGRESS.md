@@ -479,3 +479,7 @@ Updated: 2026-12-12
   `git diff --check`, group inventory validation, and Android CI matrix
   validation pass; no local build was run. Run another focused app-input/JVM/
   native-preflight validation before integrating the remaining upstream delta.
+- Commit `7e57cecc5c336adcac014cfdb0b5d46c6eb61bd7` applies the correction.
+  Validation-only run `49111783847` targets that SHA for both app-input groups,
+  launcher JVM tests and native compile preflights. The run is registered with
+  the healthy Watch Guard supervisor as queued; APK packaging is disabled.
