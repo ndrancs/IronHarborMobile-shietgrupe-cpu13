@@ -368,5 +368,7 @@ Updated: 2026-12-12
   path, so they could not be armed from the floating HUD. Reordered dispatch
   so default modifier actions are handled before the missing-key warning, and
   retained explicit custom key bindings. Focused mapping assertions were
-  added. The regression inventory and `git diff --check` pass; Android JVM
-  validation is pending because both registered CI runs are still active.
+  added. The regression inventory and `git diff --check` pass. Workflow
+  `49108425184` is registered with Watch Guard for Android JVM tests and the
+  app-input touch group at source `af6705c02a3437e85bd969e0263f394c5b79311c`;
+  it is test-only and will not package an APK.
