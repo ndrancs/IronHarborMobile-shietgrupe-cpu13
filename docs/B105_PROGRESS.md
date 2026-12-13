@@ -698,3 +698,9 @@ Updated: 2026-12-13
 - Watch Guard reported terminal completion for run `49122385978`; one GitHub snapshot confirms success on exact source `71027f4361041de5ca374f467f06963f34aecfa0` with all 10 jobs completed successfully.
 - Android launcher JVM tests passed, including the new `HOLD` token/order/disabled-dispatch assertions, and both app-input groups plus app-leaf standard/performance regression groups passed. Native compile preflight and APK packaging were intentionally skipped by this test-only run.
 - The terminal event was acknowledged after consuming the results. The corrected WOL package validation run `49123078002` remains active; full candidate validation still waits for its terminal success.
+
+## Corrected WOL filter gate passed - 2026-12-13
+
+- One authoritative GitHub snapshot confirms run `49123078002` completed successfully on exact source SHA `d45aa8860481210f5320819e7e299741a9025b88`. Android launcher JVM tests and the `vera20k-app-online` WOL regression group both passed; native compilation and APK packaging were skipped as intended.
+- The current feature head `753610b781984ec707dd47408c967a6d72c3ff2a` differs only by documentation commits after that validation, so the WOL source is unchanged. The other targeted groups and shortcut rail tests have their passing results recorded above.
+- Watch Guard's installed supervisor and registry are rooted at `C:\Users\justi\.local\share\opencode`; the project instruction for this session is E: only. No access or write was made to that C: state. This prevents the required locked registry reconciliation/registration here. Do not dispatch the full candidate until Watch Guard registration can be performed within the E-only constraint.
