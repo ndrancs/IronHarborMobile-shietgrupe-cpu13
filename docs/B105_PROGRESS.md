@@ -723,3 +723,12 @@ Updated: 2026-12-13
 - Downloaded the published APK and manifest to E: and verified the APK bytes against the manifest SHA-256: `6fe0d5a9890448bbe55392d93b0e1a99515b2b1ae8b850bfab867da4c2b95f25`.
 - `aapt dump badging` reports package `org.ironharbor.mobile`, version `0.5.0`, versionCode `316`. `apksigner verify --print-certs` reports the official certificate SHA-256 `7440ad6a732f410f570b55b8d7e0138b0a9ab318ce5553afc02e8e0527ce1711`. Manifest source matches the workflow SHA and identifies a signed release with runtime-opt-in performance recording.
 - The candidate is ready for owner/device testing. Do not promote to official until the owner approves. Device-specific cloak, HUD/touch and diagnostic share delivery checks remain outstanding; `HOLD` is still a disabled placeholder pending a supported action mapping.
+
+## Shortcut rail toggle candidate verified - 2026-12-14
+
+- The native shortcut-rail enable control is promoted to a high-visibility Switch at the top of the Floating HUD settings, with a stable accessibility label and default-off persisted preference. Commit `772ddc679f29d582a6222a3dcf3325d7556e6558`.
+- Focused test-only run `49138691667` passed Android launcher JVM tests and the `vera20k-app-leaf` regression on the exact source commit.
+- Signed release candidate run `49140929030` passed the Android launcher suite, full regression matrix, native compile preflights, ARM64 game and map libraries, and package verification. Watcher receipt and bridge callback were accepted.
+- The testing prerelease APK was downloaded and read back from GitHub. Manifest source SHA is `772ddc679f29d582a6222a3dcf3325d7556e6558`; upstream SHA is `e8ade404c02edce089431ea1a6f646b48b8debc7`; package is `org.ironharbor.mobile`, version `0.5.0`, versionCode `317`, label `B105-SHORTCUT-RAIL-VISIBILITY`.
+- APK SHA-256 is `c9a1116742bf6cf87c9790526715d2164afea5487d8d5b7b00390064eb1fd7fb`, matching both the downloaded manifest and GitHub asset digest. `apksigner` confirms the official release certificate SHA-256 `7440ad6a732f410f570b55b8d7e0138b0a9ab318ce5553afc02e8e0527ce1711`.
+- This is a testing-only candidate. Owner/device confirmation of toggle visibility remains outstanding; no official release promotion was performed.
