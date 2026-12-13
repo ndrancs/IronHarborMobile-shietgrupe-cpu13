@@ -607,3 +607,9 @@ Updated: 2026-12-13
 - Watch Guard emitted terminal `completed` for run `49118707929`; its event lacked the workflow conclusion, so GitHub was queried once. GitHub confirms success on exact source SHA `c832ee0f5af36b90f096f4f17fa84b143a94d019` with no failed jobs.
 - The corrected `vera20k-app-leaf` tests passed along with the selected map/audio/UI groups, Android launcher JVM suite, and host/ARM64 compile preflights. The test-only workflow packaged no APK. The Watch Guard record was reconciled with the authoritative `success` conclusion and its consumed event acknowledged.
 - Next gate: full mandatory regression matrix, ARM64 native build, signed APK packaging, identity/signature/checksum validation, and testing-only publication. Current Android `versionCode` is 316, the next available code already present in this branch. No official or nightly promotion is authorized. Physical-device cloak, diagnostics and rail validation remains outstanding; `HOLD` action semantics await owner clarification.
+
+
+## Testing candidate baseline check - 2026-12-13
+
+- The current `testing` release manifest is B105 version `0.4.9`, versionCode `314`, source `32e5fe5c5a29caa8eeaeee18a4db730e929c8ebb`, package `org.ironharbor.mobile`, signed by certificate SHA-256 `7440ad6a732f410f570b55b8d7e0138b0a9ab318ce5553afc02e8e0527ce1711`, APK SHA-256 `91e7fd90a2bb65e29b040816dae1e20277bfa968d129f00bfa315a85377ba775`.
+- This branch's current Android versionCode is `316`, so the next candidate is newer than the published testing candidate. Dispatch the full release workflow on the validated feature branch; its publication gate targets only the fixed `testing` prerelease. Leave `nightly` and official releases unchanged.
