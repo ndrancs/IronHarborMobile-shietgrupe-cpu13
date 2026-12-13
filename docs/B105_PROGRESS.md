@@ -659,3 +659,8 @@ Updated: 2026-12-13
 
 - Added the prototype's required `HOLD` token to the native shortcut catalog, ordered immediately before `STOP`, included in default visibility/order persistence, and rendered as a disabled tile because the current engine has no supported HOLD command. No key or command was fabricated. Existing shortcuts and their dispatch paths are unchanged.
 - Added JVM assertions for the token, disabled dispatch state, default visibility and ordering. Android JVM execution is pending the next focused GitHub Actions validation; no local Gradle build was run. The owner's intended HOLD action remains unresolved.
+
+## Original B105 candidate validation terminal result - 2026-12-13
+
+- Run `49119407852` completed with failure on source `c641970be204730e95f5e3383f8888e688c6164e`; GitHub reports all 42 jobs terminal. Failed groups were the four already diagnosed: stale `sim-world`/`sim-bridge` filter owners, stale `radio::contacts` owner in `sim-p-s`, and missing `SimHost` import in root app tests. No new failure category appeared. Its Watch Guard terminal event was reconciled with GitHub's failure result and acknowledged after consuming the failed-group artifacts.
+- The corrected inventory, radio owner and app test import are in subsequent feature commits; do not use this failed run as B105 release evidence or publish its artifact.
