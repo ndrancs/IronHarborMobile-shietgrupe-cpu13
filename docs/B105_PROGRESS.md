@@ -533,3 +533,11 @@ Updated: 2026-12-12
 - No ADB devices are currently attached, so the rail, diagnostics sharing and
   cloak rendering still need physical-device validation before a B105
   candidate can be considered owner-tested.
+- Fetched current upstream `main` at
+  `901533b3579267549b8f5187f4993a2d651a27eb`. It is 37 commits beyond the
+  shared base `a24ce6dde87779227328fe9611254117718c060f`; only six commits are
+  newer than the previously audited `aaa0f2e2` head. Thirteen paths overlap
+  branch changes, including Android JNI and renderer/app presentation files.
+  The upstream changes are not integrated yet; preserve the centralized
+  storage path, map catalog scanner, native HUD dispatch and Android packed
+  snapshot fallback during that merge.
