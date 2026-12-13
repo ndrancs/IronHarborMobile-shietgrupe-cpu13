@@ -627,3 +627,8 @@ Updated: 2026-12-13
 - Updated the navigation and sparse world-layout filters to `vera20k-sim-runtime` with `dev-overlays,test-support,tests-sim-world-t-z`; the collapsed bridge-deck filter to `vera20k-sim-runtime` with `dev-overlays,test-support,tests-sim-world-a-b`; and follow-up tests to `vera20k-sim-runtime` with `dev-overlays,test-support,tests-sim-world-c-o`. These features match the current test module `cfg` owners.
 - Local lightweight checks passed: `python -m tools.android_ci_matrix validate` (80 unique filters plus 1 exact ignored test in 33 configurations), `python -m tools.group_tests check`, and `git diff --check`. No Rust compilation ran locally.
 - The corrected runtime and bridge package configurations still require focused GitHub Actions validation before another full candidate run. Run `49119407852` remains registered in Watch Guard; its healthy independent jobs must be allowed to finish. No duplicate full workflow is authorized.
+
+## Corrected simulation filter validation dispatched - 2026-12-13
+
+- Run `49120371629` was dispatched against the isolated validation ref `ci/b105-regression-inventory-validation` at source SHA `4869a91ef987701548ac838d1c5b6642cafd4d31`. It targets `vera20k-sim-runtime` and `vera20k-sim-bridge`, uses `validation_only=true`, and cannot package or publish an APK.
+- The run is registered as `queued` in the existing Watch Guard registry with its exact run ID and commit. The supervisor is healthy and recognizes the queued record. Consume its terminal Watch Guard event before deciding whether the corrected matrix is ready for a new full candidate run.
