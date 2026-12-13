@@ -646,3 +646,11 @@ Updated: 2026-12-13
 - The original full run's `vera20k` app regression artifact exposed `E0433` at `src/app/frame.rs`: `SimHost` was no longer in scope in the root crate's `tests_app` module after the workspace extraction. Added the test-module import from `app::match_runtime::sim_host`.
 - Revalidated inventory locally: `python -m tools.group_tests check`, `python -m tools.android_ci_matrix validate` (80 unique filters, 1 ignored test, 34 configurations), and `git diff --check` all pass. No Rust build ran locally.
 - These two corrections require focused GitHub Actions validation. The existing runs remain registered and their unaffected jobs are left running; do not dispatch a corrected full candidate until focused validation passes.
+
+## Corrected package ownership and app test compile gate - 2026-12-13
+
+- Focused run `49120371629` ended in failure on exact source `4869a91ef987701548ac838d1c5b6642cafd4d31`. Its only failed group compiled successfully and passed three of four filters; the remaining `radio::contacts` filter was unmatched because that module belongs to `vera20k-sim-world`. The terminal Watch Guard event was reconciled with GitHub's `failure` conclusion and acknowledged after consuming the failed artifact.
+- The original full run's root app artifact showed a single compiler error, `E0433` for missing `SimHost` in `src/app/frame.rs`'s `tests_app` module. Added the test-only import from `crate::app::match_runtime::sim_host`.
+- Reassigned the sparse-radio filter to `vera20k-sim-world` / `test-support,tests-sim-world`. Inventory validation passes with 80 filters plus 1 ignored test across 34 configurations.
+- Corrected focused validation run `49121524716` targets exact source `d959001bb340790253b10e86d587b35be5ec59ce`, packages `vera20k`, `vera20k-sim-world`, `vera20k-sim-runtime`, and `vera20k-sim-bridge`, and disables packaging. It is registered as queued in the existing Watch Guard; its healthy supervisor recognizes the record.
+- The full candidate run `49119407852` was last authoritatively observed in progress with two jobs still active. It remains registered; no duplicate full workflow has been dispatched.
