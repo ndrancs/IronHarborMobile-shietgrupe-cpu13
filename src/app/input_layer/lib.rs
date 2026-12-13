@@ -73,6 +73,8 @@ pub mod app {
 
     pub mod input {
         pub use vera20k_app_leaf::app::input::{hotkeys, sidebar_eva};
+        #[cfg(any(target_os = "android", feature = "test-support"))]
+        pub mod android_hud;
         #[cfg(target_os = "macos")]
         pub use vera20k_app_leaf::app::input::mac_pointer;
 
