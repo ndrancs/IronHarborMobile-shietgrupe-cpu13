@@ -1070,21 +1070,15 @@ mod tests {
 
     #[test]
     fn client_catalog_maps_stored_only_in_mod_mix_are_listed() {
-        let dir = crate::map::source::test_support::TestDirectory::new("scenario-client-mix-map");
-        dir.write("ra2.mix", b"");
+        let dir = crate::assets::asset_manager::test_support::TestDirectory::new(
+            "scenario-client-mix-map",
+        );
+        std::fs::write(dir.path().join("ra2.mix"), b"").unwrap();
         let mod_dir = dir.path().join("Mods/SampleMod");
         std::fs::create_dir_all(mod_dir.join("Resources")).unwrap();
         std::fs::create_dir_all(mod_dir.join("INI")).unwrap();
         let map_bytes = b"[Basic]\nName=Archive Arena\nGameMode=standard\n[Map]\nSize=0,0,50,50\nLocalSize=2,4,46,42\n[Waypoints]\n0=100\n1=200\n";
-        std::fs::write(
-            mod_dir.join("mapsmd01.mix"),
-            crate::asset_tools::verb_mix::write_mix(&[(
-                crate::assets::mix_hash::mix_hash("Maps/ArchiveArena.map"),
-                map_bytes,
-            )])
-            .unwrap(),
-        )
-        .unwrap();
+        dir.write_mix("Mods/SampleMod/mapsmd01.mix", "Maps/ArchiveArena.map", map_bytes);
         std::fs::write(
             mod_dir.join("Resources/ClientDefinitions.ini"),
             "[Settings]\nMPMapsPath=INI/MPMaps.ini\nMapFileExtension=map\n",
