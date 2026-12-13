@@ -458,6 +458,13 @@ Updated: 2026-12-12
   multiplayer UI and Android JNI. It includes online map browsing and Android
   import-completion changes. Integration must preserve B105's mod-folder MIX
   discovery and zero-copy game-folder access.
+- The upstream-side diff removes B105's client-catalog validation for mod maps,
+  both loose and MIX-only mod-map regression cases, and the `Maps/` loose-file
+  discovery/shadowing logic from `src/map/scenario_sources.rs`. Carrying this
+  file from upstream unchanged would reintroduce the map-catalog regression;
+  integrate any new upstream behavior around the B105 scanner and retain its
+  tests. The online-map library change is separate and can be integrated with
+  the preserved mod discovery.
 - Upstream's current `src/ui/main_menu_dialogs/options/shell.rs` removes the
   branch's Android IronHarbor Settings route from Game Controls along with the
   older footer. Reconcile that UI migration while retaining the requested
