@@ -471,6 +471,16 @@ Updated: 2026-12-12
   Options → Game Controls → IronHarbor Settings → Floating HUD path; do not
   accept upstream's removal unchanged. This audit is read-only; merge remains
   pending until the registered validation run is consumed.
+- Upstream also replaces Android's `Documents/RA2Harbor` engine-root adoption
+  and direct GameRoot recovery in `android/lib_main/src/lib.rs` with
+  `internal_data_path()`, and deletes the IronHarbor JNI settings hooks,
+  `nativeConfigPath`, startup-stage capture and clean-exit diagnostic hook.
+  Preserve the shell integration and the separated GameRoot/UserDataRoot
+  contract when resolving this file; do not take that upstream storage change.
+- Upstream removes `separate_packed_snapshot_pass` and its Android policy test
+  from `src/render/gpu.rs`. Keep the Android split snapshot fallback and its
+  evidence while integrating unrelated render changes; dropping it would
+  reinstate the reported opaque-white cloak/submerge failure on Mali.
 
 ## Corrected validation follow-up — 2026-12-13
 
