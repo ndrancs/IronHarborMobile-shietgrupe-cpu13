@@ -445,3 +445,22 @@ Updated: 2026-12-12
   `49111213674` targets that exact SHA with `vera20k-app-input`, launcher JVM
   tests and native compile preflight; it is registered with Watch Guard, whose
   healthy supervisor recognizes it as queued. No APK is packaged.
+
+## Latest upstream delta — 2026-12-13
+
+- The fetched upstream `origin/main` head is
+  `aaa0f2e20454f82bb5845b013af0b5616e29e085`. Relative to merge base
+  `a24ce6dde87779227328fe9611254117718c060f`, this feature branch is 31
+  upstream commits behind (177 branch-only commits); the upstream-side diff
+  spans 208 files. These changes have not yet been integrated.
+- The delta touches the existing map catalog paths (`src/map/scenario_sources.rs`,
+  `src/app/map_library.rs`, `src/app/shell_maps.rs`), rendering, game input,
+  multiplayer UI and Android JNI. It includes online map browsing and Android
+  import-completion changes. Integration must preserve B105's mod-folder MIX
+  discovery and zero-copy game-folder access.
+- Upstream's current `src/ui/main_menu_dialogs/options/shell.rs` removes the
+  branch's Android IronHarbor Settings route from Game Controls along with the
+  older footer. Reconcile that UI migration while retaining the requested
+  Options → Game Controls → IronHarbor Settings → Floating HUD path; do not
+  accept upstream's removal unchanged. This audit is read-only; merge remains
+  pending until the registered validation run is consumed.
