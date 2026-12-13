@@ -140,7 +140,8 @@ Updated: 2026-12-12
   it was outside `Diagnostics/Sessions`, even though crash recovery reads that
   file. The exporter now includes it as `crash/private-except.txt`, with
   contents/manifest entries and a regression assertion in
-  `DiagnosticLogArchivePipelineTest`. Android JVM validation remains pending.
+  `DiagnosticLogArchivePipelineTest`, committed in `9cd0f38d25`. Android JVM
+  validation remains pending.
 - Workflow `49101717130` is still assigned to the existing Watch Guard watcher
   for its original source SHA. No status query or duplicate workflow has been
   issued while that watcher is active. Its result must be reconciled before a
