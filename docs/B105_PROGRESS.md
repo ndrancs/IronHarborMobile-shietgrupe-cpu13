@@ -372,3 +372,28 @@ Updated: 2026-12-12
   `49108425184` is registered with Watch Guard for Android JVM tests and the
   app-input touch group at source `af6705c02a3437e85bd969e0263f394c5b79311c`;
   it is test-only and will not package an APK.
+
+## B105 compile blocker correction — 2026-12-13
+
+- The original `E0382` map regression was already corrected in commit
+  `87c165cf28`: `ModFolder::loose` receives a clone, leaving `mod_dir` for the
+  test asset manager. The map catalog tests for loose `.map`/`.yrm` files and
+  MIX-only maps remain intact. No focused map test has yet passed on the
+  current source revision.
+- Failure logs from validation run `49107278953` exposed two additional
+  compile blockers: the shortcut editor called `reloadTouchHud` through a
+  generic `Activity`, and `GameConfig`'s two `PathsConfig` constructors did
+  not initialize `saved_game_dir` or `migration`. The editor now safely calls
+  the reload hook when hosted by `VeraActivity`; game-root constructors mark
+  the explicitly selected root as saved and leave migration unset (profile
+  loading assigns pending migration after parsing).
+- Static checks pass after these corrections: `git diff --check`, group
+  inventory validation (80 unique filters, one exact ignored test, 31
+  package/feature/group configurations), and Android CI matrix validation.
+  No local builds or tests were run. The corrections still require focused
+  GitHub Actions validation.
+- Current changed files: `TouchHudLayoutEditor.kt`, `src/util/config.rs`, and
+  this progress record. Existing untracked `candidate-verification/` is
+  preserved. Next: commit/push these fixes, run focused JVM + map validation,
+  consume the Watch Guard terminal result, then proceed with remaining B105
+  source objectives and full candidate validation.

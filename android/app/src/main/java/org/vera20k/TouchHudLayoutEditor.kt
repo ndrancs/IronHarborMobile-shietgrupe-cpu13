@@ -304,7 +304,7 @@ internal class TouchHudLayoutEditor(private val activity: Activity) {
                         .getOrNull()?.let { edit.putInt(key, it) }
                 }
                 edit.apply()
-                activity.reloadTouchHud()
+                (activity as? VeraActivity)?.reloadTouchHud()
             }
             .show()
     }
