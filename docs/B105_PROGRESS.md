@@ -593,3 +593,10 @@ Updated: 2026-12-13
 - Its failed-job artifact contained two failing `app::map_picture::` tests. The supposedly valid 1x1 PNG fixture was rejected by the production flat-color guard. Replaced it with a valid varied 2x2 PNG. The queued-failed-hash test exposed that `start_wanted` trusted its caller; it now drops a request already recorded in `failed` before spawning a worker.
 - The existing regression runner correctly counted both failures after the summary-parser fix. Lightweight checks passed again: 5 Python unit tests, group inventory validation, CI matrix validation and `git diff --check`. No local Rust build was run.
 - Commit `606e81b4fb5f5e8271504c50af8ad3083e74722b` contains the map-preview test and guard correction. Run one validation-only workflow for the affected app-leaf regression plus the prior focused groups and native preflights; then continue to full B105 validation.
+
+
+## Corrected map preview validation dispatched - 2026-12-13
+
+- Run `49118707929` targets commit `c832ee0f5af36b90f096f4f17fa84b143a94d019` and is registered with the existing Watch Guard as queued. It reruns the affected app-leaf, map, audio and UI groups plus Android launcher JVM tests and host/ARM64 compile preflights. It is validation-only; no APK is packaged.
+- The prior failure was reconciled from GitHub because Watch Guard still showed `running`; its durable failure event was recorded and acknowledged after the failed app-leaf artifact was consumed. The failed-job log URL timed out, so the app-leaf artifact supplied the two test failures.
+- On terminal completion, consume the Watch Guard event first. If registry status is stale, reconcile once against GitHub. Do not dispatch full candidate validation until this focused gate succeeds.
