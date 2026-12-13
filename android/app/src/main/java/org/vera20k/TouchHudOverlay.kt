@@ -183,13 +183,27 @@ internal class TouchHudOverlay(
                 setStroke((density).toInt().coerceAtLeast(1), preferences.getInt(TouchHudSettings.RAIL_BORDER, 0xFF7C9C7C.toInt()))
             }
         }
-        val header = TextView(activity).apply {
-            text = "SKEYS"
-            gravity = Gravity.CENTER
-            textSize = 10f
-            typeface = Typeface.DEFAULT_BOLD
-            setTextColor(preferences.getInt(TouchHudSettings.RAIL_TEXT_COLOR, 0xFFEDF2EC.toInt()))
+        val header = LinearLayout(activity).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding((6 * density).toInt(), 0, (4 * density).toInt(), 0)
             setBackgroundColor(preferences.getInt(TouchHudSettings.RAIL_HEADER, 0xFF26383A.toInt()))
+            addView(TextView(activity).apply {
+                text = "SKEYS"
+                gravity = Gravity.CENTER_VERTICAL
+                textSize = 10f
+                typeface = Typeface.DEFAULT_BOLD
+                setTextColor(preferences.getInt(TouchHudSettings.RAIL_TEXT_COLOR, 0xFFEDF2EC.toInt()))
+            }, LinearLayout.LayoutParams(0, -1, 1f))
+            addView(TextView(activity).apply {
+                text = "⚙"
+                gravity = Gravity.CENTER
+                textSize = 16f
+                setTextColor(preferences.getInt(TouchHudSettings.RAIL_KEY_COLOR, 0xFFDFBD76.toInt()))
+                isClickable = true
+                contentDescription = "Shortcut rail appearance settings"
+                setOnClickListener { TouchHudLayoutEditor(activity).showShortcutRailSettings() }
+            }, LinearLayout.LayoutParams((28 * density).toInt(), -1))
         }
         val scroller = ScrollView(activity).apply {
             isFillViewport = false
@@ -230,8 +244,34 @@ internal class TouchHudOverlay(
                 })
             }
         scroller.addView(list)
+        val footer = LinearLayout(activity).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER
+            setPadding((4 * density).toInt(), (3 * density).toInt(), (4 * density).toInt(), (3 * density).toInt())
+            setBackgroundColor(preferences.getInt(TouchHudSettings.RAIL_PANEL, 0xFF10191D.toInt()))
+        }
+        listOf("KEYS", "STYLE").forEach { label ->
+            footer.addView(TextView(activity).apply {
+                text = label
+                gravity = Gravity.CENTER
+                textSize = 8f
+                typeface = Typeface.DEFAULT_BOLD
+                setTextColor(preferences.getInt(TouchHudSettings.RAIL_TEXT_COLOR, 0xFFEDF2EC.toInt()))
+                background = GradientDrawable().apply {
+                    cornerRadius = 4 * density
+                    setColor(preferences.getInt(TouchHudSettings.RAIL_TILE, 0xFF293B38.toInt()))
+                    setStroke((density).toInt().coerceAtLeast(1), preferences.getInt(TouchHudSettings.RAIL_BORDER, 0xFF7C9C7C.toInt()))
+                }
+                isClickable = true
+                contentDescription = if (label == "KEYS") "Shortcut visibility and ordering" else "Shortcut rail appearance settings"
+                setOnClickListener { TouchHudLayoutEditor(activity).showShortcutRailSettings() }
+            }, LinearLayout.LayoutParams(0, (25 * density).toInt(), 1f).apply {
+                if (label == "KEYS") rightMargin = (3 * density).toInt() else leftMargin = (3 * density).toInt()
+            })
+        }
         panel.addView(header, LinearLayout.LayoutParams(-1, (30 * density).toInt()))
         panel.addView(scroller, LinearLayout.LayoutParams(-1, 0, 1f))
+        panel.addView(footer, LinearLayout.LayoutParams(-1, (33 * density).toInt()))
         host.addView(panel, FrameLayout.LayoutParams((94 * density).toInt(), -1, Gravity.START))
         val toggle = TextView(activity).apply {
             text = "‹"
