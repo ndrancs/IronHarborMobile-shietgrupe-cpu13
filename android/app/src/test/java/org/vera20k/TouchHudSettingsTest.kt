@@ -315,6 +315,16 @@ class TouchHudSettingsTest {
 
     @Test fun shortcutRailDefaultsOffFiltersAndOrdersOnlyRegisteredCommands() {
         assertFalse(TouchHudSettings.DEFAULT_RAIL_ENABLED)
+        assertFalse(TouchHudSettings.shouldShowRail(
+            enabled = TouchHudSettings.DEFAULT_RAIL_ENABLED,
+            foreground = true,
+            matchVisible = true,
+            controlsVisible = true,
+        ))
+        assertFalse(TouchHudSettings.shouldShowRail(true, false, true, true))
+        assertTrue(TouchHudSettings.shouldShowRail(true, true, true, true))
+        assertTrue(TouchHudSettings.toggleRailCollapsed(false))
+        assertFalse(TouchHudSettings.toggleRailCollapsed(TouchHudSettings.toggleRailCollapsed(false)))
         assertTrue(TouchHudSettings.defaultRailOrder.isNotEmpty())
         assertEquals("FATTACK", TouchHudSettings.shortcutCatalog.first { it.id == "FIRE" }.token)
         assertTrue(listOf("KEY_Q", "KEY_W", "KEY_E", "KEY_R").all { id ->
@@ -325,7 +335,9 @@ class TouchHudSettingsTest {
         assertEquals(setOf("C1", "FIRE"), TouchHudSettings.parseRailIds("C1,FIRE,SET1,UNKNOWN"))
         assertEquals(listOf("FIRE", "C1") + TouchHudSettings.defaultRailOrder.filterNot { it in setOf("FIRE", "C1") },
             TouchHudSettings.parseRailOrder("FIRE,C1,FIRE,UNKNOWN"))
-        assertEquals(1, TouchHudSettings.buttons.first { it.id == "C1" }.groupNumber)
+        (1..10).forEach { group ->
+            assertEquals(group, TouchHudSettings.buttons.first { it.id == "C$group" }.groupNumber)
+        }
         assertEquals(listOf(KeyEvent.KEYCODE_CTRL_LEFT), TouchHudSettings.modifierKeys("FIRE"))
         assertEquals("{\"c\":\"order\",\"order\":\"forceFire\"}", IronHarborHudCommands.direct("FIRE"))
     }

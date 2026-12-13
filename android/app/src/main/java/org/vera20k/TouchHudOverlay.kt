@@ -235,10 +235,12 @@ internal class TouchHudOverlay(
             gravity = Gravity.CENTER
             textSize = 20f
             setTextColor(preferences.getInt(TouchHudSettings.RAIL_KEY_COLOR, 0xFFDFBD76.toInt()))
-            setBackgroundColor(preferences.getInt(TouchHudSettings.RAIL_PANEL, 0xF010191D.toInt()))
+            setBackgroundColor(preferences.getInt(TouchHudSettings.RAIL_PANEL, 0xFF10191D.toInt()))
             isClickable = true
             setOnClickListener {
-                val collapsed = !preferences.getBoolean(TouchHudSettings.RAIL_COLLAPSED, false)
+                val collapsed = TouchHudSettings.toggleRailCollapsed(
+                    preferences.getBoolean(TouchHudSettings.RAIL_COLLAPSED, false),
+                )
                 preferences.edit().putBoolean(TouchHudSettings.RAIL_COLLAPSED, collapsed).apply()
                 updateShortcutRail()
             }
@@ -256,7 +258,11 @@ internal class TouchHudOverlay(
         val collapsed = preferences.getBoolean(TouchHudSettings.RAIL_COLLAPSED, false)
         val enabled = preferences.getBoolean(TouchHudSettings.RAIL_ENABLED, TouchHudSettings.DEFAULT_RAIL_ENABLED)
         host.alpha = TouchHudSettings.clampRailOpacity(preferences.getInt(TouchHudSettings.RAIL_OPACITY, 95)) / 100f
-        host.visibility = if (foreground && matchVisible && controlsVisible && enabled) View.VISIBLE else View.GONE
+        host.visibility = if (TouchHudSettings.shouldShowRail(enabled, foreground, matchVisible, controlsVisible)) {
+            View.VISIBLE
+        } else {
+            View.GONE
+        }
         if (!enabled || collapsed) releaseHeldInputs()
         val width = if (collapsed) (22 * density).toInt() else (116 * density).toInt()
         val insets = overlay.rootWindowInsets
@@ -269,7 +275,7 @@ internal class TouchHudOverlay(
         val safeBottom = safe?.bottom ?: maxOf(insets?.systemWindowInsetBottom ?: 0, legacyCutout?.safeInsetBottom ?: 0)
         val availableHeight = (overlay.height - safeTop - safeBottom).coerceAtLeast(1)
         val height = minOf((availableHeight * 0.72f).toInt(), (560 * density).toInt())
-            .coerceAtLeast((180 * density).toInt()).coerceAtMost(availableHeight)
+            .coerceAtLeast((210 * density).toInt()).coerceAtMost(availableHeight)
         host.layoutParams = (host.layoutParams as? FrameLayout.LayoutParams
             ?: FrameLayout.LayoutParams(width, height)).apply {
             this.width = width

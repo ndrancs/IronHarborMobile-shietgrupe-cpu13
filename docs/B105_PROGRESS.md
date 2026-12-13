@@ -251,10 +251,11 @@ Updated: 2026-12-12
 
 ## B105 resume checkpoint — 2026-12-13
 
-- Fetched `feature/b105-upstream-cloak-diagnostics`; remote head remains
-  `257a3e51886cdab41925059a57e81f011a808f28`. The working branch has six
-  modified tracked files plus the pre-existing untracked
-  `candidate-verification/`; all are preserved.
+- Fetched `feature/b105-upstream-cloak-diagnostics`; remote head was
+  `257a3e51886cdab41925059a57e81f011a808f28` before the native rail commit.
+  Source commit `104234c927155396606d36e00471e1cd4a6795ad` adds the first
+  native rail implementation and was pushed to the same feature branch. The
+  pre-existing untracked `candidate-verification/` remains untouched.
 - `python -m tools.group_tests check` and `git diff --check` both passed on the
   current working changes. No local Android or Rust build was run.
 - The rail editor now scrolls its full settings form on short screens. Settings
@@ -265,12 +266,20 @@ Updated: 2026-12-12
   source catalog or command router. Do not fabricate a new engine action; the
   requested HOLD tile remains unresolved pending confirmation of a real
   supported command mapping.
+- Android launcher JVM workflow `49101717130` is assigned to source SHA
+  `104234c927155396606d36e00471e1cd4a6795ad`, registered with Watch Guard,
+  and has one background shell watcher (session `33460`). Results are pending.
+- One stale-registry reconciliation for map run `49099405120` confirmed
+  source SHA `257a3e51886cdab41925059a57e81f011a808f28`; launcher JVM tests
+  passed, its map regression job was still queued, and native preflight jobs
+  were cancelled when another run on the same ref was dispatched. The map
+  regression has not passed.
 - The focused map regression for the ownership correction is assigned to
   workflow `49099405120` at source SHA
   `257a3e51886cdab41925059a57e81f011a808f28`; it is registered with the
   existing Watch Guard and has one background watcher. Its terminal result
   has not yet been consumed here.
-- Next: complete read-only rail review; run the focused Android JVM tests on
-  Actions for the rail commit; consume the map workflow's terminal result;
+- Next: consume the Android JVM workflow result; rerun map regression after
+  same-ref CI concurrency clears; consume the map workflow's terminal result;
   then continue the remaining upstream, cloak-rendering, diagnostics and
   compatibility work before any signed B105 testing candidate.

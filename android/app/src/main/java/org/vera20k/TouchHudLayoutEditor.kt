@@ -241,7 +241,7 @@ internal class TouchHudLayoutEditor(private val activity: Activity) {
         renderRows()
 
         val colors = linkedMapOf(
-            "Panel" to (TouchHudSettings.RAIL_PANEL to 0xF010191D.toInt()),
+            "Panel" to (TouchHudSettings.RAIL_PANEL to 0xFF10191D.toInt()),
             "Header" to (TouchHudSettings.RAIL_HEADER to 0xFF26383A.toInt()),
             "Key button" to (TouchHudSettings.RAIL_TILE to 0xFF293B38.toInt()),
             "Key text/accent" to (TouchHudSettings.RAIL_KEY_COLOR to 0xFFDFBD76.toInt()),
@@ -264,14 +264,30 @@ internal class TouchHudLayoutEditor(private val activity: Activity) {
             max = 75
             progress = TouchHudSettings.clampRailOpacity(prefs.getInt(TouchHudSettings.RAIL_OPACITY, 95)) - 25
         }
-        content.addView(label("Rail opacity  /  ${opacity.progress + 25}%", 12))
+        val opacityLabel = label("Rail opacity  /  ${opacity.progress + 25}%", 12)
+        content.addView(opacityLabel)
         content.addView(opacity)
+        opacity.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+            override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
+                if (fromUser) opacityLabel.text = "Rail opacity  /  ${progress + 25}%"
+            }
+            override fun onStartTrackingTouch(seekBar: SeekBar?) = Unit
+            override fun onStopTrackingTouch(seekBar: SeekBar?) = Unit
+        })
         val zoom = SeekBar(activity).apply {
             max = 175
             progress = TouchHudSettings.clampRailZoom(prefs.getInt(TouchHudSettings.RAIL_ZOOM, 100)) - 75
         }
-        content.addView(label("Shortcut Key Zoom  /  ${zoom.progress + 75}%", 12))
+        val zoomLabel = label("Shortcut Key Zoom  /  ${zoom.progress + 75}%", 12)
+        content.addView(zoomLabel)
         content.addView(zoom)
+        zoom.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+            override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
+                if (fromUser) zoomLabel.text = "Shortcut Key Zoom  /  ${progress + 75}%"
+            }
+            override fun onStartTrackingTouch(seekBar: SeekBar?) = Unit
+            override fun onStopTrackingTouch(seekBar: SeekBar?) = Unit
+        })
 
         AlertDialog.Builder(activity)
             .setTitle("SKEYS shortcut rail")

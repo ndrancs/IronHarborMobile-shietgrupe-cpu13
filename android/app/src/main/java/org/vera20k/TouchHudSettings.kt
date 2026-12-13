@@ -163,6 +163,9 @@ internal object TouchHudSettings {
     fun encodeRailOrder(ids: List<String>): String = parseRailOrder(ids.joinToString(",")).joinToString(",")
     fun clampRailOpacity(value: Int): Int = value.coerceIn(25, 100)
     fun clampRailZoom(value: Int): Int = value.coerceIn(75, 250)
+    fun toggleRailCollapsed(collapsed: Boolean): Boolean = !collapsed
+    fun shouldShowRail(enabled: Boolean, foreground: Boolean, matchVisible: Boolean, controlsVisible: Boolean): Boolean =
+        enabled && foreground && matchVisible && controlsVisible
     fun railTileHeight(basePx: Int, zoom: Int): Int =
         (basePx.toLong() * clampRailZoom(zoom) / 100).coerceAtLeast(1).toInt()
     data class RailBounds(val left: Int, val top: Int, val width: Int, val height: Int)
