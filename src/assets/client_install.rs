@@ -135,7 +135,8 @@ pub struct ClientTheme {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ClientMap {
-    /// Actual spelling relative to the selected folder, with `/` separators.
+    /// Relative path with `/` separators, either on disk or catalog-provided
+    /// for a map resolved from the selected mod's mounted archives.
     pub file_name: String,
     pub display_name: Option<String>,
     pub game_modes: Vec<String>,
@@ -320,9 +321,19 @@ impl ClientInstall {
                     }
                 }
             }
-            let Some(map_path) = map_path else {
-                rejected_missing += 1;
-                continue;
+            let file_name = if let Some(map_path) = map_path {
+                relative_file_name(root, &map_path)?
+            } else {
+                // Client MPMaps catalogs may name maps stored only in a MIX
+                // archive. Keep the validated logical path so the map source
+                // resolver can look it up after the mod archive stack mounts.
+                let mut logical_name = format!("{name}.{extension}");
+                if path_parts(&logical_name).is_err() {
+                    rejected_missing += 1;
+                    continue;
+                }
+                logical_name = logical_name.replace('\\', "/");
+                logical_name
             };
             let memberships = catalog.value(name, "GameModes");
             let mut game_modes: Vec<String> = Vec::new();
@@ -379,7 +390,7 @@ impl ClientInstall {
                 continue;
             }
             maps.push(ClientMap {
-                file_name: relative_file_name(root, &map_path)?,
+                file_name,
                 display_name: catalog
                     .value(name, "Description")
                     .filter(|text| !text.is_empty())

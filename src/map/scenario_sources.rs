@@ -123,13 +123,33 @@ fn skirmish_scenario_records_in(
                 );
             }
             for map in &client.maps {
-                let Some(ini) = read_map_ini_for_metadata(&root.join(&map.file_name)) else {
-                    unreadable += 1;
-                    continue;
+                let (ini, source) = if let Some(ini) =
+                    read_map_ini_for_metadata(&root.join(&map.file_name))
+                {
+                    (ini, SkirmishScenarioSource::ClientCatalog)
+                } else {
+                    match crate::map::source::load_map_ini_by_name_or_path_with_assets(
+                        ra2_dir,
+                        &map.file_name,
+                        assets,
+                    ) {
+                        Ok(loaded) => {
+                            let source = match loaded.source {
+                                LoadedMapSource::Mix { .. } => SkirmishScenarioSource::ArchiveMap,
+                                LoadedMapSource::Bundled { .. } => SkirmishScenarioSource::Bundled,
+                                _ => SkirmishScenarioSource::ClientCatalog,
+                            };
+                            (loaded.ini, source)
+                        }
+                        Err(_) => {
+                            unreadable += 1;
+                            continue;
+                        }
+                    }
                 };
                 let mut record = SkirmishScenarioRecord::concrete_from_ini(
                     records.len(),
-                    SkirmishScenarioSource::ClientCatalog,
+                    source,
                     &map.file_name,
                     &ini,
                 );
@@ -187,6 +207,11 @@ fn skirmish_scenario_records_in(
                 client.maps.len(),
                 unreadable
             );
+            // Keep the client catalog authoritative for its own entries, while
+            // also exposing loose maps shipped beside it that have no catalog
+            // row. The helper deduplicates catalog paths and honors mod-folder
+            // precedence when a game folder contains a map with the same name.
+            append_loose_map_records(&mut records, &[root], None, assets)?;
             return Ok(records);
         }
     }
@@ -1011,6 +1036,11 @@ mod tests {
         )
         .unwrap();
         std::fs::write(
+            mod_dir.join("Maps/Bonus.yrm"),
+            "[Basic]\nName=Uncatalogued Bonus\nGameMode=standard\n[Map]\nSize=0,0,50,50\nLocalSize=2,4,46,42\n[Waypoints]\n0=100\n1=200\n",
+        )
+        .unwrap();
+        std::fs::write(
             mod_dir.join("INI/MPMaps.ini"),
             "[GameModes]\n0=RedResurrection\n[MultiMaps]\n0=Maps/ModArena\n[Maps/ModArena]\nDescription=Mod Arena\nGameModes=RedResurrection\nMinPlayers=2\nMaxPlayers=4\n",
         )
@@ -1031,9 +1061,65 @@ mod tests {
             .unwrap();
 
         let records = skirmish_scenario_records_in(dir.path(), &mut assets, None, None).unwrap();
-        assert_eq!(records.len(), 1);
+        assert_eq!(records.len(), 2);
         assert_eq!(records[0].display_name, "Mod Arena");
         assert_eq!(records[0].game_modes, vec!["standard"]);
+        assert_eq!(records[1].file_name, "Maps/Bonus.yrm");
+        assert_eq!(records[1].display_name, "Uncatalogued Bonus");
+    }
+
+    #[test]
+    fn client_catalog_maps_stored_only_in_mod_mix_are_listed() {
+        let dir = crate::map::source::test_support::TestDirectory::new("scenario-client-mix-map");
+        dir.write("ra2.mix", b"");
+        let mod_dir = dir.path().join("Mods/SampleMod");
+        std::fs::create_dir_all(mod_dir.join("Resources")).unwrap();
+        std::fs::create_dir_all(mod_dir.join("INI")).unwrap();
+        let map_bytes = b"[Basic]\nName=Archive Arena\nGameMode=standard\n[Map]\nSize=0,0,50,50\nLocalSize=2,4,46,42\n[Waypoints]\n0=100\n1=200\n";
+        std::fs::write(
+            mod_dir.join("mapsmd01.mix"),
+            crate::asset_tools::verb_mix::write_mix(&[(
+                crate::assets::mix_hash::mix_hash("Maps/ArchiveArena.map"),
+                map_bytes,
+            )])
+            .unwrap(),
+        )
+        .unwrap();
+        std::fs::write(
+            mod_dir.join("Resources/ClientDefinitions.ini"),
+            "[Settings]\nMPMapsPath=INI/MPMaps.ini\nMapFileExtension=map\n",
+        )
+        .unwrap();
+        std::fs::write(
+            mod_dir.join("INI/MPMaps.ini"),
+            "[GameModes]\n0=RedResurrection\n[MultiMaps]\n0=Maps/ArchiveArena\n[Maps/ArchiveArena]\nDescription=Archive Arena\nGameModes=RedResurrection\nMinPlayers=2\nMaxPlayers=4\n",
+        )
+        .unwrap();
+        std::fs::write(
+            mod_dir.join("MPModesMD.ini"),
+            crate::test_fixture::text("tests/fixtures/ini/mpmodesmd_stock_contract.ini"),
+        )
+        .unwrap();
+
+        let mod_folder = crate::util::mod_package::ModFolder::loose(mod_dir);
+        let resources = crate::assets::asset_manager::mod_resources(
+            &mod_folder,
+            &vera20k_assets::assets::mod_definition::ModDefinition::default(),
+            &crate::util::ini_roots::IniRootConfig::default(),
+        )
+        .unwrap();
+        let mut assets = AssetManager::from_loose_root_for_test(dir.path())
+            .with_resource_config(&resources)
+            .unwrap();
+        assets.load_nested("mapsmd01.mix").unwrap();
+
+        let records = skirmish_scenario_records_in(dir.path(), &mut assets, None, None).unwrap();
+        let [record] = records.as_slice() else {
+            panic!("expected the catalog's archived map, got {records:?}");
+        };
+        assert_eq!(record.source, SkirmishScenarioSource::ArchiveMap);
+        assert_eq!(record.file_name, "Maps/ArchiveArena.map");
+        assert_eq!(record.display_name, "Archive Arena");
     }
 
     #[test]
