@@ -230,3 +230,7 @@ Updated: 2026-12-12
   an unverified candidate. Continue from the current branch head after checking
   the local worktree and Watch Guard registry; do not overwrite concurrent
   Codex changes or create duplicate watchers.
+- Commit `87c165cf28` fixes the reported `E0382` by cloning the selected mod
+  path before `ModFolder::loose` consumes it, retaining the original path for
+  the test asset manager. The focused map regression has not yet been rerun on
+  this fix; APK validation and the shortcut-rail implementation remain pending.
