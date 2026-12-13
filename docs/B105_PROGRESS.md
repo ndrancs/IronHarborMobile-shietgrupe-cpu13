@@ -334,15 +334,18 @@ Updated: 2026-12-12
 
 ## B105 diagnostics follow-up — 2026-12-13
 
-- Expanded IHLOGS coverage for engine logs and crash reports under the private
-  recovery root, including session-only crash reports in the manifest status.
-  Added regression assertions for the generated and saved ZIP contents.
+- Commit `ee37f95eaf88a4d863af60352e6e003ca3093c68` (pushed to the feature
+  branch) expands IHLOGS coverage for private-root engine logs, crash reports
+  and session-only crash status. It also fixes the new regression test's
+  `ExportBundle` field name and asserts generated/saved ZIP contents.
 - `git diff --check`, `python -B -m tools.group_tests check`, and
   `python -B -m tools.android_ci_matrix validate` pass. The focused Android
-  JVM test has not run yet; use GitHub Actions after the already-registered
-  same-ref workflow finishes.
-- Remaining: consume that workflow's Watch Guard terminal event, run the
-  focused JVM/map regressions for this source, validate the B105 source and
-  signed testing candidate, and finish the cloak/device investigation. No
-  device is connected; do not claim visual cloak validation or publish an
-  unverified APK.
+  JVM test has not run yet. Focused workflow `49107278953` was dispatched at
+  this commit on `validation/b105-ee37f95` for Android JVM tests, the
+  `vera20k-map` group, and native compile preflights (`validation_only`; no
+  APK packaging). Its run ID is registered with the existing healthy Watch
+  Guard supervisor. Consume its terminal result through Watch Guard.
+- Remaining: finish focused CI, validate the full B105 source and signed
+  testing candidate, and continue the cloak/device investigation. No device is
+  connected; do not claim visual cloak validation or publish an unverified
+  APK.
