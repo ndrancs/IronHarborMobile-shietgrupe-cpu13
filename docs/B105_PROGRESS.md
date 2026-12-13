@@ -716,3 +716,10 @@ Updated: 2026-12-13
 - Run `49129537420` completed successfully on source SHA `a8c142b1d7a06778b3d8f142f69781b7d95b964e`. Android launcher JVM tests passed with the rail settings controls; the `vera20k-app-leaf` regression group also passed. ARM64 compilation and APK packaging were skipped by `test_only=true`.
 - The Watch Guard terminal event was reconciled against GitHub's successful conclusion and acknowledged through its supported `ack` command. The existing supervisor remained healthy.
 - The exact B105 candidate source has not yet been built. Full regression validation, signed ARM64 packaging, artifact verification and testing publication remain outstanding.
+
+## B105 signed testing candidate published and verified - 2026-12-14
+
+- Full candidate workflow `49131061751` completed successfully on source SHA `6c9795eddd6334f1ee733f590a18833fd3092b04`. Android launcher JVM tests, the full grouped Rust regression matrix, all five native compile preflights, and both ARM64 native libraries passed. The package job succeeded and published to the `testing` prerelease only.
+- Downloaded the published APK and manifest to E: and verified the APK bytes against the manifest SHA-256: `6fe0d5a9890448bbe55392d93b0e1a99515b2b1ae8b850bfab867da4c2b95f25`.
+- `aapt dump badging` reports package `org.ironharbor.mobile`, version `0.5.0`, versionCode `316`. `apksigner verify --print-certs` reports the official certificate SHA-256 `7440ad6a732f410f570b55b8d7e0138b0a9ab318ce5553afc02e8e0527ce1711`. Manifest source matches the workflow SHA and identifies a signed release with runtime-opt-in performance recording.
+- The candidate is ready for owner/device testing. Do not promote to official until the owner approves. Device-specific cloak, HUD/touch and diagnostic share delivery checks remain outstanding; `HOLD` is still a disabled placeholder pending a supported action mapping.
