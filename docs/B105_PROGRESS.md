@@ -394,9 +394,8 @@ Updated: 2026-12-12
   GitHub Actions validation.
 - Current changed files: `TouchHudLayoutEditor.kt`, `src/util/config.rs`, and
   this progress record. Existing untracked `candidate-verification/` is
-  preserved. Next: commit/push these fixes, run focused JVM + map validation,
-  consume the Watch Guard terminal result, then proceed with remaining B105
-  source objectives and full candidate validation.
+  preserved. These changes were subsequently committed and pushed as
+  `85bea939d5`; see the following focused-validation checkpoint for the run ID.
 
 ## Focused validation dispatch — 2026-12-13
 
