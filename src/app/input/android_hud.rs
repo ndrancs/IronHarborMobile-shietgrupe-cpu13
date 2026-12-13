@@ -54,12 +54,6 @@ pub(crate) fn take_hud_command() -> Option<String> {
     }
 }
 
-pub(crate) fn gestures(state: &crate::app::AppState) -> bool {
-    external_hud_active()
-        && *state.frontend.chrome.screen() == crate::ui::game_screen::GameScreen::InGame
-        && !state.match_state.menus.in_game_menu().is_open()
-}
-
 /// Queue a C1..C10 tap/hold. Returns `None` if the queue cannot accept it.
 pub fn push_control_group(group: i32, held: bool) -> Option<bool> {
     let mut queue = QUEUE.lock().ok()?;

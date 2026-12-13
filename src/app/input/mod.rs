@@ -10,6 +10,13 @@
 pub mod android_hud;
 
 #[cfg(target_os = "android")]
+pub(crate) fn android_hud_gestures(state: &crate::app::AppState) -> bool {
+    android_hud::external_hud_active()
+        && *state.frontend.chrome.screen() == crate::ui::game_screen::GameScreen::InGame
+        && !state.match_state.menus.in_game_menu().is_open()
+}
+
+#[cfg(target_os = "android")]
 pub use vera20k_app_input::app::input::{android_back, android_mouse, android_stylus};
 #[cfg(any(
     target_os = "android",
