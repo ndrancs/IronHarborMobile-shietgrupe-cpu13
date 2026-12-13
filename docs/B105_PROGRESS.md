@@ -613,3 +613,10 @@ Updated: 2026-12-13
 
 - The current `testing` release manifest is B105 version `0.4.9`, versionCode `314`, source `32e5fe5c5a29caa8eeaeee18a4db730e929c8ebb`, package `org.ironharbor.mobile`, signed by certificate SHA-256 `7440ad6a732f410f570b55b8d7e0138b0a9ab318ce5553afc02e8e0527ce1711`, APK SHA-256 `91e7fd90a2bb65e29b040816dae1e20277bfa968d129f00bfa315a85377ba775`.
 - This branch's current Android versionCode is `316`, so the next candidate is newer than the published testing candidate. Dispatch the full release workflow on the validated feature branch; its publication gate targets only the fixed `testing` prerelease. Leave `nightly` and official releases unchanged.
+
+
+## Full B105 release candidate workflow dispatched - 2026-12-13
+
+- Full workflow `49119407852` targets commit `c641970be204730e95f5e3383f8888e688c6164e`. It runs the complete regression matrix, ARM64 native compilation, official release signing and identity checks, and publishes only to the fixed `testing` prerelease. The existing `testing` APK (versionCode 314) remains the rollback copy; this branch builds versionCode 316. `nightly` and official releases are not part of this workflow.
+- Run `49119407852` is registered with the existing AndroidDevSkill Watch Guard. Do not manually poll Actions; consume its terminal event, verify the manifest and published APK identity/signature/SHA-256, and record completion before reporting a candidate.
+- The B105 objective remains active after testing publication: physical-device verification for cloak rendering, diagnostics sharing and HUD behavior is not complete; `HOLD` still needs the owner's mapping decision.
