@@ -743,9 +743,8 @@ impl LauncherOptionsLayout {
         }
         if category == Category::GameControls {
             // One row of buttons the size of Check for Updates ends the page:
-            // the Esc menu's Set Window Size under its caption, then the
-            // dialogs gamemd's Game Controls opens. Keyboard is here only
-            // while the sidebar has no row for it.
+            // Set Window Size, Keyboard and Sound links, plus the Android
+            // IronHarbor settings entry.
             let top = end + 3;
             if HAS_SET_WINDOW_SIZE {
                 let caption = Control::Label(PageLabel::Localized(SET_WINDOW_SIZE_LABEL));
@@ -753,7 +752,7 @@ impl LauncherOptionsLayout {
             }
             let row = [
                 (HAS_SET_WINDOW_SIZE, LauncherButton::SetWindowSize),
-                (keyboard, LauncherButton::InGameKeyboard),
+                (true, LauncherButton::InGameKeyboard),
                 (true, LauncherButton::InGameSound),
                 (cfg!(target_os = "android"), LauncherButton::IronHarborSettings),
             ];

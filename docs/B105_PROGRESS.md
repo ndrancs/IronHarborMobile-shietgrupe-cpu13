@@ -420,3 +420,23 @@ Updated: 2026-12-12
   preflight, verify map and input test execution, continue upstream/rendering/
   diagnostics and device investigations, then run full mandatory release
   validation and publish a signed testing candidate only if every gate passes.
+
+## Focused validation failure and correction — 2026-12-13
+
+- Watch Guard marked run `49109810379` failed on source
+  `85bea939d59f879e18bd40d30ef030ec3f249de0`. The native host-standard log
+  identifies `E0425` at `src/ui/main_menu_dialogs/options/shell.rs:756`: the
+  Game Controls footer used an out-of-scope `keyboard` variable. The existing
+  layout tests require the Keyboard link in that row for all pause-menu
+  templates, so the visibility predicate is now explicitly `true`. The
+  comment describes the actual footer contents. Android launcher JVM tests
+  and the `vera20k-map` regression group passed on that SHA. Both app-input
+  groups and all native compile preflights failed; the host-standard log shows
+  the same source compile error. Several other failed-job log downloads timed
+  out at GitHub's log receiver.
+- `git diff --check`, group inventory validation (80 filters, one exact
+  ignored test, 31 configurations), and Android CI matrix validation pass
+  after this correction. No local build was run. Dispatch one corrected
+  validation-only run for app-input and native preflight; retain the passing
+  map result as evidence for commit `85bea939d5` and preserve all map catalog
+  changes and existing HUD controls.
