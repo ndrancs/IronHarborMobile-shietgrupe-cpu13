@@ -440,3 +440,8 @@ Updated: 2026-12-12
   validation-only run for app-input and native preflight; retain the passing
   map result as evidence for commit `85bea939d5` and preserve all map catalog
   changes and existing HUD controls.
+- Commit `06d9bcd117fbc3ef52664a73a7d993a80fa573e8` applies the Game Controls
+  footer correction. Validation-only workflow
+  `49111213674` targets that exact SHA with `vera20k-app-input`, launcher JVM
+  tests and native compile preflight; it is registered with Watch Guard, whose
+  healthy supervisor recognizes it as queued. No APK is packaged.
