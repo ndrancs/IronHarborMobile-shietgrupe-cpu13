@@ -349,3 +349,14 @@ Updated: 2026-12-12
   testing candidate, and continue the cloak/device investigation. No device is
   connected; do not claim visual cloak validation or publish an unverified
   APK.
+
+## CI event update — 2026-12-13
+
+- Watch Guard output for run `49101717130` confirms the focused map regression
+  group passed on source `104234c927155396606d36e00471e1cd4a6795ad`, including
+  the `vera20k-map` test configuration. Its Android launcher JVM job failed;
+  GitHub reports its logs unavailable until the workflow completes, so the
+  failure cause is not yet known. The workflow remains under the registered
+  Watch Guard entry. Do not infer its overall result from the passing map job.
+- Run `49107278953` remains the targeted validation for commit
+  `ee37f95eaf88a4d863af60352e6e003ca3093c68`; Watch Guard owns its monitoring.
