@@ -522,6 +522,14 @@ Updated: 2026-12-12
   group against the corrected JNI source before continuing the broader B105
   integration.
 - No local build was run. `git diff --check` passed after the JNI cleanup.
-  A corrected focused Actions run is pending dispatch after this change is
-  committed and registered with Watch Guard. No APK has been built or
-  published for B105.
+  Commit `2836ca0208152b7beda7f4f43f8da49f754ff9ff` removes the obsolete JNI
+  path. Validation-only run `49113056669` is registered with Watch Guard for
+  the focused `vera20k-map` group and native compile preflights. APK packaging
+  is disabled; results are pending.
+- The HTML prototype includes `HOLD`, but the current VERA command catalog
+  exposes no distinct Hold action. Do not invent an engine command or bind it
+  to an unrelated key. This token/action mapping remains unresolved while the
+  other registered shortcut commands stay wired to their existing actions.
+- No ADB devices are currently attached, so the rail, diagnostics sharing and
+  cloak rendering still need physical-device validation before a B105
+  candidate can be considered owner-tested.
