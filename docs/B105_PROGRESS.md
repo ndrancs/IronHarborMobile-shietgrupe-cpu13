@@ -668,3 +668,10 @@ Updated: 2026-12-13
 ## Passing B105 areas in terminal run 49119407852
 
 - GitHub job metadata for the terminal run confirms success for the map regression group (`vera20k-map`), Android launcher JVM tests, app-leaf, and all three app-input groups. This verifies the mod/MIX map catalog and the existing Android input/launcher test sets at source `c641970be204730e95f5e3383f8888e688c6164e`; the run still cannot be release evidence because the four diagnosed simulation/root-app groups failed.
+
+## Shortcut rail focused CI dispatched - 2026-12-13
+
+- Rail change commit `71027f4361041de5ca374f467f06963f34aecfa0` adds the prototype `HOLD` token as a disabled rail/settings item, with JVM assertions for visibility, ordering and lack of fabricated dispatch. The owner has not selected an action for HOLD.
+- Test-only run `49122385978` targets that exact commit and the `vera20k-app-leaf` / `vera20k-app-input` regression packages. It runs Android launcher JVM tests and the selected host input regressions, with ARM64 compilation and APK packaging disabled. The run is registered with Watch Guard; its last registry state is `running`.
+- Corrected Rust/app validation run `49121524716` remains registered as `running`; no terminal event is recorded yet. Wait for Watch Guard before retrieving failed-job evidence or starting the full corrected candidate workflow.
+- Current testing APK remains versionCode 314. B105 candidate versionCode 316 has not been rebuilt or published from the corrected source. No official or nightly release has been changed.
