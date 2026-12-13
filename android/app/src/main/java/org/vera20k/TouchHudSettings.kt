@@ -118,7 +118,7 @@ internal object TouchHudSettings {
     // but remain outside key remapping and engine command bindings.
     val buttons: List<Button> = commandButtons.take(4) + groupButtons + commandButtons.drop(4) + setSelectorButtons
     val layoutButtons: List<Button> = buttons + utilityButtons
-    data class Shortcut(val id: String, val token: String)
+    data class Shortcut(val id: String, val token: String, val enabled: Boolean = true)
     private val railKeyActions = listOf(
         Button("KEY_Q", "Q", KeyEvent.KEYCODE_Q),
         Button("KEY_W", "W", KeyEvent.KEYCODE_W),
@@ -145,6 +145,11 @@ internal object TouchHudSettings {
             "KEY_R" -> "R"
             else -> button.groupNumber?.let { "C$it" } ?: button.id
         }) }
+        .toMutableList()
+        .apply {
+            val stopIndex = indexOfFirst { it.id == "STOP" }.takeIf { it >= 0 } ?: size
+            add(stopIndex, Shortcut("HOLD", "HOLD", enabled = false))
+        }
     val defaultRailVisible: Set<String> = shortcutCatalog.mapTo(linkedSetOf()) { it.id }
     val defaultRailOrder: List<String> = shortcutCatalog.map { it.id }
     fun shortcutAction(id: String): Button? = buttons.firstOrNull { it.id == id } ?: railKeyActions.firstOrNull { it.id == id }

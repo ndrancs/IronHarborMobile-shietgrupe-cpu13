@@ -204,7 +204,8 @@ internal class TouchHudOverlay(
             .filter { it in visible }
             .forEach { id ->
                 val item = TouchHudSettings.shortcutCatalog.firstOrNull { it.id == id } ?: return@forEach
-                val action = TouchHudSettings.shortcutAction(id) ?: return@forEach
+                val action = TouchHudSettings.shortcutAction(id)
+                val actionEnabled = item.enabled && action != null
                 val zoom = TouchHudSettings.clampRailZoom(preferences.getInt(TouchHudSettings.RAIL_ZOOM, 100))
                 val tile = TextView(activity).apply {
                     text = item.token
@@ -217,9 +218,11 @@ internal class TouchHudOverlay(
                         setColor(preferences.getInt(TouchHudSettings.RAIL_TILE, 0xFF293B38.toInt()))
                         setStroke((density).toInt().coerceAtLeast(1), preferences.getInt(TouchHudSettings.RAIL_BORDER, 0xFF7C9C7C.toInt()))
                     }
-                    isClickable = true
-                    isFocusable = true
-                    setOnClickListener { activate(action) }
+                    isEnabled = actionEnabled
+                    isClickable = actionEnabled
+                    isFocusable = actionEnabled
+                    alpha = if (actionEnabled) 1f else 0.48f
+                    if (actionEnabled) setOnClickListener { activate(action!!) }
                 }
                 val tileHeight = TouchHudSettings.railTileHeight((27 * density).toInt(), zoom)
                 list.addView(tile, LinearLayout.LayoutParams(-1, tileHeight).apply {

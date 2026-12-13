@@ -3,6 +3,7 @@ package org.vera20k
 import android.view.KeyEvent
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -327,6 +328,13 @@ class TouchHudSettingsTest {
         assertFalse(TouchHudSettings.toggleRailCollapsed(TouchHudSettings.toggleRailCollapsed(false)))
         assertTrue(TouchHudSettings.defaultRailOrder.isNotEmpty())
         assertEquals("FATTACK", TouchHudSettings.shortcutCatalog.first { it.id == "FIRE" }.token)
+        val hold = TouchHudSettings.shortcutCatalog.first { it.id == "HOLD" }
+        assertEquals("HOLD", hold.token)
+        assertFalse(hold.enabled)
+        assertNull(TouchHudSettings.shortcutAction("HOLD"))
+        assertTrue("HOLD" in TouchHudSettings.defaultRailVisible)
+        assertEquals(TouchHudSettings.defaultRailOrder.indexOf("STOP") - 1,
+            TouchHudSettings.defaultRailOrder.indexOf("HOLD"))
         assertTrue(listOf("KEY_Q", "KEY_W", "KEY_E", "KEY_R").all { id ->
             TouchHudSettings.shortcutCatalog.any { it.id == id }
         })

@@ -654,3 +654,8 @@ Updated: 2026-12-13
 - Reassigned the sparse-radio filter to `vera20k-sim-world` / `test-support,tests-sim-world`. Inventory validation passes with 80 filters plus 1 ignored test across 34 configurations.
 - Corrected focused validation run `49121524716` targets exact source `d959001bb3f1eb116b69db7c7ee32dfe15ab521d`, packages `vera20k`, `vera20k-sim-world`, `vera20k-sim-runtime`, and `vera20k-sim-bridge`, and disables packaging. A direct snapshot found it active while Watch Guard remained queued; the registry was reconciled under lock to `running`.
 - The full candidate run `49119407852` was last authoritatively observed in progress with two jobs still active. It remains registered; no duplicate full workflow has been dispatched.
+
+## Shortcut rail HOLD placeholder - 2026-12-13
+
+- Added the prototype's required `HOLD` token to the native shortcut catalog, ordered immediately before `STOP`, included in default visibility/order persistence, and rendered as a disabled tile because the current engine has no supported HOLD command. No key or command was fabricated. Existing shortcuts and their dispatch paths are unchanged.
+- Added JVM assertions for the token, disabled dispatch state, default visibility and ordering. Android JVM execution is pending the next focused GitHub Actions validation; no local Gradle build was run. The owner's intended HOLD action remains unresolved.
