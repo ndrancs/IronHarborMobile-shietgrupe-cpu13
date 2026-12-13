@@ -339,6 +339,11 @@ class TouchHudSettingsTest {
             assertEquals(group, TouchHudSettings.buttons.first { it.id == "C$group" }.groupNumber)
         }
         assertEquals(listOf(KeyEvent.KEYCODE_CTRL_LEFT), TouchHudSettings.modifierKeys("FIRE"))
+        assertEquals(listOf(KeyEvent.KEYCODE_ALT_LEFT), TouchHudSettings.modifierKeys("MOVE"))
+        assertEquals(listOf(KeyEvent.KEYCODE_SHIFT_LEFT), TouchHudSettings.modifierKeys("ADD"))
+        assertTrue(TouchHudSettings.usesHeldModifierAction("MOVE", customKeyCode = null))
+        assertTrue(TouchHudSettings.usesHeldModifierAction("ADD", customKeyCode = KeyEvent.KEYCODE_UNKNOWN))
+        assertFalse(TouchHudSettings.usesHeldModifierAction("MOVE", customKeyCode = KeyEvent.KEYCODE_M))
         assertEquals("{\"c\":\"order\",\"order\":\"forceFire\"}", IronHarborHudCommands.direct("FIRE"))
     }
 

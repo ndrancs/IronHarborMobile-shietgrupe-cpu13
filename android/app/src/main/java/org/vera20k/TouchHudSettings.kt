@@ -208,6 +208,10 @@ internal object TouchHudSettings {
         else -> emptyList()
     }
 
+    fun usesHeldModifierAction(id: String, customKeyCode: Int?): Boolean =
+        modifierKeys(id).isNotEmpty() &&
+            (customKeyCode == null || customKeyCode == KeyEvent.KEYCODE_UNKNOWN)
+
     fun parseVisible(encoded: String?, isStored: Boolean): Set<String> {
         if (!isStored) return defaultVisible
         if (encoded.isNullOrBlank()) return emptySet()

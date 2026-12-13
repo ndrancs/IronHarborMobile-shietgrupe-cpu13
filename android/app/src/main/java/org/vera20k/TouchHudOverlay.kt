@@ -625,14 +625,15 @@ internal class TouchHudOverlay(
                     if (!activity.sendHudControlGroup(action.groupNumber, held = false)) {
                         Toast.makeText(activity, "Control group input is unavailable.", Toast.LENGTH_SHORT).show()
                     }
-                } else if (keyCode == KeyEvent.KEYCODE_UNKNOWN) {
-                    Toast.makeText(activity, "Assign a game key to ${action.label} in HUD settings first.", Toast.LENGTH_SHORT).show()
-                } else if (!preferences.contains("key_${action.id}") &&
-                    TouchHudSettings.modifierKeys(action.id).isNotEmpty()
-                ) {
+                } else if (TouchHudSettings.usesHeldModifierAction(
+                    action.id,
+                    if (preferences.contains("key_${action.id}")) keyCode else null,
+                )) {
                     val held = heldKeys.toggle(action.id, TouchHudSettings.modifierKeys(action.id))
                     if (held) modifierModesHeld.add(action.id) else modifierModesHeld.remove(action.id)
                     buttons[action.id]?.text = modifierButtonLabel(action.id, held)
+                } else if (keyCode == KeyEvent.KEYCODE_UNKNOWN) {
+                    Toast.makeText(activity, "Assign a game key to ${action.label} in HUD settings first.", Toast.LENGTH_SHORT).show()
                 } else {
                     sendKeyStroke(keyCode)
                 }

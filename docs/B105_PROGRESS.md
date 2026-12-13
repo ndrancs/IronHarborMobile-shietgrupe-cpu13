@@ -360,3 +360,13 @@ Updated: 2026-12-12
   Watch Guard entry. Do not infer its overall result from the passing map job.
 - Run `49107278953` remains the targeted validation for commit
   `ee37f95eaf88a4d863af60352e6e003ca3093c68`; Watch Guard owns its monitoring.
+
+## HUD command follow-up — 2026-12-13
+
+- Source review found that Force Move (`MOVE`/ALT) and Add Selection
+  (`ADD`/SHIFT) hit the unknown-key warning before the existing held-modifier
+  path, so they could not be armed from the floating HUD. Reordered dispatch
+  so default modifier actions are handled before the missing-key warning, and
+  retained explicit custom key bindings. Focused mapping assertions were
+  added. The regression inventory and `git diff --check` pass; Android JVM
+  validation is pending because both registered CI runs are still active.
