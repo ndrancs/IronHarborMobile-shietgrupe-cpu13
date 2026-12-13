@@ -681,3 +681,9 @@ Updated: 2026-12-13
 - Focused run `49121524716` completed with one failure on source `d959001bb3f1eb116b69db7c7ee32dfe15ab521d`. The root `vera20k` application regression compiled and passed four filters; `app::shell_wol::login::tests::` was unmatched because WOL login tests now belong to `vera20k-app-online` and feature group `tests-app-online-wol`.
 - Moved that filter to `vera20k-app-online` with `test-support,tests-app-online-wol`. The run's failed Watch Guard event was reconciled with GitHub's failure conclusion and acknowledged after consuming its failed-job log.
 - The corrected inventory passes `python -m tools.group_tests check` and `python -m tools.android_ci_matrix validate` (80 unique filters, 1 exact ignored test, 35 configurations). Validate the online package on GitHub Actions before another full candidate run.
+
+## Renderer, native and diagnostics evidence from run 49119407852
+
+- Terminal GitHub job metadata confirms success for both renderer regression groups, the ignored-render-containing group, all five native compile preflights (including ARM64 standard/performance and mappic), both ARM64 native libraries, and Android launcher JVM tests on source `c641970be204730e95f5e3383f8888e688c6164e`.
+- The launcher suite includes the diagnostic archive/share pipeline tests; this is CI evidence for ZIP packaging and chooser grant construction. It does not verify delivery to an installed recipient app. Renderer CI covers the packed-snapshot fallback code, but no Poco screenshot or device Logcat capture exists here. B105 remains unverified on device.
+- These successful jobs do not make run `49119407852` release-eligible: its four simulation/root-app inventory groups failed as recorded above, so its APK must not be published.
