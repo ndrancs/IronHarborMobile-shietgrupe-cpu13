@@ -397,3 +397,27 @@ Updated: 2026-12-12
   preserved. Next: commit/push these fixes, run focused JVM + map validation,
   consume the Watch Guard terminal result, then proceed with remaining B105
   source objectives and full candidate validation.
+
+## Focused validation dispatch — 2026-12-13
+
+- Commit `85bea939d59f879e18bd40d30ef030ec3f249de0` contains the launcher
+  reload type guard and complete `PathsConfig` initialization. It is pushed to
+  `feature/b105-upstream-cloak-diagnostics`.
+- Failed Android launcher job `151062579023` from run `49108425184` confirms
+  the editor's generic-`Activity` call as the Kotlin compilation failure.
+  Failed input regression jobs `151062579062` and `151062579074` both stopped
+  at the same `PathsConfig` missing-field errors; no input regression filters
+  ran. The corrections are included in `85bea939d5`.
+- Validation-only run `49109810379` targets that exact SHA, the `vera20k-map`
+  and `vera20k-app-input` packages, Android JVM tests, and the workflow's
+  Android compile preflight. The Watch Guard registry contains the run and the
+  installed supervisor reports it as running. No APK packaging or release
+  publication is part of this run.
+- `git diff --check`, `python -B -m tools.group_tests check` (80 unique
+  filters; one exact ignored test; 31 package/feature/group configurations),
+  and `python -B -m tools.android_ci_matrix validate` pass locally. The test
+  binaries themselves have not yet been executed on this source revision.
+- Still required after focused CI: inspect and correct any remaining failed
+  preflight, verify map and input test execution, continue upstream/rendering/
+  diagnostics and device investigations, then run full mandatory release
+  validation and publish a signed testing candidate only if every gate passes.
