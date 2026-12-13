@@ -639,3 +639,10 @@ Updated: 2026-12-13
 - Run `49120371629` has one failed regression job: `vera20k-sim-runtime` with `dev-overlays,test-support,tests-sim-p-s`. Its compile/test failure log is not available until the overall workflow completes. No root cause is claimed; consume the failed-job log after its terminal event and correct it before a new full candidate run.
 - The same authoritative snapshot showed run `49119407852` still in progress with two jobs active and failures in the old world/bridge inventory groups, `sim-p-s`, and the root `vera20k` app regression group. Leave its independent jobs running. Retrieve only failed-job logs once the workflow reaches terminal state.
 - No additional workflow was dispatched, no local build was run, and no APK was published.
+
+## Additional failed-group fixes - 2026-12-13
+
+- Failed artifacts from runs `49119407852` and `49120371629` confirmed that the `sim::radio::contacts::tests::sparse_contacts_avoid_default_allocation_and_roundtrip` filter belongs to `vera20k-sim-world`, whose module is gated by `tests-sim-world`. It was incorrectly assigned to `vera20k-sim-runtime/tests-sim-p-s`; the artifact showed the other three runtime filters passed and only this filter was unmatched. Reassigned it to `vera20k-sim-world` with `test-support,tests-sim-world`.
+- The original full run's `vera20k` app regression artifact exposed `E0433` at `src/app/frame.rs`: `SimHost` was no longer in scope in the root crate's `tests_app` module after the workspace extraction. Added the test-module import from `app::match_runtime::sim_host`.
+- Revalidated inventory locally: `python -m tools.group_tests check`, `python -m tools.android_ci_matrix validate` (80 unique filters, 1 ignored test, 34 configurations), and `git diff --check` all pass. No Rust build ran locally.
+- These two corrections require focused GitHub Actions validation. The existing runs remain registered and their unaffected jobs are left running; do not dispatch a corrected full candidate until focused validation passes.
