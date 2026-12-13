@@ -1128,7 +1128,8 @@ impl OptionsDialogState {
                 let (width, height) = self.launch_window_size;
                 return Cow::Owned(format!("{width}x{height}"));
             }
-            LauncherButton::InGameSound => return Cow::Borrowed(&self.in_game_sound_label),
+            LauncherButton::InGameSound if layout.has_match_tabs() => "GUI:Sound",
+            LauncherButton::InGameSound => "VERA:Themes",
             LauncherButton::IronHarborSettings => return Cow::Borrowed("IronHarbor Settings"),
             LauncherButton::InGameExperimental => Category::Experimental.heading(),
         })

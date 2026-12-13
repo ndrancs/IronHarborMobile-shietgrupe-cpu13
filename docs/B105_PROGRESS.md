@@ -464,3 +464,18 @@ Updated: 2026-12-12
   Options → Game Controls → IronHarbor Settings → Floating HUD path; do not
   accept upstream's removal unchanged. This audit is read-only; merge remains
   pending until the registered validation run is consumed.
+
+## Corrected validation follow-up — 2026-12-13
+
+- Watch Guard completed `49111213674` as failed on SHA
+  `06d9bcd117fbc3ef52664a73a7d993a80fa573e8`. Android launcher JVM tests
+  passed. Both app-input groups and all native compile preflights failed; the
+  host-standard and app-input-d-z logs identify the same `E0609` in
+  `src/ui/main_menu_dialogs/options/shell.rs:1131`, where the branch referenced
+  the removed `OptionsDialogState.in_game_sound_label` field.
+- The sound shortcut now follows upstream's page-aware labels: `GUI:Sound`
+  on match-tab pages and `VERA:Themes` elsewhere. This preserves the in-game
+  Game Controls entry behavior while removing the stale field access.
+  `git diff --check`, group inventory validation, and Android CI matrix
+  validation pass; no local build was run. Run another focused app-input/JVM/
+  native-preflight validation before integrating the remaining upstream delta.
