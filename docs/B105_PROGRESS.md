@@ -582,6 +582,14 @@ Updated: 2026-12-13
 
 ## Corrective validation dispatched ? 2026-12-13
 
-- Fix commit `727e3f651aa3c9ea3292b7f05f0c3caab6777e0c` is pushed to `feature/b105-upstream-cloak-diagnostics`.
+- Fix commit `727e3f651ae4cfaee0899a8750bae98e0421672f` is pushed to `feature/b105-upstream-cloak-diagnostics`.
 - Validation-only workflow `49117766002` was dispatched for the affected map, audio, UI and app-leaf regressions, launcher JVM tests and host/ARM64 compile preflights. It is registered as queued in the existing AndroidDevSkill Watch Guard registry. APK packaging is disabled. Do not poll GitHub Actions; consume the Watch Guard terminal event and then record the verified result.
 - Current device query returned no attached ADB devices. Rail, diagnostic sharing and cloak rendering cannot be physically verified in this session.
+
+
+## Map preview regression follow-up - 2026-12-13
+
+- GitHub Actions run `49117766002` completed with failure on authoritative source SHA `727e3f651ae4cfaee0899a8750bae98e0421672f`. The launcher JVM tests and host/ARM64 compile preflights passed. Only the standard `vera20k-app-leaf` regression job failed; map, audio, UI and performance app-leaf groups passed.
+- Its failed-job artifact contained two failing `app::map_picture::` tests. The supposedly valid 1x1 PNG fixture was rejected by the production flat-color guard. Replaced it with a valid varied 2x2 PNG. The queued-failed-hash test exposed that `start_wanted` trusted its caller; it now drops a request already recorded in `failed` before spawning a worker.
+- The existing regression runner correctly counted both failures after the summary-parser fix. Lightweight checks passed again: 5 Python unit tests, group inventory validation, CI matrix validation and `git diff --check`. No local Rust build was run.
+- Commit `606e81b4fb5f5e8271504c50af8ad3083e74722b` contains the map-preview test and guard correction. Run one validation-only workflow for the affected app-leaf regression plus the prior focused groups and native preflights; then continue to full B105 validation.
