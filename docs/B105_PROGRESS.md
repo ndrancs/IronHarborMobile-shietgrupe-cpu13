@@ -331,3 +331,18 @@ Updated: 2026-12-12
   same-ref CI concurrency clears; consume the map workflow's terminal result;
   then continue the remaining upstream, cloak-rendering, diagnostics and
   compatibility work before any signed B105 testing candidate.
+
+## B105 diagnostics follow-up — 2026-12-13
+
+- Expanded IHLOGS coverage for engine logs and crash reports under the private
+  recovery root, including session-only crash reports in the manifest status.
+  Added regression assertions for the generated and saved ZIP contents.
+- `git diff --check`, `python -B -m tools.group_tests check`, and
+  `python -B -m tools.android_ci_matrix validate` pass. The focused Android
+  JVM test has not run yet; use GitHub Actions after the already-registered
+  same-ref workflow finishes.
+- Remaining: consume that workflow's Watch Guard terminal event, run the
+  focused JVM/map regressions for this source, validate the B105 source and
+  signed testing candidate, and finish the cloak/device investigation. No
+  device is connected; do not claim visual cloak validation or publish an
+  unverified APK.
