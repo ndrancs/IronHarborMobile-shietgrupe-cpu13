@@ -1102,7 +1102,7 @@ mod tests {
             &crate::util::ini_roots::IniRootConfig::default(),
         )
         .unwrap();
-        let mut assets = AssetManager::from_loose_root_for_test(dir.path())
+        let mut assets = AssetManager::from_loose_roots_with_mod_for_test(dir.path(), &mod_dir)
             .with_resource_config(&resources)
             .unwrap();
         assets.load_nested("mapsmd01.mix").unwrap();
