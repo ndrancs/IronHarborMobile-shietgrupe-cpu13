@@ -83,6 +83,9 @@ internal class TouchHudOverlay(
         addButton("kb", "KB", "Open or hide Android soft keyboard") {
             activity.toggleManualKeyboard()
         }
+        addButton("skeys", "SKEYS", "Show or hide the Shortcut Rail") {
+            toggleShortcutRail()
+        }
         TouchHudSettings.buttons.forEach { action ->
             val id = overlayId(action)
             val label = buttonLabel(id, action)
@@ -300,8 +303,9 @@ internal class TouchHudOverlay(
         val host = railHost ?: return
         val collapsed = preferences.getBoolean(TouchHudSettings.RAIL_COLLAPSED, false)
         val enabled = preferences.getBoolean(TouchHudSettings.RAIL_ENABLED, TouchHudSettings.DEFAULT_RAIL_ENABLED)
+        val railVisible = preferences.getBoolean(TouchHudSettings.RAIL_VISIBLE, true)
         host.alpha = TouchHudSettings.clampRailOpacity(preferences.getInt(TouchHudSettings.RAIL_OPACITY, 95)) / 100f
-        host.visibility = if (TouchHudSettings.shouldShowRail(enabled, foreground, matchVisible, controlsVisible)) {
+        host.visibility = if (TouchHudSettings.shouldShowRail(enabled, foreground, matchVisible, controlsVisible, railVisible)) {
             View.VISIBLE
         } else {
             View.GONE
@@ -348,6 +352,12 @@ internal class TouchHudOverlay(
         setVisibility()
     }
 
+    private fun toggleShortcutRail() {
+        val visible = preferences.getBoolean(TouchHudSettings.RAIL_VISIBLE, true)
+        preferences.edit().putBoolean(TouchHudSettings.RAIL_VISIBLE, TouchHudSettings.toggleRailVisible(visible)).apply()
+        updateShortcutRail()
+    }
+
     fun releaseHeldInputs() {
         heldKeys.releaseAll()
         routeModeHeld = false
@@ -384,6 +394,10 @@ internal class TouchHudOverlay(
                 id == "hud" -> View.VISIBLE
                 id == "edit" -> View.VISIBLE
                 id == "kb" -> if (controlsVisible && preferences.getBoolean("hud_kb_visible", true)) View.VISIBLE else View.GONE
+                id == "skeys" -> if (TouchHudSettings.shouldShowRailButton(
+                    preferences.getBoolean(TouchHudSettings.RAIL_ENABLED, TouchHudSettings.DEFAULT_RAIL_ENABLED),
+                    controlsVisible,
+                )) View.VISIBLE else View.GONE
                 controlsVisible && isEnabled(id, active) -> View.VISIBLE
                 else -> View.GONE
             }
@@ -602,6 +616,7 @@ internal class TouchHudOverlay(
         "hud" -> TouchHudSettings.HUD_TOGGLE
         "edit" -> TouchHudSettings.HUD_EDIT
         "kb" -> TouchHudSettings.HUD_KB
+        "skeys" -> TouchHudSettings.HUD_SKEYS
         "type" -> "TYPE"
         else -> when {
             id.startsWith("group-") -> id.removePrefix("group-").toIntOrNull()
@@ -622,6 +637,7 @@ internal class TouchHudOverlay(
 
     private fun buttonLabel(id: String, action: TouchHudSettings.Button): String = when {
         id == "type" -> "T"
+        id == "skeys" -> "SKEYS"
         id == "ATTACK" -> "ATK"
         id == "BOX" -> "ALL"
         action.groupNumber != null -> "C${action.groupNumber}"

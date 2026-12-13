@@ -105,19 +105,33 @@ class TouchHudSettingsTest {
     }
 
     @Test fun inGameEditAndHideControlsArePartOfTheMovableLayout() {
-        assertEquals(listOf(TouchHudSettings.HUD_EDIT, TouchHudSettings.HUD_TOGGLE, TouchHudSettings.HUD_TEXT, TouchHudSettings.HUD_KB),
+        assertEquals(listOf(TouchHudSettings.HUD_EDIT, TouchHudSettings.HUD_TOGGLE, TouchHudSettings.HUD_TEXT, TouchHudSettings.HUD_KB, TouchHudSettings.HUD_SKEYS),
             TouchHudSettings.utilityButtons.map { it.id })
         assertTrue(TouchHudSettings.layoutButtons.any { it.id == TouchHudSettings.HUD_EDIT })
         assertTrue(TouchHudSettings.layoutButtons.any { it.id == TouchHudSettings.HUD_TOGGLE })
         assertTrue(TouchHudSettings.layoutButtons.any { it.id == TouchHudSettings.HUD_TEXT })
         assertTrue(TouchHudSettings.layoutButtons.any { it.id == TouchHudSettings.HUD_KB })
+        assertTrue(TouchHudSettings.layoutButtons.any { it.id == TouchHudSettings.HUD_SKEYS })
         val points = mapOf(
             TouchHudSettings.HUD_EDIT to (0.31f to 0.12f),
             TouchHudSettings.HUD_TOGGLE to (0.73f to 0.88f),
             TouchHudSettings.HUD_TEXT to (0.47f to 0.8f),
             TouchHudSettings.HUD_KB to (0.04f to 0.72f),
+            TouchHudSettings.HUD_SKEYS to (0.04f to 0.62f),
         )
         assertEquals(points, TouchHudSettings.parsePositions(TouchHudSettings.encodePositions(points)))
+    }
+
+    @Test fun floatingShortcutButtonTogglesRailVisibilitySeparatelyFromSettings() {
+        assertEquals("SKEYS", TouchHudSettings.utilityButtons.last().label)
+        assertEquals(0.04f to 0.62f, TouchHudSettings.defaultPosition(TouchHudSettings.HUD_SKEYS))
+        assertFalse(TouchHudSettings.shouldShowRailButton(enabled = false, controlsVisible = true))
+        assertTrue(TouchHudSettings.shouldShowRailButton(enabled = true, controlsVisible = true))
+        assertFalse(TouchHudSettings.shouldShowRailButton(enabled = true, controlsVisible = false))
+        assertFalse(TouchHudSettings.toggleRailVisible(visible = true))
+        assertTrue(TouchHudSettings.toggleRailVisible(visible = false))
+        assertFalse(TouchHudSettings.shouldShowRail(true, true, true, true, railVisible = false))
+        assertTrue(TouchHudSettings.shouldShowRail(true, true, true, true, railVisible = true))
     }
 
     @Test fun textEntryButtonHasSafeDefaultPositionsAndCanBeMoved() {

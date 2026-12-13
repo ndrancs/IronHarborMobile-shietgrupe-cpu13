@@ -60,4 +60,12 @@ class TouchHudLayoutTest {
 
         assertEquals(source, TouchHudLayout.fromSettingsPositions(TouchHudLayout.toSettingsPositions(source)))
     }
+
+    @Test
+    fun floatingShortcutButtonPositionSurvivesPortableLayoutMigration() {
+        val source = mapOf("skeys" to TouchHudPoint(0.04f, 0.62f))
+
+        assertEquals(source, TouchHudLayout.fromSettingsPositions(TouchHudLayout.toSettingsPositions(source)))
+        assertTrue(TouchHudLayout.buttonIds.contains("skeys"))
+    }
 }

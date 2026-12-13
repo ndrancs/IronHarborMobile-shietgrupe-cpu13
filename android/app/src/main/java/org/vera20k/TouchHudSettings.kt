@@ -20,6 +20,7 @@ internal object TouchHudSettings {
     const val HUD_TOGGLE = "HUD_TOGGLE"
     const val HUD_TEXT = "HUD_TEXT"
     const val HUD_KB = "HUD_KB"
+    const val HUD_SKEYS = "HUD_SKEYS"
     const val HUD_EDIT = "HUD_EDIT"
     const val HUD_HIDDEN = "hud_hidden"
     const val SET_ONE = "SET1"
@@ -113,6 +114,7 @@ internal object TouchHudSettings {
         Button(HUD_TOGGLE, "HIDE", 0),
         Button(HUD_TEXT, "TXT", 0),
         Button(HUD_KB, "KB", 0),
+        Button(HUD_SKEYS, "SKEYS", 0),
     )
     // The set selectors participate in visibility/restore alongside actions,
     // but remain outside key remapping and engine command bindings.
@@ -169,8 +171,16 @@ internal object TouchHudSettings {
     fun clampRailOpacity(value: Int): Int = value.coerceIn(25, 100)
     fun clampRailZoom(value: Int): Int = value.coerceIn(75, 250)
     fun toggleRailCollapsed(collapsed: Boolean): Boolean = !collapsed
-    fun shouldShowRail(enabled: Boolean, foreground: Boolean, matchVisible: Boolean, controlsVisible: Boolean): Boolean =
-        enabled && foreground && matchVisible && controlsVisible
+    fun shouldShowRail(
+        enabled: Boolean,
+        foreground: Boolean,
+        matchVisible: Boolean,
+        controlsVisible: Boolean,
+        railVisible: Boolean = true,
+    ): Boolean = enabled && railVisible && foreground && matchVisible && controlsVisible
+    fun shouldShowRailButton(enabled: Boolean, controlsVisible: Boolean): Boolean =
+        enabled && controlsVisible
+    fun toggleRailVisible(visible: Boolean): Boolean = !visible
     fun railTileHeight(basePx: Int, zoom: Int): Int =
         (basePx.toLong() * clampRailZoom(zoom) / 100).coerceAtLeast(1).toInt()
     data class RailBounds(val left: Int, val top: Int, val width: Int, val height: Int)
@@ -268,6 +278,7 @@ internal object TouchHudSettings {
             else -> 0.90f to 0.78f
         }
         if (id == HUD_KB) return 0.04f to 0.72f
+        if (id == HUD_SKEYS) return 0.04f to 0.62f
         if (id == SET_ONE) return 0.48f to 0.06f
         if (id == SET_TWO) return 0.64f to 0.06f
         val button = buttons.firstOrNull { it.id == id } ?: return 0.85f to 0.85f
