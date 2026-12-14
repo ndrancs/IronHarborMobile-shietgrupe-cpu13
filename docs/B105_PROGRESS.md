@@ -778,3 +778,12 @@ Updated: 2026-12-13
 - Reworked rail dragging to use the actual layout margins, preserve an in-progress drag across layout updates, and save the final normalized position. Added a bottom-right two-finger pinch handle with bounded, persisted width/height; tile zoom remains a separate setting. Reduced the default panel width from 116dp to 96dp and default viewport height from 72%/560dp to 60%/480dp while keeping header controls usable.
 - Bumped the HUD layout backup format to v7 for rail dimensions; older versions decode to the default width and automatic height.
 - Candidate metadata is versionCode 323 / `B105-SKEYS-INPUT-RESIZE`. Focused Android and `vera20k-app-input` regression validation is pending.
+
+## Shortcut dispatch and resizable rail candidate verified - 2026-12-14
+
+- Focused validation run `49314706808` passed on source SHA `df9cae1a900578b16686d7c46e771b577e255f7f`; the Android JVM tests and selected `vera20k` regression groups completed successfully.
+- Signed candidate run `49315874276` passed on the same source SHA and published to the `testing` prerelease only.
+- Read back `IronHarborMobile.testing.apk` and `build-manifest.txt`. Manifest package is `org.ironharbor.mobile`, version `0.5.0`, versionCode `323`, build label `B105-SKEYS-INPUT-RESIZE`, and source SHA matches the tested commit.
+- APK SHA-256 `19266eebfc9bbd0d8caf0183e8144dd8131d74dfb8379ddd7131cd8081ae155b` matches the manifest and `SHA256SUMS.txt`. `aapt` confirmed package/version, `apksigner` confirmed the official certificate SHA-256 `7440ad6a732f410f570b55b8d7e0138b0a9ab318ce5553afc02e8e0527ce1711`, and `zipalign -c -P 16 -v 4` passed.
+- Installed over the existing app on the connected Xiaomi device. PackageManager reports versionCode `323`; `LauncherRetail` is the resumed activity and the captured post-launch log window contains no fatal exception.
+- Testing APK: [IronHarborMobile.testing.apk](https://github.com/shietgrupe-cpu13/IronHarborMobile/releases/download/testing/IronHarborMobile.testing.apk). Device verification of shortcut behavior, C1 repeated-tap centering, rail dragging and pinch resize remains with the owner.
