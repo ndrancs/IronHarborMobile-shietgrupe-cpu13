@@ -276,6 +276,8 @@ class TouchHudSettingsTest {
             ),
             railOpacity = 67,
             railZoom = 175,
+            railWidthDp = 132,
+            railHeightDp = 420,
         )
         val decoded = TouchHudSettings.decodeLayoutBackup(encoded)
         assertEquals(setOf("STOP", "C3"), decoded?.visible)
@@ -302,14 +304,21 @@ class TouchHudSettingsTest {
         assertEquals(0xFF6789AB.toInt(), decoded?.railColors?.get(TouchHudSettings.RAIL_BORDER))
         assertEquals(67, decoded?.railOpacity)
         assertEquals(175, decoded?.railZoom)
+        assertEquals(132, decoded?.railWidthDp)
+        assertEquals(420, decoded?.railHeightDp)
         assertEquals(0.9f, decoded?.positions?.get(TouchHudSettings.HUD_TOGGLE)?.second ?: Float.NaN, 0.0001f)
         assertEquals(0.03f, decoded?.positions?.get(TouchHudSettings.HUD_EDIT)?.first ?: Float.NaN, 0.0001f)
         assertEquals(110, decoded?.sizes?.get(TouchHudSettings.HUD_TOGGLE))
-        assertEquals(null, TouchHudSettings.decodeLayoutBackup(encoded.replace("version=6", "version=88")))
+        assertEquals(null, TouchHudSettings.decodeLayoutBackup(encoded.replace("version=7", "version=88")))
         assertEquals(null, TouchHudSettings.decodeLayoutBackup(encoded.replace("scale=120", "scale=999")))
         assertEquals(mapOf("GUARD" to 29), TouchHudSettings.parseKeyBindings("GUARD:29;STOP:0;FIRE:nope;OTHER:41"))
         assertEquals(mapOf("MOVE" to 2), TouchHudSettings.parseControlSets("MOVE:2;STOP:9;C1:1;BAD:nope"))
-        val b5 = encoded.replace("version=6", "version=5").lineSequence()
+        val b6 = encoded.replace("version=7", "version=6").lineSequence()
+            .filterNot { it.startsWith("railWidthDp=") || it.startsWith("railHeightDp=") }.joinToString("\n")
+        val legacySizedRail = TouchHudSettings.decodeLayoutBackup(b6)
+        assertEquals(TouchHudSettings.DEFAULT_RAIL_WIDTH_DP, legacySizedRail?.railWidthDp)
+        assertEquals(0, legacySizedRail?.railHeightDp)
+        val b5 = b6.replace("version=6", "version=5").lineSequence()
             .filterNot { it.startsWith("rail") }.joinToString("\n")
         val legacyRail = TouchHudSettings.decodeLayoutBackup(b5)
         assertFalse(legacyRail?.railEnabled ?: true)
@@ -347,24 +356,35 @@ class TouchHudSettingsTest {
         assertTrue(TouchHudSettings.toggleRailCollapsed(false))
         assertFalse(TouchHudSettings.toggleRailCollapsed(TouchHudSettings.toggleRailCollapsed(false)))
         assertTrue(TouchHudSettings.defaultRailOrder.isNotEmpty())
+        val requiredTokens = (1..10).map { "C$it" }.toSet() +
+            setOf("Q", "W", "E", "R", "T", "FATTACK", "HOLD", "STOP", "GUARD", "DEPLOY", "BASE")
+        assertTrue(requiredTokens.all { token -> TouchHudSettings.shortcutCatalog.any { it.token == token } })
         assertEquals("FATTACK", TouchHudSettings.shortcutCatalog.first { it.id == "FIRE" }.token)
         val hold = TouchHudSettings.shortcutCatalog.first { it.id == "HOLD" }
         assertEquals("HOLD", hold.token)
-        assertFalse(hold.enabled)
-        assertNull(TouchHudSettings.shortcutAction("HOLD"))
+        assertTrue(hold.enabled)
+        assertEquals("HOLD", TouchHudSettings.shortcutAction("HOLD")?.id)
+        assertEquals("{\"c\":\"order\",\"order\":\"stop\"}", IronHarborHudCommands.direct("HOLD"))
         assertTrue("HOLD" in TouchHudSettings.defaultRailVisible)
         assertEquals(TouchHudSettings.defaultRailOrder.indexOf("STOP") - 1,
             TouchHudSettings.defaultRailOrder.indexOf("HOLD"))
         assertTrue(listOf("KEY_Q", "KEY_W", "KEY_E", "KEY_R").all { id ->
             TouchHudSettings.shortcutCatalog.any { it.id == id }
         })
-        assertEquals(KeyEvent.KEYCODE_Q, TouchHudSettings.shortcutAction("KEY_Q")?.defaultKeyCode)
+        assertEquals(
+            listOf(KeyEvent.KEYCODE_Q, KeyEvent.KEYCODE_W, KeyEvent.KEYCODE_E, KeyEvent.KEYCODE_R),
+            listOf("KEY_Q", "KEY_W", "KEY_E", "KEY_R").map { TouchHudSettings.shortcutAction(it)?.defaultKeyCode },
+        )
         assertFalse(TouchHudSettings.shortcutCatalog.any { it.id == TouchHudSettings.SET_ONE || it.id == TouchHudSettings.SET_TWO })
         assertEquals(setOf("C1", "FIRE"), TouchHudSettings.parseRailIds("C1,FIRE,SET1,UNKNOWN"))
         assertEquals(listOf("FIRE", "C1") + TouchHudSettings.defaultRailOrder.filterNot { it in setOf("FIRE", "C1") },
             TouchHudSettings.parseRailOrder("FIRE,C1,FIRE,UNKNOWN"))
         (1..10).forEach { group ->
             assertEquals(group, TouchHudSettings.buttons.first { it.id == "C$group" }.groupNumber)
+            assertEquals(
+                if (group == 10) KeyEvent.KEYCODE_0 else KeyEvent.KEYCODE_1 + group - 1,
+                TouchHudSettings.buttons.first { it.id == "C$group" }.defaultKeyCode,
+            )
         }
         assertEquals(listOf(KeyEvent.KEYCODE_CTRL_LEFT), TouchHudSettings.modifierKeys("FIRE"))
         assertEquals(listOf(KeyEvent.KEYCODE_ALT_LEFT), TouchHudSettings.modifierKeys("MOVE"))
@@ -373,16 +393,27 @@ class TouchHudSettingsTest {
         assertTrue(TouchHudSettings.usesHeldModifierAction("ADD", customKeyCode = KeyEvent.KEYCODE_UNKNOWN))
         assertFalse(TouchHudSettings.usesHeldModifierAction("MOVE", customKeyCode = KeyEvent.KEYCODE_M))
         assertEquals("{\"c\":\"order\",\"order\":\"forceFire\"}", IronHarborHudCommands.direct("FIRE"))
-        val enabledShortcuts = TouchHudSettings.shortcutCatalog.filter { it.enabled }
-        assertTrue(enabledShortcuts.all { shortcut ->
+        assertEquals("{\"c\":\"order\",\"order\":\"stop\"}", IronHarborHudCommands.direct("HOLD"))
+        assertEquals("{\"c\":\"base\"}", IronHarborHudCommands.direct("HOME"))
+        assertEquals(KeyEvent.KEYCODE_T, TouchHudSettings.shortcutAction("TYPE")?.defaultKeyCode)
+        assertEquals("{\"c\":\"order\",\"order\":\"stop\"}", IronHarborHudCommands.direct("STOP"))
+        assertEquals("{\"c\":\"order\",\"order\":\"guard\"}", IronHarborHudCommands.direct("GUARD"))
+        assertEquals("{\"c\":\"order\",\"order\":\"deploy\"}", IronHarborHudCommands.direct("DEPLOY"))
+        assertTrue(TouchHudSettings.shortcutCatalog.all { shortcut ->
             TouchHudSettings.shortcutCanDispatch(
                 TouchHudSettings.shortcutAction(shortcut.id),
                 shortcut.enabled,
                 TouchHudSettings.shortcutAction(shortcut.id)?.let { IronHarborHudCommands.direct(it.id) != null } == true,
             )
         })
+        assertFalse(TouchHudSettings.shortcutCanDispatch(null, shortcutEnabled = true, hasDirectCommand = true))
         assertFalse(TouchHudSettings.shortcutCanDispatch(
-            TouchHudSettings.shortcutAction("HOLD"), shortcutEnabled = false, hasDirectCommand = false,
+            TouchHudSettings.shortcutAction("STOP"), shortcutEnabled = true, hasDirectCommand = true,
+            hasCustomKey = true, configuredKeyCode = KeyEvent.KEYCODE_UNKNOWN,
+        ))
+        assertTrue(TouchHudSettings.shortcutCanDispatch(
+            TouchHudSettings.shortcutAction("MOVE"), shortcutEnabled = true, hasDirectCommand = false,
+            hasCustomKey = true, configuredKeyCode = KeyEvent.KEYCODE_UNKNOWN,
         ))
     }
 
@@ -422,6 +453,16 @@ class TouchHudSettingsTest {
         assertEquals(12 to 700, TouchHudSettings.clampRailDragPosition(
             -100f, 900f, minX = 12, minY = 18, maxX = 900, maxY = 700,
         ))
+    }
+
+    @Test fun railPinchResizeClampsAndPersistsAUsefulViewportRange() {
+        assertEquals(88, TouchHudSettings.clampRailWidthDp(40, availableWidthDp = 190))
+        assertEquals(160, TouchHudSettings.clampRailWidthDp(240, availableWidthDp = 180))
+        assertEquals(72, TouchHudSettings.clampRailWidthDp(90, availableWidthDp = 72))
+        assertEquals(180, TouchHudSettings.clampRailHeightDp(120, availableHeightDp = 600))
+        assertEquals(600, TouchHudSettings.clampRailHeightDp(900, availableHeightDp = 600))
+        assertEquals(150, TouchHudSettings.scaleRailDimensionDp(100, 1.5f, min = 88, max = 160))
+        assertEquals(88, TouchHudSettings.scaleRailDimensionDp(100, 0.1f, min = 88, max = 160))
     }
 
     @Test fun buttonOpacitySettingsClampAndIgnoreUnknownOrMalformedButtons() {

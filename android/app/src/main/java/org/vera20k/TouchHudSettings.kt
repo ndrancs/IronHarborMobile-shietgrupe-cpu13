@@ -38,6 +38,8 @@ internal object TouchHudSettings {
     // encoding. Keep the drawer's show/hide state under its own Boolean key.
     const val RAIL_SHOWN = "shortcut_rail_shown"
     const val RAIL_POSITION = "shortcut_rail_position"
+    const val RAIL_WIDTH_DP = "shortcut_rail_width_dp"
+    const val RAIL_HEIGHT_DP = "shortcut_rail_height_dp"
     const val RAIL_ORDER = "shortcut_rail_order"
     const val RAIL_COLLAPSED = "shortcut_rail_collapsed"
     const val RAIL_PANEL = "shortcut_rail_panel"
@@ -156,11 +158,16 @@ internal object TouchHudSettings {
         .toMutableList()
         .apply {
             val stopIndex = indexOfFirst { it.id == "STOP" }.takeIf { it >= 0 } ?: size
-            add(stopIndex, Shortcut("HOLD", "HOLD", enabled = false))
+            add(stopIndex, Shortcut("HOLD", "HOLD"))
         }
     val defaultRailVisible: Set<String> = shortcutCatalog.mapTo(linkedSetOf()) { it.id }
     val defaultRailOrder: List<String> = shortcutCatalog.map { it.id }
-    fun shortcutAction(id: String): Button? = buttons.firstOrNull { it.id == id } ?: railKeyActions.firstOrNull { it.id == id }
+    fun shortcutAction(id: String): Button? = when (id) {
+        // HOLD means keep the selected units in place: VERA's existing Stop
+        // command is the supported engine action for that behavior.
+        "HOLD" -> Button("HOLD", "HOLD", KeyEvent.KEYCODE_UNKNOWN)
+        else -> buttons.firstOrNull { it.id == id } ?: railKeyActions.firstOrNull { it.id == id }
+    }
     fun parseRailIds(encoded: String?, fallback: Set<String> = emptySet()): Set<String> {
         if (encoded == null) return fallback.toSet()
         val valid = shortcutCatalog.mapTo(hashSetOf()) { it.id }
@@ -199,16 +206,47 @@ internal object TouchHudSettings {
     ): Boolean = foreground && matchVisible &&
         (hudEnabled || shouldShowRail(railEnabled, foreground, matchVisible, railShown))
 
-    fun shortcutCanDispatch(action: Button?, shortcutEnabled: Boolean, hasDirectCommand: Boolean): Boolean =
-        shortcutEnabled && action != null &&
-            (action.groupNumber != null || hasDirectCommand ||
-                action.defaultKeyCode != KeyEvent.KEYCODE_UNKNOWN || modifierKeys(action.id).isNotEmpty())
+    fun shortcutCanDispatch(
+        action: Button?,
+        shortcutEnabled: Boolean,
+        hasDirectCommand: Boolean,
+        hasCustomKey: Boolean = false,
+        configuredKeyCode: Int? = action?.defaultKeyCode,
+    ): Boolean {
+        if (!shortcutEnabled || action == null) return false
+        if (action.groupNumber != null) return true
+        if (hasCustomKey) {
+            return configuredKeyCode != KeyEvent.KEYCODE_UNKNOWN ||
+                usesHeldModifierAction(action.id, configuredKeyCode)
+        }
+        return hasDirectCommand || action.defaultKeyCode != KeyEvent.KEYCODE_UNKNOWN ||
+            usesHeldModifierAction(action.id, null)
+    }
     fun shouldShowRailButton(enabled: Boolean, controlsVisible: Boolean): Boolean =
         enabled && controlsVisible
     fun toggleRailVisible(visible: Boolean): Boolean = !visible
 
     fun clampRailPosition(x: Float, y: Float): Pair<Float, Float> =
         x.coerceIn(0f, 1f) to y.coerceIn(0f, 1f)
+
+    const val DEFAULT_RAIL_WIDTH_DP = 96
+    const val MIN_RAIL_WIDTH_DP = 88
+    const val MAX_RAIL_WIDTH_DP = 160
+    const val MIN_RAIL_HEIGHT_DP = 180
+    const val MAX_RAIL_HEIGHT_DP = 680
+
+    fun clampRailWidthDp(value: Int, availableWidthDp: Int): Int {
+        val max = availableWidthDp.coerceIn(1, MAX_RAIL_WIDTH_DP)
+        return value.coerceIn(minOf(MIN_RAIL_WIDTH_DP, max), max)
+    }
+
+    fun clampRailHeightDp(value: Int, availableHeightDp: Int): Int {
+        val max = availableHeightDp.coerceIn(1, MAX_RAIL_HEIGHT_DP)
+        return value.coerceIn(minOf(MIN_RAIL_HEIGHT_DP, max), max)
+    }
+
+    fun scaleRailDimensionDp(current: Int, scaleFactor: Float, min: Int, max: Int): Int =
+        (current * scaleFactor).roundToInt().coerceIn(min.coerceAtMost(max), max.coerceAtLeast(min))
 
     fun clampRailDragPosition(
         x: Float,
@@ -237,8 +275,8 @@ internal object TouchHudSettings {
         (basePx.toLong() * clampRailZoom(zoom) / 100).coerceAtLeast(1).toInt()
     data class RailBounds(val left: Int, val top: Int, val width: Int, val height: Int)
     fun railBounds(screenWidth: Int, screenHeight: Int, density: Float): RailBounds {
-        val width = (94 * density).toInt().coerceAtLeast(1)
-        val height = minOf((screenHeight * 0.72f).toInt(), (560 * density).toInt())
+        val width = ((DEFAULT_RAIL_WIDTH_DP + 22) * density).toInt().coerceAtLeast(1)
+        val height = minOf((screenHeight * 0.60f).toInt(), (480 * density).toInt())
             .coerceAtMost(screenHeight).coerceAtLeast(1)
         return RailBounds((10 * density).toInt(), (screenHeight - height) / 2, width, height)
     }
@@ -472,9 +510,11 @@ internal object TouchHudSettings {
         railColors: Map<String, Int> = emptyMap(),
         railOpacity: Int = 95,
         railZoom: Int = 100,
+        railWidthDp: Int = DEFAULT_RAIL_WIDTH_DP,
+        railHeightDp: Int = 0,
     ): String = listOf(
         "format=iron-harbor-hud",
-        "version=6",
+        "version=7",
         "visible=${encodeVisible(visible)}",
         "positions=${encodePositions(positions)}",
         "sizes=${encodeSizes(sizes)}",
@@ -497,6 +537,8 @@ internal object TouchHudSettings {
         "railBorder=${railColors[RAIL_BORDER] ?: 0xFF7C9C7C.toInt()}",
         "railOpacity=${clampRailOpacity(railOpacity)}",
         "railZoom=${clampRailZoom(railZoom)}",
+        "railWidthDp=${clampRailWidthDp(railWidthDp, MAX_RAIL_WIDTH_DP)}",
+        "railHeightDp=${railHeightDp.coerceIn(0, MAX_RAIL_HEIGHT_DP)}",
         "scale=${clampScale(scale)}",
         "opacity=${clampOpacity(opacity)}",
         "layout=${layout.coerceIn(LAYOUT_FREE, LAYOUT_YURI)}",
@@ -524,6 +566,8 @@ internal object TouchHudSettings {
         val railColors: Map<String, Int>,
         val railOpacity: Int,
         val railZoom: Int,
+        val railWidthDp: Int,
+        val railHeightDp: Int,
     )
 
     fun decodeLayoutBackup(source: String): LayoutBackup? {
@@ -532,7 +576,7 @@ internal object TouchHudSettings {
             if (separator <= 0) null else line.substring(0, separator) to line.substring(separator + 1)
         }.toMap()
         val version = fields["version"]?.toIntOrNull()
-        if (fields["format"] != "iron-harbor-hud" || version == null || version !in 1..6) return null
+        if (fields["format"] != "iron-harbor-hud" || version == null || version !in 1..7) return null
         val visible = parseVisible(fields["visible"], true)
         val scale = fields["scale"]?.toIntOrNull() ?: return null
         val opacity = fields["opacity"]?.toIntOrNull() ?: return null
@@ -556,6 +600,9 @@ internal object TouchHudSettings {
         val railOpacity = fields["railOpacity"]?.toIntOrNull() ?: 95
         val railZoom = fields["railZoom"]?.toIntOrNull() ?: 100
         if (railOpacity !in 25..100 || railZoom !in 75..250) return null
+        val railWidthDp = if (version >= 7) fields["railWidthDp"]?.toIntOrNull() ?: return null else DEFAULT_RAIL_WIDTH_DP
+        val railHeightDp = if (version >= 7) fields["railHeightDp"]?.toIntOrNull() ?: return null else 0
+        if (railWidthDp !in MIN_RAIL_WIDTH_DP..MAX_RAIL_WIDTH_DP || railHeightDp !in 0..MAX_RAIL_HEIGHT_DP) return null
         val railColors = if (version >= 6) mapOf(
             RAIL_PANEL to (fields["railPanel"]?.toIntOrNull() ?: return null),
             RAIL_HEADER to (fields["railHeader"]?.toIntOrNull() ?: return null),
@@ -585,6 +632,8 @@ internal object TouchHudSettings {
             railColors,
             if (version >= 6) clampRailOpacity(railOpacity) else 95,
             if (version >= 6) clampRailZoom(railZoom) else 100,
+            railWidthDp,
+            railHeightDp,
         )
     }
 

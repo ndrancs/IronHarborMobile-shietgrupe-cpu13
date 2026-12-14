@@ -19,6 +19,7 @@ class IronHarborHudCommandsTest {
     fun directButtonsUseTheVeraTouchCommandProtocol() {
         val expected = mapOf(
             "STOP" to "order",
+            "HOLD" to "order",
             "GUARD" to "order",
             "DEPLOY" to "order",
             "SCATTER" to "order",

@@ -75,7 +75,7 @@ pub(crate) fn handle_android_hud_control_group(
                 members,
             )
         }
-        Some(AndroidHudGroupAction::Recall) => {
+        Some(AndroidHudGroupAction::KeyPress) => {
             let mut sounds = UiSounds::default();
             let centered = {
                 let (mut ctx, gadgets, target_lines) =
@@ -94,9 +94,7 @@ pub(crate) fn handle_android_hud_control_group(
                     target_lines,
                     &mut sounds,
                     slot,
-                    crate::app::input::dispatch::GroupPress::Fixed(
-                        crate::app::input::dispatch::GroupPressAction::Recall,
-                    ),
+                    crate::app::input::dispatch::GroupPress::Key,
                 )
             };
             if centered {
@@ -131,12 +129,14 @@ pub(crate) fn handle_android_hud_control_group(
 #[derive(Debug, PartialEq, Eq)]
 enum AndroidHudGroupAction {
     Assign(Vec<u64>),
-    Recall,
+    KeyPress,
 }
 
 #[cfg(any(target_os = "android", test))]
 fn android_hud_group_slot(group_number: i32) -> Option<usize> {
     match group_number {
+        // projected_control_groups uses the registered digit slot directly:
+        // C1..C9 occupy 1..9, while C10 (digit 0) occupies slot 0.
         1..=9 => Some(group_number as usize),
         10 => Some(0),
         _ => None,
@@ -163,7 +163,7 @@ fn android_hud_group_action(
     } else if group.is_empty() {
         (!selected.is_empty()).then(|| AndroidHudGroupAction::Assign(selected.to_vec()))
     } else {
-        Some(AndroidHudGroupAction::Recall)
+        Some(AndroidHudGroupAction::KeyPress)
     }
 }
 
@@ -194,14 +194,14 @@ mod android_hud_group_tests {
     }
 
     #[test]
-    fn tap_assigns_or_recalls_and_hold_merges_or_clears() {
+    fn empty_group_tap_assigns_and_populated_taps_use_engine_recall_and_centering() {
         assert_eq!(
             android_hud_group_action(&[], &[4, 7], false),
             Some(AndroidHudGroupAction::Assign(vec![4, 7]))
         );
         assert_eq!(
             android_hud_group_action(&[4], &[7], false),
-            Some(AndroidHudGroupAction::Recall)
+            Some(AndroidHudGroupAction::KeyPress)
         );
         assert_eq!(
             android_hud_group_action(&[4, 7], &[7, 9], true),
@@ -211,7 +211,21 @@ mod android_hud_group_tests {
             android_hud_group_action(&[4, 7], &[], true),
             Some(AndroidHudGroupAction::Assign(vec![]))
         );
-        assert_eq!(android_hud_group_slot(10), Some(0));
+        assert_eq!(
+            (1..=10).map(android_hud_group_slot).collect::<Vec<_>>(),
+            [
+                Some(1),
+                Some(2),
+                Some(3),
+                Some(4),
+                Some(5),
+                Some(6),
+                Some(7),
+                Some(8),
+                Some(9),
+                Some(0),
+            ]
+        );
         assert_eq!(android_hud_group_slot(0), None);
     }
 }

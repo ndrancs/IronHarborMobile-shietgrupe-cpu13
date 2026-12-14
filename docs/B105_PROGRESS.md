@@ -768,3 +768,13 @@ Updated: 2026-12-13
 - Manifest source SHA is `280d8f13e5aa3b7633b1dfceea6b0d64a4a216d0`, version `0.5.0`, versionCode `322`, label `B105-SKEYS-INDEPENDENT-MOVE`, and package `org.ironharbor.mobile`.
 - Read-back APK SHA-256 `5fe5b58361e251bd53d4fa6812e87a0b5928f69a0e31d97179be0260572218da` matches the manifest and GitHub asset digest. `aapt` confirms package/version, `apksigner` confirms the official certificate SHA-256 `7440ad6a732f410f570b55b8d7e0138b0a9ab318ce5553afc02e8e0527ce1711`, and `zipalign -c -P 16 -v 4` passed.
 - The Watch Guard receipt matches the successful run and exact source SHA. No official release promotion or device installation was performed. Device testing of rail independence, drag movement, and shortcut behavior remains outstanding; `HOLD` remains disabled because the engine has no matching action.
+
+## Shortcut dispatch, control groups, rail movement and pinch resize correction in progress - 2026-12-14
+
+- Owner testing of the versionCode 322 candidate found partially working shortcuts, C1 selecting the wrong group, no double-tap centering, and unreliable rail movement.
+- Corrected the Android group mapping to match projected_control_groups: C1-C9 use slots 1-9 and C10 uses slot 0. The prior zero-based mapping selected the adjacent group because the engine projection rotates native raw group 0-9 into registered digit slots.
+- Populated groups now use the engine's normal key-press behavior, preserving the existing first-tap recall and second-tap camera-centering behavior. Empty groups still assign the selected units; long-press on a rail group performs the existing add/clear action.
+- Bound HOLD to VERA's existing Stop order so every displayed shortcut dispatches a supported key or engine action. The rail now evaluates custom key overrides when deciding whether a tile can dispatch.
+- Reworked rail dragging to use the actual layout margins, preserve an in-progress drag across layout updates, and save the final normalized position. Added a bottom-right two-finger pinch handle with bounded, persisted width/height; tile zoom remains a separate setting. Reduced the default panel width from 116dp to 96dp and default viewport height from 72%/560dp to 60%/480dp while keeping header controls usable.
+- Bumped the HUD layout backup format to v7 for rail dimensions; older versions decode to the default width and automatic height.
+- Candidate metadata is versionCode 323 / `B105-SKEYS-INPUT-RESIZE`. Focused Android and `vera20k-app-input` regression validation is pending.

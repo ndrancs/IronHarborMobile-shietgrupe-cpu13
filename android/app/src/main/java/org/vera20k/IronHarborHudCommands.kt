@@ -5,6 +5,7 @@ internal object IronHarborHudCommands {
     fun direct(actionId: String): String? {
         return when (actionId) {
             "STOP" -> order("stop")
+            "HOLD" -> order("stop")
             "GUARD" -> order("guard")
             "DEPLOY" -> order("deploy")
             "SCATTER" -> order("scatter")
