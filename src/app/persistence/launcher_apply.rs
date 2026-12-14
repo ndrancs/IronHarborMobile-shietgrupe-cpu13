@@ -45,6 +45,7 @@ pub(crate) fn dispatch_launcher_preview_event(
     event: LauncherOptionsEvent,
 ) {
     use LauncherOptionsEvent as E;
+    let _ = dispatch_ironharbor_settings_request(&event);
     // A preview's beep, played as its event ends.
     let mut sounds = UiSounds::default();
     match event {
@@ -166,6 +167,16 @@ pub(crate) fn dispatch_launcher_preview_event(
     );
 }
 
+/// Open the host dialog for the button event emitted by both Options screens.
+fn dispatch_ironharbor_settings_request(event: &LauncherOptionsEvent) -> bool {
+    if matches!(event, LauncherOptionsEvent::IronHarborSettingsRequested) {
+        crate::util::ironharbor_settings::open();
+        true
+    } else {
+        false
+    }
+}
+
 /// A VERA box's change beyond the profile value it stores.
 fn apply_box(
     platform: &mut PlatformState,
@@ -245,6 +256,22 @@ fn apply_box(
             process_assets.set_per_factory_queues(settings.effective_per_factory_queues());
         }
         _ => {}
+    }
+}
+
+#[cfg(all(test, tests_app))]
+mod tests {
+    use super::dispatch_ironharbor_settings_request;
+    use crate::ui::main_menu_dialogs::options::LauncherOptionsEvent;
+
+    #[test]
+    fn ironharbor_settings_event_is_forwarded_to_the_platform_hook() {
+        assert!(dispatch_ironharbor_settings_request(
+            &LauncherOptionsEvent::IronHarborSettingsRequested,
+        ));
+        assert!(!dispatch_ironharbor_settings_request(
+            &LauncherOptionsEvent::InGameSoundRequested,
+        ));
     }
 }
 
