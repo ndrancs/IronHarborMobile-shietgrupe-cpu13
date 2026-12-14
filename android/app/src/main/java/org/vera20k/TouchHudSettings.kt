@@ -2,6 +2,7 @@ package org.vera20k
 
 import android.content.SharedPreferences
 import android.view.KeyEvent
+import kotlin.math.roundToInt
 
 /** Persisted Android control layout and bindings to VERA's existing game inputs. */
 internal object TouchHudSettings {
@@ -186,15 +187,39 @@ internal object TouchHudSettings {
         enabled: Boolean,
         foreground: Boolean,
         matchVisible: Boolean,
-        controlsVisible: Boolean,
         railVisible: Boolean = true,
-    ): Boolean = enabled && railVisible && foreground && matchVisible && controlsVisible
+    ): Boolean = enabled && railVisible && foreground && matchVisible
+
+    fun shouldShowHudOverlay(
+        hudEnabled: Boolean,
+        railEnabled: Boolean,
+        railShown: Boolean,
+        foreground: Boolean,
+        matchVisible: Boolean,
+    ): Boolean = foreground && matchVisible &&
+        (hudEnabled || shouldShowRail(railEnabled, foreground, matchVisible, railShown))
+
+    fun shortcutCanDispatch(action: Button?, shortcutEnabled: Boolean, hasDirectCommand: Boolean): Boolean =
+        shortcutEnabled && action != null &&
+            (action.groupNumber != null || hasDirectCommand ||
+                action.defaultKeyCode != KeyEvent.KEYCODE_UNKNOWN || modifierKeys(action.id).isNotEmpty())
     fun shouldShowRailButton(enabled: Boolean, controlsVisible: Boolean): Boolean =
         enabled && controlsVisible
     fun toggleRailVisible(visible: Boolean): Boolean = !visible
 
     fun clampRailPosition(x: Float, y: Float): Pair<Float, Float> =
         x.coerceIn(0f, 1f) to y.coerceIn(0f, 1f)
+
+    fun clampRailDragPosition(
+        x: Float,
+        y: Float,
+        minX: Int,
+        minY: Int,
+        maxX: Int,
+        maxY: Int,
+    ): Pair<Int, Int> =
+        x.roundToInt().coerceIn(minX, maxX.coerceAtLeast(minX)) to
+            y.roundToInt().coerceIn(minY, maxY.coerceAtLeast(minY))
 
     fun parseRailPosition(value: String?): Pair<Float, Float> {
         val parts = value?.split(',') ?: return 0.03f to 0.5f

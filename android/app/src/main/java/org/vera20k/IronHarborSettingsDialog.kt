@@ -438,7 +438,12 @@ object IronHarborSettingsDialog {
         contentDescription = text
         isChecked = preferences.getBoolean(TouchHudSettings.RAIL_ENABLED, TouchHudSettings.DEFAULT_RAIL_ENABLED)
         setOnCheckedChangeListener { _, checked ->
-            preferences.edit().putBoolean(TouchHudSettings.RAIL_ENABLED, checked).apply()
+            preferences.edit()
+                .putBoolean(TouchHudSettings.RAIL_ENABLED, checked)
+                .apply {
+                    if (checked) putBoolean(TouchHudSettings.RAIL_SHOWN, true)
+                }
+                .apply()
             onChanged()
         }
     }

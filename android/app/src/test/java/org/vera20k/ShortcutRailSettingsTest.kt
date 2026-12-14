@@ -12,7 +12,7 @@ import org.robolectric.RobolectricTestRunner
 @RunWith(RobolectricTestRunner::class)
 class ShortcutRailSettingsTest {
     @Test
-    fun visibleRailSwitchDefaultsOffAndPersistsChanges() {
+    fun visibleRailSwitchDefaultsOffAndEnablesDrawerWithoutFloatingHud() {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val preferences = context.getSharedPreferences(TouchHudSettings.PREFS, Context.MODE_PRIVATE)
         preferences.edit().clear().commit()
@@ -28,6 +28,14 @@ class ShortcutRailSettingsTest {
 
         toggle.isChecked = true
         assertTrue(preferences.getBoolean(TouchHudSettings.RAIL_ENABLED, false))
+        assertTrue(preferences.getBoolean(TouchHudSettings.RAIL_SHOWN, false))
+        assertTrue(TouchHudSettings.shouldShowHudOverlay(
+            hudEnabled = false,
+            railEnabled = preferences.getBoolean(TouchHudSettings.RAIL_ENABLED, false),
+            railShown = preferences.getBoolean(TouchHudSettings.RAIL_SHOWN, false),
+            foreground = true,
+            matchVisible = true,
+        ))
         assertEquals(1, reloads)
         preferences.edit().clear().commit()
     }

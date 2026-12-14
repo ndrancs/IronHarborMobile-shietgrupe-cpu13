@@ -131,8 +131,14 @@ class TouchHudSettingsTest {
         assertFalse(TouchHudSettings.shouldShowRailButton(enabled = true, controlsVisible = false))
         assertFalse(TouchHudSettings.toggleRailVisible(visible = true))
         assertTrue(TouchHudSettings.toggleRailVisible(visible = false))
-        assertFalse(TouchHudSettings.shouldShowRail(true, true, true, true, railVisible = false))
-        assertTrue(TouchHudSettings.shouldShowRail(true, true, true, true, railVisible = true))
+        assertFalse(TouchHudSettings.shouldShowRail(true, true, true, railVisible = false))
+        assertTrue(TouchHudSettings.shouldShowRail(true, true, true, railVisible = true))
+        assertTrue(TouchHudSettings.shouldShowHudOverlay(
+            hudEnabled = false, railEnabled = true, railShown = true, foreground = true, matchVisible = true,
+        ))
+        assertFalse(TouchHudSettings.shouldShowHudOverlay(
+            hudEnabled = false, railEnabled = false, railShown = true, foreground = true, matchVisible = true,
+        ))
     }
 
     @Test fun textEntryButtonHasSafeDefaultPositionsAndCanBeMoved() {
@@ -335,10 +341,9 @@ class TouchHudSettingsTest {
             enabled = TouchHudSettings.DEFAULT_RAIL_ENABLED,
             foreground = true,
             matchVisible = true,
-            controlsVisible = true,
         ))
-        assertFalse(TouchHudSettings.shouldShowRail(true, false, true, true))
-        assertTrue(TouchHudSettings.shouldShowRail(true, true, true, true))
+        assertFalse(TouchHudSettings.shouldShowRail(true, false, true))
+        assertTrue(TouchHudSettings.shouldShowRail(true, true, true))
         assertTrue(TouchHudSettings.toggleRailCollapsed(false))
         assertFalse(TouchHudSettings.toggleRailCollapsed(TouchHudSettings.toggleRailCollapsed(false)))
         assertTrue(TouchHudSettings.defaultRailOrder.isNotEmpty())
@@ -368,6 +373,17 @@ class TouchHudSettingsTest {
         assertTrue(TouchHudSettings.usesHeldModifierAction("ADD", customKeyCode = KeyEvent.KEYCODE_UNKNOWN))
         assertFalse(TouchHudSettings.usesHeldModifierAction("MOVE", customKeyCode = KeyEvent.KEYCODE_M))
         assertEquals("{\"c\":\"order\",\"order\":\"forceFire\"}", IronHarborHudCommands.direct("FIRE"))
+        val enabledShortcuts = TouchHudSettings.shortcutCatalog.filter { it.enabled }
+        assertTrue(enabledShortcuts.all { shortcut ->
+            TouchHudSettings.shortcutCanDispatch(
+                TouchHudSettings.shortcutAction(shortcut.id),
+                shortcut.enabled,
+                TouchHudSettings.shortcutAction(shortcut.id)?.let { IronHarborHudCommands.direct(it.id) != null } == true,
+            )
+        })
+        assertFalse(TouchHudSettings.shortcutCanDispatch(
+            TouchHudSettings.shortcutAction("HOLD"), shortcutEnabled = false, hasDirectCommand = false,
+        ))
     }
 
     @Test fun railZoomChangesTileAndScrollHitTestingWithoutChangingDrawerBounds() {
@@ -397,6 +413,15 @@ class TouchHudSettingsTest {
         assertEquals("1.0,0.0", encoded)
         assertEquals(1f to 0f, TouchHudSettings.parseRailPosition(encoded))
         assertEquals(0.03f to 0.5f, TouchHudSettings.parseRailPosition("invalid"))
+    }
+
+    @Test fun railDragMovesOnBothAxesAndClampsToSafeScreenBounds() {
+        assertEquals(215 to 148, TouchHudSettings.clampRailDragPosition(
+            214.6f, 147.6f, minX = 12, minY = 18, maxX = 900, maxY = 700,
+        ))
+        assertEquals(12 to 700, TouchHudSettings.clampRailDragPosition(
+            -100f, 900f, minX = 12, minY = 18, maxX = 900, maxY = 700,
+        ))
     }
 
     @Test fun buttonOpacitySettingsClampAndIgnoreUnknownOrMalformedButtons() {
