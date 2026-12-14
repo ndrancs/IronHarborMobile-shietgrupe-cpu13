@@ -19,7 +19,6 @@ import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.Spinner
-import android.widget.Switch
 import android.widget.TextView
 import android.widget.Toast
 import org.vera20k.app.R
@@ -80,11 +79,6 @@ object IronHarborSettingsDialog {
         // 2. Floating HUD Editor
         heading("2. Floating HUD Editor")
         val hudPrefs = activity.getSharedPreferences(TouchHudSettings.PREFS, 0)
-        val railEnabledSwitch = createRailEnabledSwitch(activity, hudPrefs) { activity.reloadTouchHud() }
-        root.addView(railEnabledSwitch, LinearLayout.LayoutParams(-1, -2).apply {
-            topMargin = dp(4)
-            bottomMargin = dp(8)
-        })
         val hudEnabledBox = CheckBox(activity).apply {
             text = "Enable IronHarbor floating HUD"
             setTextColor(0xFFF1F2F3.toInt())
@@ -95,6 +89,7 @@ object IronHarborSettingsDialog {
             }
         }
         root.addView(hudEnabledBox)
+        root.addView(createRailEnabledCheckBox(activity, hudPrefs) { activity.reloadTouchHud() })
         root.addView(actionButton("Shortcut Visibility, Order and Appearance") {
             TouchHudLayoutEditor(activity).showShortcutRailSettings()
         }, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(4) })
@@ -432,21 +427,14 @@ object IronHarborSettingsDialog {
             .show()
     }
 
-    internal fun createRailEnabledSwitch(
+    internal fun createRailEnabledCheckBox(
         context: Context,
         preferences: SharedPreferences,
         onChanged: () -> Unit,
-    ): Switch = Switch(context).apply {
-        text = "Enable Scrollable Shortcut Rail"
+    ): CheckBox = CheckBox(context).apply {
+        text = "Enable IronHarbor Skey Rails"
         setTextColor(0xFFF1F2F3.toInt())
-        minimumHeight = (56 * context.resources.displayMetrics.density + 0.5f).toInt()
-        val padding = (8 * context.resources.displayMetrics.density + 0.5f).toInt()
-        setPadding(padding, padding / 2, padding, padding / 2)
-        background = android.graphics.drawable.GradientDrawable().apply {
-            cornerRadius = 8 * context.resources.displayMetrics.density
-            setColor(0xFF202327.toInt())
-            setStroke((context.resources.displayMetrics.density).toInt().coerceAtLeast(1), 0xFF7C9C7C.toInt())
-        }
+        minimumHeight = (48 * context.resources.displayMetrics.density + 0.5f).toInt()
         contentDescription = text
         isChecked = preferences.getBoolean(TouchHudSettings.RAIL_ENABLED, TouchHudSettings.DEFAULT_RAIL_ENABLED)
         setOnCheckedChangeListener { _, checked ->
