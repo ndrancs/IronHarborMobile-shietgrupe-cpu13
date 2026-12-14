@@ -742,10 +742,12 @@ Updated: 2026-12-13
 - APK SHA-256 `8e2a84407af68ae926f70d07111a530dbe0a12dabf829b199ac01623ccd705c6` matches both manifest and GitHub asset digest. `apksigner` confirms official signing certificate SHA-256 `7440ad6a732f410f570b55b8d7e0138b0a9ab318ce5553afc02e8e0527ce1711`.
 - Testing only; no official release promotion or device installation was performed. Verify that the SKEYS button is visible and can show/hide the drawer on device.
 
-## Device crash and movable rail correction in progress - 2026-12-14
+## SKEYS crash and movable rail candidate verified - 2026-12-14
 
 - Read the connected phone's Android crash buffer and DropBox record for installed package `org.ironharbor.mobile` v320. The app crashed in `TouchHudOverlay.updateShortcutRail` with `ClassCastException: String cannot be cast to Boolean` after saving rail settings. `shortcut_rail_visible` was incorrectly used both for the serialized shortcut ID list and for a Boolean show/hide value.
 - Split the drawer show/hide Boolean into `shortcut_rail_shown`; retain the existing serialized shortcut list key and read it defensively for installs where an older build may have written the wrong type.
-- Added a four-direction `✥` drag handle in the rail header. Dragging that handle moves the rail within the safe screen area and persists its normalized location; tapping shortcut tiles and scrolling remain independent.
+- Added a four-direction drag handle in the rail header. Dragging that handle moves the rail within the safe screen area and persists its normalized location; tapping shortcut tiles and scrolling remain independent.
 - Added focused preference/position regression assertions. Focused run `49266809605` passed on exact source SHA `4bc0497446423f08f65c9e628c53da3e33a7a630`; its terminal receipt confirms the Android JVM suite and `vera20k-app-leaf` group succeeded. No failed jobs were reported.
-- Bumped candidate metadata to versionCode 321 / `B105-SKEYS-CRASH-DRAG` and updated the B105 notes. Full signed candidate validation and testing publication are pending.
+- Bumped candidate metadata to versionCode 321 / `B105-SKEYS-CRASH-DRAG` and updated the B105 notes. Full candidate run `49267729055` passed on exact source SHA `dbbcfe2715965272e59ec88db8796704519a825f`; its terminal receipt matched GitHub's successful conclusion.
+- Downloaded the signed testing candidate and verified manifest source/version/package, APK SHA-256 `a207c7076eb665728186c92a59901793a01fb9a2e7be54f54f93d41c87833583`, and official certificate SHA-256 `7440ad6a732f410f570b55b8d7e0138b0a9ab318ce5553afc02e8e0527ce1711`. Candidate: [IronHarborMobile.testing.apk](https://github.com/shietgrupe-cpu13/IronHarborMobile/releases/download/testing/IronHarborMobile.testing.apk).
+- Device install/startup verification remains outstanding: ADB reported no connected devices after the successful CI run, so the signed candidate could not be installed over v320 here. No official release was changed.
