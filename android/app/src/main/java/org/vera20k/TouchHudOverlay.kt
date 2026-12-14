@@ -199,6 +199,15 @@ internal class TouchHudOverlay(
                 setTextColor(preferences.getInt(TouchHudSettings.RAIL_TEXT_COLOR, 0xFFEDF2EC.toInt()))
             }, LinearLayout.LayoutParams(0, -1, 1f))
             addView(TextView(activity).apply {
+                text = "✥"
+                gravity = Gravity.CENTER
+                textSize = 17f
+                setTextColor(preferences.getInt(TouchHudSettings.RAIL_KEY_COLOR, 0xFFDFBD76.toInt()))
+                isClickable = true
+                contentDescription = "Drag to move the SKEYS rail"
+                setOnTouchListener { _, event -> dragShortcutRail(host, event) }
+            }, LinearLayout.LayoutParams((28 * density).toInt(), -1))
+            addView(TextView(activity).apply {
                 text = "⚙"
                 gravity = Gravity.CENTER
                 textSize = 16f
@@ -214,9 +223,7 @@ internal class TouchHudOverlay(
             isVerticalScrollBarEnabled = true
         }
         val list = LinearLayout(activity).apply { orientation = LinearLayout.VERTICAL }
-        val visible = TouchHudSettings.parseRailIds(
-            preferences.getString(TouchHudSettings.RAIL_VISIBLE, null), TouchHudSettings.defaultRailVisible,
-        )
+        val visible = TouchHudSettings.railVisibleIds(preferences)
         TouchHudSettings.parseRailOrder(preferences.getString(TouchHudSettings.RAIL_ORDER, null))
             .filter { it in visible }
             .forEach { id ->
@@ -303,7 +310,7 @@ internal class TouchHudOverlay(
         val host = railHost ?: return
         val collapsed = preferences.getBoolean(TouchHudSettings.RAIL_COLLAPSED, false)
         val enabled = preferences.getBoolean(TouchHudSettings.RAIL_ENABLED, TouchHudSettings.DEFAULT_RAIL_ENABLED)
-        val railVisible = preferences.getBoolean(TouchHudSettings.RAIL_VISIBLE, true)
+        val railVisible = preferences.getBoolean(TouchHudSettings.RAIL_SHOWN, true)
         host.alpha = TouchHudSettings.clampRailOpacity(preferences.getInt(TouchHudSettings.RAIL_OPACITY, 95)) / 100f
         host.visibility = if (TouchHudSettings.shouldShowRail(enabled, foreground, matchVisible, controlsVisible, railVisible)) {
             View.VISIBLE
@@ -320,17 +327,23 @@ internal class TouchHudOverlay(
         val safeLeft = safe?.left ?: maxOf(insets?.systemWindowInsetLeft ?: 0, legacyCutout?.safeInsetLeft ?: 0)
         val safeTop = safe?.top ?: maxOf(insets?.systemWindowInsetTop ?: 0, legacyCutout?.safeInsetTop ?: 0)
         val safeBottom = safe?.bottom ?: maxOf(insets?.systemWindowInsetBottom ?: 0, legacyCutout?.safeInsetBottom ?: 0)
+        val safeRight = safe?.right ?: maxOf(insets?.systemWindowInsetRight ?: 0, legacyCutout?.safeInsetRight ?: 0)
         val availableHeight = (overlay.height - safeTop - safeBottom).coerceAtLeast(1)
         val height = minOf((availableHeight * 0.72f).toInt(), (560 * density).toInt())
             .coerceAtLeast((210 * density).toInt()).coerceAtMost(availableHeight)
         host.layoutParams = (host.layoutParams as? FrameLayout.LayoutParams
-            ?: FrameLayout.LayoutParams(width, height)).apply {
+            ?: FrameLayout.LayoutParams(width, height, Gravity.TOP or Gravity.START)).apply {
             this.width = width
             this.height = height
-            gravity = Gravity.START or Gravity.CENTER_VERTICAL
-            leftMargin = safeLeft + if (collapsed) 0 else (10 * density).toInt()
-            topMargin = safeTop
-            bottomMargin = safeBottom
+            gravity = Gravity.TOP or Gravity.START
+            val (xFraction, yFraction) = TouchHudSettings.parseRailPosition(
+                preferences.getString(TouchHudSettings.RAIL_POSITION, null),
+            )
+            val rangeX = (overlay.width - safeLeft - safeRight - width).coerceAtLeast(0)
+            val rangeY = (availableHeight - height).coerceAtLeast(0)
+            leftMargin = safeLeft + (rangeX * xFraction).toInt()
+            topMargin = safeTop + (rangeY * yFraction).toInt()
+            bottomMargin = 0
         }
         railPanel?.visibility = if (collapsed) View.GONE else View.VISIBLE
         railToggle?.apply {
@@ -353,9 +366,56 @@ internal class TouchHudOverlay(
     }
 
     private fun toggleShortcutRail() {
-        val visible = preferences.getBoolean(TouchHudSettings.RAIL_VISIBLE, true)
-        preferences.edit().putBoolean(TouchHudSettings.RAIL_VISIBLE, TouchHudSettings.toggleRailVisible(visible)).apply()
+        val visible = preferences.getBoolean(TouchHudSettings.RAIL_SHOWN, true)
+        preferences.edit().putBoolean(TouchHudSettings.RAIL_SHOWN, TouchHudSettings.toggleRailVisible(visible)).apply()
         updateShortcutRail()
+    }
+
+    private fun dragShortcutRail(host: View, event: MotionEvent): Boolean {
+        when (event.actionMasked) {
+            MotionEvent.ACTION_DOWN -> {
+                host.tag = DragOrigin(event.rawX, event.rawY, host.x, host.y)
+                return true
+            }
+            MotionEvent.ACTION_MOVE -> {
+                val origin = host.tag as? DragOrigin ?: return true
+                val params = host.layoutParams as? FrameLayout.LayoutParams ?: return true
+                val insets = overlay.rootWindowInsets
+                val safeLeft = insets?.systemWindowInsetLeft ?: 0
+                val safeTop = insets?.systemWindowInsetTop ?: 0
+                val safeRight = insets?.systemWindowInsetRight ?: 0
+                val safeBottom = insets?.systemWindowInsetBottom ?: 0
+                val minX = safeLeft
+                val minY = safeTop
+                val maxX = (overlay.width - safeRight - host.width).coerceAtLeast(minX)
+                val maxY = (overlay.height - safeBottom - host.height).coerceAtLeast(minY)
+                params.leftMargin = (origin.viewX + event.rawX - origin.rawX).toInt().coerceIn(minX, maxX)
+                params.topMargin = (origin.viewY + event.rawY - origin.rawY).toInt().coerceIn(minY, maxY)
+                params.gravity = Gravity.TOP or Gravity.START
+                host.layoutParams = params
+                return true
+            }
+            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                host.tag = null
+                val insets = overlay.rootWindowInsets
+                val safeLeft = insets?.systemWindowInsetLeft ?: 0
+                val safeTop = insets?.systemWindowInsetTop ?: 0
+                val safeRight = insets?.systemWindowInsetRight ?: 0
+                val safeBottom = insets?.systemWindowInsetBottom ?: 0
+                val rangeX = (overlay.width - safeLeft - safeRight - host.width).coerceAtLeast(1)
+                val rangeY = (overlay.height - safeTop - safeBottom - host.height).coerceAtLeast(1)
+                val (x, y) = TouchHudSettings.clampRailPosition(
+                    (host.x - safeLeft) / rangeX,
+                    (host.y - safeTop) / rangeY,
+                )
+                preferences.edit().putString(
+                    TouchHudSettings.RAIL_POSITION,
+                    TouchHudSettings.encodeRailPosition(x, y),
+                ).apply()
+                return true
+            }
+        }
+        return true
     }
 
     fun releaseHeldInputs() {

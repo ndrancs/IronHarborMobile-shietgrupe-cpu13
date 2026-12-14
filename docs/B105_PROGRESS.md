@@ -741,3 +741,10 @@ Updated: 2026-12-13
 - Downloaded the testing APK and manifest. Source SHA is `b91fd99edb24de87e361adc0b4550d33a298d458`; versionCode `318`, version `0.5.0`, package `org.ironharbor.mobile`, build label `B105-SKEYS-HUD-BUTTON`.
 - APK SHA-256 `8e2a84407af68ae926f70d07111a530dbe0a12dabf829b199ac01623ccd705c6` matches both manifest and GitHub asset digest. `apksigner` confirms official signing certificate SHA-256 `7440ad6a732f410f570b55b8d7e0138b0a9ab318ce5553afc02e8e0527ce1711`.
 - Testing only; no official release promotion or device installation was performed. Verify that the SKEYS button is visible and can show/hide the drawer on device.
+
+## Device crash and movable rail correction in progress - 2026-12-14
+
+- Read the connected phone's Android crash buffer and DropBox record for installed package `org.ironharbor.mobile` v320. The app crashed in `TouchHudOverlay.updateShortcutRail` with `ClassCastException: String cannot be cast to Boolean` after saving rail settings. `shortcut_rail_visible` was incorrectly used both for the serialized shortcut ID list and for a Boolean show/hide value.
+- Split the drawer show/hide Boolean into `shortcut_rail_shown`; retain the existing serialized shortcut list key and read it defensively for installs where an older build may have written the wrong type.
+- Added a four-direction `✥` drag handle in the rail header. Dragging that handle moves the rail within the safe screen area and persists its normalized location; tapping shortcut tiles and scrolling remain independent.
+- Added focused preference/position regression assertions. Source validation and GitHub Actions are pending; no new APK has been built or published yet.

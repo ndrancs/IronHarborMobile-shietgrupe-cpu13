@@ -3,6 +3,7 @@ package org.vera20k
 import android.view.KeyEvent
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -388,6 +389,14 @@ class TouchHudSettingsTest {
             (normal.left + 5).toFloat(), tileGapY.toFloat(), normal, 0, 40, 10,
             headerHeight = 30, tileMargin = 2,
         ))
+    }
+
+    @Test fun railShowStateAndShortcutListUseSeparatePreferenceKeysAndPositionRoundTrips() {
+        assertNotEquals(TouchHudSettings.RAIL_VISIBLE, TouchHudSettings.RAIL_SHOWN)
+        val encoded = TouchHudSettings.encodeRailPosition(1.4f, -0.2f)
+        assertEquals("1.0,0.0", encoded)
+        assertEquals(1f to 0f, TouchHudSettings.parseRailPosition(encoded))
+        assertEquals(0.03f to 0.5f, TouchHudSettings.parseRailPosition("invalid"))
     }
 
     @Test fun buttonOpacitySettingsClampAndIgnoreUnknownOrMalformedButtons() {

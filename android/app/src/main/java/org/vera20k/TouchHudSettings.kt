@@ -1,5 +1,6 @@
 package org.vera20k
 
+import android.content.SharedPreferences
 import android.view.KeyEvent
 
 /** Persisted Android control layout and bindings to VERA's existing game inputs. */
@@ -32,6 +33,10 @@ internal object TouchHudSettings {
     const val DEFAULT_RAIL_ENABLED = false
     const val RAIL_ENABLED = "shortcut_rail_enabled"
     const val RAIL_VISIBLE = "shortcut_rail_visible"
+    // RAIL_VISIBLE stores the configured shortcut ID list as a StringSet-like
+    // encoding. Keep the drawer's show/hide state under its own Boolean key.
+    const val RAIL_SHOWN = "shortcut_rail_shown"
+    const val RAIL_POSITION = "shortcut_rail_position"
     const val RAIL_ORDER = "shortcut_rail_order"
     const val RAIL_COLLAPSED = "shortcut_rail_collapsed"
     const val RAIL_PANEL = "shortcut_rail_panel"
@@ -160,6 +165,12 @@ internal object TouchHudSettings {
         val valid = shortcutCatalog.mapTo(hashSetOf()) { it.id }
         return encoded.split(',').map(String::trim).filter { it in valid }.toCollection(linkedSetOf())
     }
+
+    /** Read legacy installs safely if an older build wrote a Boolean to this string key. */
+    fun railVisibleIds(preferences: SharedPreferences): Set<String> = parseRailIds(
+        runCatching { preferences.getString(RAIL_VISIBLE, null) }.getOrNull(),
+        defaultRailVisible,
+    )
     fun encodeRailIds(ids: Set<String>): String = shortcutCatalog.asSequence()
         .map { it.id }.filter { it in ids }.joinToString(",")
     fun parseRailOrder(encoded: String?): List<String> {
@@ -181,6 +192,22 @@ internal object TouchHudSettings {
     fun shouldShowRailButton(enabled: Boolean, controlsVisible: Boolean): Boolean =
         enabled && controlsVisible
     fun toggleRailVisible(visible: Boolean): Boolean = !visible
+
+    fun clampRailPosition(x: Float, y: Float): Pair<Float, Float> =
+        x.coerceIn(0f, 1f) to y.coerceIn(0f, 1f)
+
+    fun parseRailPosition(value: String?): Pair<Float, Float> {
+        val parts = value?.split(',') ?: return 0.03f to 0.5f
+        if (parts.size != 2) return 0.03f to 0.5f
+        val x = parts[0].toFloatOrNull() ?: return 0.03f to 0.5f
+        val y = parts[1].toFloatOrNull() ?: return 0.03f to 0.5f
+        return clampRailPosition(x, y)
+    }
+
+    fun encodeRailPosition(x: Float, y: Float): String {
+        val (boundedX, boundedY) = clampRailPosition(x, y)
+        return "$boundedX,$boundedY"
+    }
     fun railTileHeight(basePx: Int, zoom: Int): Int =
         (basePx.toLong() * clampRailZoom(zoom) / 100).coerceAtLeast(1).toInt()
     data class RailBounds(val left: Int, val top: Int, val width: Int, val height: Int)

@@ -206,9 +206,7 @@ internal class TouchHudLayoutEditor(private val activity: Activity) {
 
     fun showShortcutRailSettings() {
         val prefs = activity.getSharedPreferences(TouchHudSettings.PREFS, 0)
-        val selected = TouchHudSettings.parseRailIds(
-            prefs.getString(TouchHudSettings.RAIL_VISIBLE, null), TouchHudSettings.defaultRailVisible,
-        ).toMutableSet()
+        val selected = TouchHudSettings.railVisibleIds(prefs).toMutableSet()
         val order = TouchHudSettings.parseRailOrder(prefs.getString(TouchHudSettings.RAIL_ORDER, null)).toMutableList()
         val root = ScrollView(activity)
         val content = LinearLayout(activity).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(12), dp(8), dp(12), dp(8)) }
