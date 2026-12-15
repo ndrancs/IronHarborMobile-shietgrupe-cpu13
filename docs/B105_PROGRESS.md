@@ -805,8 +805,13 @@ Updated: 2026-12-15
 - Watch Guard reconciled the run to `completed` and its terminal event was acknowledged. No APK was published.
 - A Xiaomi device is currently visible to ADB. Live device smoke testing remains outstanding because this focused workflow did not package an installable APK; validate drawer visibility, dragging, collapse/restore, scrolling and zoom on device with a later approved testing candidate.
 
-## Compact SKEYS signed testing candidate in progress - 2026-12-15
+## Compact SKEYS signed testing candidate published and installed - 2026-12-15
 
 - Owner requested a new APK for device testing. Advanced candidate metadata from versionCode 323 to 324 and labeled the build `B105-SKEYS-COMPACT`.
 - Updated the B105 candidate notes to remove the obsolete pinch-resize claims and describe the fixed-width rail and tile-only zoom.
-- The prior `testing` prerelease is still versionCode 323 (`B105-SKEYS-INPUT-RESIZE`). A connected Xiaomi device is available. Full signed release-candidate validation and testing-only publication are pending.
+- The first full validation attempt, `49444048426`, passed Android tests, all regression groups, native preflights and both ARM64 libraries, but packaging exhausted retries after Maven Central returned HTTP 429 for dependencies. Reran the full workflow once so attempt-scoped native artifacts were regenerated; attempt 2 completed successfully on source `bb479c891b38c3863bffbccfc9d2772501720457`.
+- GitHub Actions published the signed candidate to the rolling `testing` prerelease. Manifest identity: version `0.5.0`, versionCode `324`, label `B105-SKEYS-COMPACT`, package `org.ironharbor.mobile`, release certificate SHA-256 `7440ad6a732f410f570b55b8d7e0138b0a9ab318ce5553afc02e8e0527ce1711`.
+- Downloaded the published APK and manifest to `candidate-verification/verified-49444048426`. APK SHA-256 `1cc7e9d5ddf2a4336c00f968d00768cd5dc551967400fa13e5bc8638f4333960` matches the manifest and GitHub asset digest. `apksigner`, `aapt` and `zipalign -c -P 16 -v 4` all passed.
+- Installed over the prior version on Xiaomi `2412DPC0AG` using ADB. PackageManager reports versionCode `324`; `org.vera20k.LauncherRetail` is resumed with PID `9756`, and the captured AndroidRuntime error filter showed no fatal exception.
+- No official release was changed. Owner device testing remains: enable **Enable IronHarbor Skey Rails** under in-game Options → Game Controls → IronHarbor Settings, then test movement, collapse/restore, scrolling, zoom and shortcut dispatch.
+- Watch Guard recorded the terminal workflow event; its supervisor does not wake this session automatically while the Codex continuation adapter remains gated. The event was acknowledged after the user resumed the thread.
