@@ -3,6 +3,8 @@ package org.vera20k
 import android.app.AlertDialog
 import android.content.Context
 import android.content.Intent
+import android.content.res.ColorStateList
+import android.graphics.drawable.GradientDrawable
 import android.content.SharedPreferences
 import android.net.Uri
 import android.os.Build
@@ -40,35 +42,50 @@ object IronHarborSettingsDialog {
 
         val root = LinearLayout(activity).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(16), dp(12), dp(16), dp(12))
-            setBackgroundColor(0xFF101113.toInt())
+            setPadding(dp(18), dp(14), dp(18), dp(18))
+            setBackgroundColor(0xFF0B1118.toInt())
         }
 
         fun heading(title: String) {
             root.addView(TextView(activity).apply {
-                text = title
-                textSize = 14f
+                text = title.substringAfter(". ").uppercase()
+                textSize = 13f
                 setTypeface(typeface, android.graphics.Typeface.BOLD)
-                setTextColor(0xFFF0C0C2.toInt())
-                setPadding(0, dp(14), 0, dp(4))
+                letterSpacing = 0.06f
+                setTextColor(0xFF8FE0D0.toInt())
+                setPadding(dp(12), dp(12), dp(12), dp(12))
+                background = GradientDrawable().apply {
+                    setColor(0xFF15212A.toInt())
+                    cornerRadius = dp(12).toFloat()
+                }
+            }, LinearLayout.LayoutParams(-1, -2).apply {
+                topMargin = dp(14)
+                bottomMargin = dp(7)
             })
         }
 
         fun body(textValue: String, color: Int = 0xFFC4C7CB.toInt()) {
             root.addView(TextView(activity).apply {
                 text = textValue
-                textSize = 12f
+                textSize = 13f
                 setTextColor(color)
-                setPadding(0, dp(2), 0, dp(4))
+                setLineSpacing(dp(2).toFloat(), 1f)
+                setPadding(dp(2), dp(3), dp(2), dp(7))
             })
         }
 
         fun actionButton(label: String, onClick: () -> Unit): Button = Button(activity).apply {
             text = label
-            textSize = 12f
+            textSize = 13f
             isAllCaps = false
-            setTextColor(0xFFFFFFFF.toInt())
-            setBackgroundColor(0xFF321A1D.toInt())
+            setTextColor(0xFFEAF3F7.toInt())
+            minHeight = dp(48)
+            background = GradientDrawable().apply {
+                setColor(0xFF1C2A34.toInt())
+                cornerRadius = dp(12).toFloat()
+                setStroke(dp(1), 0xFF304553.toInt())
+            }
+            setPadding(dp(14), dp(4), dp(14), dp(4))
             setOnClickListener { onClick() }
         }
 
@@ -82,6 +99,7 @@ object IronHarborSettingsDialog {
         val hudEnabledBox = CheckBox(activity).apply {
             text = "Enable IronHarbor floating HUD"
             setTextColor(0xFFF1F2F3.toInt())
+            buttonTintList = ColorStateList.valueOf(0xFF77D8C8.toInt())
             isChecked = hudPrefs.getBoolean(TouchHudSettings.HUD_ENABLED, true)
             setOnCheckedChangeListener { _, checked ->
                 hudPrefs.edit().putBoolean(TouchHudSettings.HUD_ENABLED, checked).apply()
@@ -97,7 +115,7 @@ object IronHarborSettingsDialog {
         root.addView(actionButton("Edit Floating HUD Layout Live") {
             dialogRef?.dismiss()
             activity.openTouchHudEditor()
-        }, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(4) })
+        }, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(6) })
         root.addView(actionButton("Reset HUD Positions to Defaults") {
             hudPrefs.edit()
                 .remove(TouchHudSettings.HUD_POSITIONS)
@@ -106,7 +124,7 @@ object IronHarborSettingsDialog {
                 .apply()
             activity.reloadTouchHud()
             Toast.makeText(activity, "Floating HUD reset to defaults.", Toast.LENGTH_SHORT).show()
-        }, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(4) })
+        }, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(6) })
 
         // 3. Keyboard and Key Bindings
         heading("3. Keyboard and Key Bindings")
@@ -164,6 +182,7 @@ object IronHarborSettingsDialog {
         val kbVisibleBox = CheckBox(activity).apply {
             text = "Show manual KB button on floating HUD"
             setTextColor(0xFFF1F2F3.toInt())
+            buttonTintList = ColorStateList.valueOf(0xFF77D8C8.toInt())
             isChecked = hudPrefs.getBoolean("hud_kb_visible", true)
             setOnCheckedChangeListener { _, checked ->
                 hudPrefs.edit().putBoolean("hud_kb_visible", checked).apply()
@@ -262,6 +281,7 @@ object IronHarborSettingsDialog {
         val immersiveBox = CheckBox(activity).apply {
             text = "Immersive fullscreen gameplay"
             setTextColor(0xFFF1F2F3.toInt())
+            buttonTintList = ColorStateList.valueOf(0xFF77D8C8.toInt())
             isChecked = displayPrefs.getBoolean(ImmersiveFullscreenSettings.ENABLED, ImmersiveFullscreenSettings.DEFAULT_ENABLED)
             setOnCheckedChangeListener { _, checked ->
                 displayPrefs.edit().putBoolean(ImmersiveFullscreenSettings.ENABLED, checked).apply()
@@ -360,6 +380,7 @@ object IronHarborSettingsDialog {
         val perfBox = CheckBox(activity).apply {
             text = "Record detailed performance CSV"
             setTextColor(0xFFF1F2F3.toInt())
+            buttonTintList = ColorStateList.valueOf(0xFF77D8C8.toInt())
             isChecked = PerformanceCsvSettings.isEnabled(activity)
             setOnCheckedChangeListener { _, checked ->
                 PerformanceCsvSettings.setEnabled(activity, sharedRoot, checked)
@@ -425,6 +446,18 @@ object IronHarborSettingsDialog {
             .setView(scroll)
             .setPositiveButton("Close", null)
             .show()
+        dialogRef?.window?.apply {
+            setBackgroundDrawable(GradientDrawable().apply {
+                setColor(0xFF0B1118.toInt())
+                cornerRadius = dp(20).toFloat()
+                setStroke(dp(1), 0xFF263642.toInt())
+            })
+            setLayout(
+                (activity.resources.displayMetrics.widthPixels * 0.92f).toInt(),
+                (activity.resources.displayMetrics.heightPixels * 0.88f).toInt(),
+            )
+        }
+        dialogRef?.getButton(AlertDialog.BUTTON_POSITIVE)?.setTextColor(0xFF8FE0D0.toInt())
     }
 
     internal fun createRailEnabledCheckBox(
@@ -434,6 +467,7 @@ object IronHarborSettingsDialog {
     ): CheckBox = CheckBox(context).apply {
         text = "Enable IronHarbor Skey Rails"
         setTextColor(0xFFF1F2F3.toInt())
+        buttonTintList = ColorStateList.valueOf(0xFF77D8C8.toInt())
         minimumHeight = (48 * context.resources.displayMetrics.density + 0.5f).toInt()
         contentDescription = text
         isChecked = preferences.getBoolean(TouchHudSettings.RAIL_ENABLED, TouchHudSettings.DEFAULT_RAIL_ENABLED)

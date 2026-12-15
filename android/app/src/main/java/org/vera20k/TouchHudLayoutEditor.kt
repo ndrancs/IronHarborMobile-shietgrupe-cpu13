@@ -5,6 +5,7 @@ import org.vera20k.app.R
 import android.app.Activity
 import android.app.AlertDialog
 import android.app.Dialog
+import android.content.res.ColorStateList
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
@@ -208,9 +209,28 @@ internal class TouchHudLayoutEditor(private val activity: Activity) {
         val prefs = activity.getSharedPreferences(TouchHudSettings.PREFS, 0)
         val selected = TouchHudSettings.railVisibleIds(prefs).toMutableSet()
         val order = TouchHudSettings.parseRailOrder(prefs.getString(TouchHudSettings.RAIL_ORDER, null)).toMutableList()
-        val root = ScrollView(activity)
-        val content = LinearLayout(activity).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(12), dp(8), dp(12), dp(8)) }
+        val root = ScrollView(activity).apply {
+            setBackgroundColor(0xFF0B1118.toInt())
+            clipToPadding = false
+        }
+        val content = LinearLayout(activity).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(16), dp(14), dp(16), dp(18))
+        }
         root.addView(content)
+        content.addView(label("SKEYS RAIL", 18).apply {
+            setTextColor(0xFFEAF3F7.toInt())
+            setTypeface(typeface, android.graphics.Typeface.BOLD)
+            setPadding(0, dp(2), 0, dp(4))
+        })
+        content.addView(label("Size, keys and appearance", 13).apply {
+            setTextColor(0xFF9FADB8.toInt())
+            setPadding(0, 0, 0, dp(10))
+        })
+        content.addView(label("Drag the slider to shrink the drawer and its base key tiles. Shortcut Key Zoom stays independent.", 12).apply {
+            setTextColor(0xFFAAB8C2.toInt())
+            setPadding(0, 0, 0, dp(10))
+        })
         val scroll = ScrollView(activity)
         val rows = LinearLayout(activity).apply { orientation = LinearLayout.VERTICAL }
         scroll.addView(rows)
@@ -223,14 +243,16 @@ internal class TouchHudLayoutEditor(private val activity: Activity) {
                 val row = LinearLayout(activity).apply { gravity = Gravity.CENTER_VERTICAL }
                 val check = CheckBox(activity).apply {
                     text = token
+                    setTextColor(0xFFE4EDF2.toInt())
+                    buttonTintList = ColorStateList.valueOf(0xFF77D8C8.toInt())
                     isChecked = id in selected
                     setOnCheckedChangeListener { _, checked -> if (checked) selected.add(id) else selected.remove(id) }
                 }
                 row.addView(check, LinearLayout.LayoutParams(0, dp(44), 1f))
-                row.addView(controlButton("↑") {
+                row.addView(controlButton("â†‘") {
                     if (index > 0) { order.add(index - 1, order.removeAt(index)); renderRows() }
                 }, LinearLayout.LayoutParams(dp(48), dp(42)))
-                row.addView(controlButton("↓") {
+                row.addView(controlButton("â†“") {
                     if (index < order.lastIndex) { order.add(index + 1, order.removeAt(index)); renderRows() }
                 }, LinearLayout.LayoutParams(dp(48), dp(42)))
                 rows.addView(row)
@@ -238,6 +260,8 @@ internal class TouchHudLayoutEditor(private val activity: Activity) {
         }
         renderRows()
 
+        val scaleController = createRailScaleController(prefs) { (activity as? VeraActivity)?.reloadTouchHud() }
+        content.addView(scaleController)
         val colors = linkedMapOf(
             "Panel" to (TouchHudSettings.RAIL_PANEL to 0xFF10191D.toInt()),
             "Header" to (TouchHudSettings.RAIL_HEADER to 0xFF26383A.toInt()),
@@ -287,7 +311,7 @@ internal class TouchHudLayoutEditor(private val activity: Activity) {
             override fun onStopTrackingTouch(seekBar: SeekBar?) = Unit
         })
 
-        AlertDialog.Builder(activity)
+        val dialog = AlertDialog.Builder(activity)
             .setTitle("SKEYS shortcut rail")
             .setView(root)
             .setNegativeButton("Cancel", null)
@@ -305,6 +329,51 @@ internal class TouchHudLayoutEditor(private val activity: Activity) {
                 (activity as? VeraActivity)?.reloadTouchHud()
             }
             .show()
+        dialog.window?.setBackgroundDrawable(GradientDrawable().apply {
+            setColor(0xFF0B1118.toInt())
+            cornerRadius = dp(18).toFloat()
+            setStroke(dp(1), 0xFF263642.toInt())
+        })
+        dialog.getButton(AlertDialog.BUTTON_POSITIVE)?.setTextColor(0xFF8FE0D0.toInt())
+        dialog.getButton(AlertDialog.BUTTON_NEGATIVE)?.setTextColor(0xFFAAB8C2.toInt())
+    }
+
+    internal fun createRailScaleController(
+        preferences: android.content.SharedPreferences,
+        onScaleApplied: (Int) -> Unit,
+    ): LinearLayout {
+        val scale = SeekBar(activity).apply {
+            max = TouchHudSettings.MAX_RAIL_SCALE - TouchHudSettings.MIN_RAIL_SCALE
+            progress = TouchHudSettings.clampRailScale(
+                preferences.getInt(TouchHudSettings.RAIL_SCALE, TouchHudSettings.MAX_RAIL_SCALE),
+            ) - TouchHudSettings.MIN_RAIL_SCALE
+            contentDescription = "SKEYS rail size"
+            tag = "ironharbor_rail_scale_seekbar"
+        }
+        val scaleLabel = label("Rail size  /  ${scale.progress + TouchHudSettings.MIN_RAIL_SCALE}%", 13)
+        val controller = LinearLayout(activity).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(12), dp(8), dp(12), dp(10))
+            background = GradientDrawable().apply {
+                setColor(0xFF121D25.toInt())
+                cornerRadius = dp(12).toFloat()
+                setStroke(dp(1), 0xFF263C49.toInt())
+            }
+            addView(scaleLabel)
+            addView(scale, LinearLayout.LayoutParams(-1, dp(44)))
+        }
+        scale.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+            override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
+                if (fromUser) scaleLabel.text = "Rail size  /  ${progress + TouchHudSettings.MIN_RAIL_SCALE}%"
+            }
+            override fun onStartTrackingTouch(seekBar: SeekBar?) = Unit
+            override fun onStopTrackingTouch(seekBar: SeekBar?) {
+                val value = TouchHudSettings.clampRailScale(scale.progress + TouchHudSettings.MIN_RAIL_SCALE)
+                preferences.edit().putInt(TouchHudSettings.RAIL_SCALE, value).apply()
+                onScaleApplied(value)
+            }
+        })
+        return controller
     }
 
     private fun showRestoreDialog(visible: MutableSet<String>, preview: TouchHudLayoutPreview) {

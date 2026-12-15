@@ -276,6 +276,7 @@ class TouchHudSettingsTest {
             ),
             railOpacity = 67,
             railZoom = 175,
+            railScale = 82,
             railWidthDp = 132,
             railHeightDp = 420,
         )
@@ -304,6 +305,7 @@ class TouchHudSettingsTest {
         assertEquals(0xFF6789AB.toInt(), decoded?.railColors?.get(TouchHudSettings.RAIL_BORDER))
         assertEquals(67, decoded?.railOpacity)
         assertEquals(175, decoded?.railZoom)
+        assertEquals(82, decoded?.railScale)
         assertEquals(132, decoded?.railWidthDp)
         assertEquals(420, decoded?.railHeightDp)
         assertEquals(0.9f, decoded?.positions?.get(TouchHudSettings.HUD_TOGGLE)?.second ?: Float.NaN, 0.0001f)
@@ -318,6 +320,9 @@ class TouchHudSettingsTest {
         val legacySizedRail = TouchHudSettings.decodeLayoutBackup(b6)
         assertEquals(TouchHudSettings.DEFAULT_RAIL_WIDTH_DP, legacySizedRail?.railWidthDp)
         assertEquals(0, legacySizedRail?.railHeightDp)
+        val v7WithoutNewScale = encoded.lineSequence().filterNot { it.startsWith("railScale=") }.joinToString("\n")
+        assertEquals(100, TouchHudSettings.decodeLayoutBackup(v7WithoutNewScale)?.railScale)
+        assertEquals(null, TouchHudSettings.decodeLayoutBackup(encoded.replace("railScale=82", "railScale=69")))
         val b5 = b6.replace("version=6", "version=5").lineSequence()
             .filterNot { it.startsWith("rail") }.joinToString("\n")
         val legacyRail = TouchHudSettings.decodeLayoutBackup(b5)

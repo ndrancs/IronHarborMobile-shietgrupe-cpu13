@@ -186,7 +186,10 @@ internal class TouchHudOverlay(
             textSize = 9f
             typeface = Typeface.DEFAULT_BOLD
             setTextColor(preferences.getInt(TouchHudSettings.RAIL_TEXT_COLOR, 0xFFEDF2EC.toInt()))
-            setBackgroundColor(preferences.getInt(TouchHudSettings.RAIL_HEADER, 0xFF26383A.toInt()))
+            background = GradientDrawable().apply {
+                setColor(preferences.getInt(TouchHudSettings.RAIL_HEADER, 0xFF26383A.toInt()))
+                cornerRadius = ShortcutRailLayout.scaledDpPx(7, density, railScale).toFloat()
+            }
             contentDescription = "Hold and drag to move SKEY Rails"
         }
         val scroller = ScrollView(activity).apply {
@@ -195,6 +198,9 @@ internal class TouchHudOverlay(
             isVerticalScrollBarEnabled = true
         }
         val list = LinearLayout(activity).apply { orientation = LinearLayout.VERTICAL }
+        val railScale = TouchHudSettings.clampRailScale(
+            preferences.getInt(TouchHudSettings.RAIL_SCALE, 100),
+        )
         val visible = TouchHudSettings.railVisibleIds(preferences)
         TouchHudSettings.parseRailOrder(preferences.getString(TouchHudSettings.RAIL_ORDER, null))
             .filter { it in visible }
@@ -222,6 +228,7 @@ internal class TouchHudOverlay(
                     background = GradientDrawable().apply {
                         setColor(preferences.getInt(TouchHudSettings.RAIL_TILE, 0xFF293B38.toInt()))
                         setStroke((density).toInt().coerceAtLeast(1), preferences.getInt(TouchHudSettings.RAIL_BORDER, 0xFF7C9C7C.toInt()))
+                    cornerRadius = ShortcutRailLayout.scaledDpPx(6, density, railScale).toFloat()
                     }
                     isEnabled = actionEnabled
                     isClickable = actionEnabled
@@ -241,10 +248,15 @@ internal class TouchHudOverlay(
                         }
                     }
                 }
-                list.addView(tile, LinearLayout.LayoutParams(-1, ShortcutRailLayout.tileHeightPx(density, zoom)).apply {
-                    setMargins((5 * density).toInt(), (2 * density).toInt(), (5 * density).toInt(), (2 * density).toInt())
+                list.addView(tile, LinearLayout.LayoutParams(-1, ShortcutRailLayout.tileHeightPx(density, zoom, railScale)).apply {
+                    setMargins(
+                        ShortcutRailLayout.scaledDpPx(5, density, railScale),
+                        ShortcutRailLayout.scaledDpPx(2, density, railScale),
+                        ShortcutRailLayout.scaledDpPx(5, density, railScale),
+                        ShortcutRailLayout.scaledDpPx(2, density, railScale),
+                    )
                 })
-                ShortcutRailLayout.applyTileZoom(tile, zoom)
+                ShortcutRailLayout.applyTileZoom(tile, zoom, railScale)
             }
         scroller.addView(list)
         val panel = ShortcutRailLayout.createPanel(
@@ -254,14 +266,18 @@ internal class TouchHudOverlay(
             density,
             preferences.getInt(TouchHudSettings.RAIL_PANEL, 0xFF10191D.toInt()),
             preferences.getInt(TouchHudSettings.RAIL_BORDER, 0xFF7C9C7C.toInt()),
+            railScale,
         )
-        host.addView(panel, FrameLayout.LayoutParams((ShortcutRailLayout.WIDTH_DP * density).toInt(), -1, Gravity.START))
+        host.addView(panel, FrameLayout.LayoutParams(ShortcutRailLayout.railWidthPx(density, railScale), -1, Gravity.START))
         val toggle = TextView(activity).apply {
             text = "\u2039"
             gravity = Gravity.CENTER
             textSize = 20f
             setTextColor(preferences.getInt(TouchHudSettings.RAIL_KEY_COLOR, 0xFFDFBD76.toInt()))
-            setBackgroundColor(preferences.getInt(TouchHudSettings.RAIL_PANEL, 0xFF10191D.toInt()))
+            background = GradientDrawable().apply {
+                setColor(preferences.getInt(TouchHudSettings.RAIL_PANEL, 0xFF10191D.toInt()))
+                cornerRadius = ShortcutRailLayout.scaledDpPx(9, density, railScale).toFloat()
+            }
             isClickable = true
         }
         ShortcutRailLayout.bindCollapseToggle(toggle, {
@@ -270,8 +286,9 @@ internal class TouchHudOverlay(
             preferences.edit().putBoolean(TouchHudSettings.RAIL_COLLAPSED, collapsed).apply()
             updateShortcutRail()
         }
-        host.addView(toggle, FrameLayout.LayoutParams((18 * density).toInt(), (18 * density).toInt(), Gravity.END or Gravity.TOP).apply {
-            topMargin = (2 * density).toInt()
+        val toggleSize = ShortcutRailLayout.scaledDpPx(18, density, railScale)
+        host.addView(toggle, FrameLayout.LayoutParams(toggleSize, toggleSize, Gravity.END or Gravity.TOP).apply {
+            topMargin = ShortcutRailLayout.scaledDpPx(2, density, railScale)
         })
         railHost = host
         railPanel = panel
@@ -315,15 +332,18 @@ internal class TouchHudOverlay(
         val safeTop = safe.top
         val safeBottom = safe.bottom
         val safeRight = safe.right
+        val railScale = TouchHudSettings.clampRailScale(
+            preferences.getInt(TouchHudSettings.RAIL_SCALE, 100),
+        )
         val availableHeight = (overlay.height - safeTop - safeBottom).coerceAtLeast(1)
-        val width = (ShortcutRailLayout.WIDTH_DP * density).toInt()
-        val height = ShortcutRailLayout.railHeightPx(density, availableHeight)
+        val width = ShortcutRailLayout.railWidthPx(density, railScale)
+        val height = ShortcutRailLayout.railHeightPx(density, availableHeight, railScale)
         val params = (host.layoutParams as? FrameLayout.LayoutParams
             ?: FrameLayout.LayoutParams(width, height, Gravity.TOP or Gravity.START)).apply {
             this.width = width
             this.height = height
             gravity = Gravity.TOP or Gravity.START
-            val hostWidth = if (collapsed) (18 * density).toInt() else width
+            val hostWidth = if (collapsed) ShortcutRailLayout.scaledDpPx(18, density, railScale) else width
             this.width = hostWidth
             val rangeX = (overlay.width - safeLeft - safeRight - hostWidth).coerceAtLeast(0)
             val rangeY = (availableHeight - height).coerceAtLeast(0)

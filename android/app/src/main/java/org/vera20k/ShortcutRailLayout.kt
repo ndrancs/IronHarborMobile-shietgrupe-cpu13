@@ -10,6 +10,7 @@ import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
+import kotlin.math.roundToInt
 
 /** Shared native SKEYS view sizing and grip event wiring. */
 internal object ShortcutRailLayout {
@@ -20,11 +21,16 @@ internal object ShortcutRailLayout {
     const val VISIBLE_TILES = 10
     const val DEFAULT_HEIGHT_DP = GRIP_HEIGHT_DP + VISIBLE_TILES * (TILE_HEIGHT_DP + 2 * TILE_VERTICAL_MARGIN_DP)
 
-    fun tileHeightPx(density: Float, zoom: Int): Int =
-        TouchHudSettings.railTileHeight((TILE_HEIGHT_DP * density).toInt(), zoom)
+    fun scaledDpPx(baseDp: Int, density: Float, scale: Int): Int =
+        (baseDp * density * TouchHudSettings.clampRailScale(scale) / 100f).roundToInt().coerceAtLeast(1)
 
-    fun railHeightPx(density: Float, availableHeightPx: Int): Int =
-        minOf((DEFAULT_HEIGHT_DP * density).toInt(), availableHeightPx.coerceAtLeast(1))
+    fun tileHeightPx(density: Float, zoom: Int, scale: Int = 100): Int =
+        TouchHudSettings.railTileHeight(scaledDpPx(TILE_HEIGHT_DP, density, scale), zoom)
+
+    fun railWidthPx(density: Float, scale: Int = 100): Int = scaledDpPx(WIDTH_DP, density, scale)
+
+    fun railHeightPx(density: Float, availableHeightPx: Int, scale: Int = 100): Int =
+        minOf(scaledDpPx(DEFAULT_HEIGHT_DP, density, scale), availableHeightPx.coerceAtLeast(1))
 
     fun createPanel(
         context: Context,
@@ -33,14 +39,16 @@ internal object ShortcutRailLayout {
         density: Float,
         backgroundColor: Int,
         borderColor: Int,
+        scale: Int = 100,
     ): LinearLayout = LinearLayout(context).apply {
         orientation = LinearLayout.VERTICAL
         isClickable = true
         background = GradientDrawable().apply {
             setColor(backgroundColor)
             setStroke(density.toInt().coerceAtLeast(1), borderColor)
+            cornerRadius = 10 * density
         }
-        addView(grip, LinearLayout.LayoutParams(-1, (GRIP_HEIGHT_DP * density).toInt()))
+        addView(grip, LinearLayout.LayoutParams(-1, scaledDpPx(GRIP_HEIGHT_DP, density, scale)))
         addView(scroller, LinearLayout.LayoutParams(-1, 0, 1f))
     }
 
@@ -92,13 +100,14 @@ internal object ShortcutRailLayout {
         toggle.setOnClickListener { onChanged(!isCollapsed()) }
     }
 
-    fun applyTileZoom(tile: TextView, zoom: Int) {
+    fun applyTileZoom(tile: TextView, zoom: Int, scale: Int = 100) {
         val factor = TouchHudSettings.clampRailZoom(zoom) / 100f
-        tile.textSize = 10f * factor
+        val footprint = TouchHudSettings.clampRailScale(scale) / 100f
+        tile.textSize = 10f * factor * footprint
         val density = tile.resources.displayMetrics.density
         val params = tile.layoutParams as? LinearLayout.LayoutParams
-            ?: LinearLayout.LayoutParams(-1, tileHeightPx(density, zoom))
-        params.height = tileHeightPx(density, zoom)
+            ?: LinearLayout.LayoutParams(-1, tileHeightPx(density, zoom, scale))
+        params.height = tileHeightPx(density, zoom, scale)
         tile.layoutParams = params
     }
 }

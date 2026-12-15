@@ -815,3 +815,12 @@ Updated: 2026-12-15
 - Installed over the prior version on Xiaomi `2412DPC0AG` using ADB. PackageManager reports versionCode `324`; `org.vera20k.LauncherRetail` is resumed with PID `9756`, and the captured AndroidRuntime error filter showed no fatal exception.
 - No official release was changed. Owner device testing remains: enable **Enable IronHarbor Skey Rails** under in-game Options → Game Controls → IronHarbor Settings, then test movement, collapse/restore, scrolling, zoom and shortcut dispatch.
 - Watch Guard recorded the terminal workflow event; its supervisor does not wake this session automatically while the Codex continuation adapter remains gated. The event was acknowledged after the user resumed the thread.
+
+## Rail size control and native settings refresh - 2026-12-15
+
+- Checked the connected Xiaomi's current Android log buffer and shared diagnostics directory. The current log buffer contains no IronHarbor crash entries; `Documents/RA2Harbor/Logs` still has its latest files dated 2026-12-09, so there are no newer game logs to diagnose. The app is not currently producing a fresh game session log.
+- Added a native **Rail size** controller in IronHarbor Settings → Floating HUD → Shortcut Visibility, Order and Appearance. It scales the drawer width, height, grip and base tile dimensions from 70% to 100%; tile zoom remains a separate setting and does not alter the selected drawer footprint.
+- Updated native IronHarbor Settings and the SKEYS settings surface with a dark card palette, rounded controls, clearer section hierarchy and teal focus colors. Shortcut dispatch, dragging, collapse, scroll, HUD independence and preference keys are unchanged.
+- Kept layout backup format v7. The new optional `railScale` field defaults to 100 when importing an older v7 file; invalid scale values are rejected.
+- Added Robolectric tests for touching the real Android size slider and saving its preference, measured drawer resizing at minimum scale, zoom preserving the selected footprint, and v7 compatibility.
+- Source version is 0.5.0, versionCode 325, label `B105-SKEYS-SCALE-MODERN`. Focused Android JVM validation and the signed testing candidate are pending; no APK has been published for these changes yet.

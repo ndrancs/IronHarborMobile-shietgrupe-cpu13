@@ -50,6 +50,7 @@ internal object TouchHudSettings {
     const val RAIL_BORDER = "shortcut_rail_border"
     const val RAIL_OPACITY = "shortcut_rail_opacity"
     const val RAIL_ZOOM = "shortcut_rail_zoom"
+    const val RAIL_SCALE = "shortcut_rail_scale"
 
     fun parseControlMode(value: String?): String = when (value?.trim()?.lowercase()) {
         MODE_TOUCH -> MODE_TOUCH
@@ -189,6 +190,7 @@ internal object TouchHudSettings {
     fun encodeRailOrder(ids: List<String>): String = parseRailOrder(ids.joinToString(",")).joinToString(",")
     fun clampRailOpacity(value: Int): Int = value.coerceIn(25, 100)
     fun clampRailZoom(value: Int): Int = value.coerceIn(75, 250)
+    fun clampRailScale(value: Int): Int = value.coerceIn(MIN_RAIL_SCALE, MAX_RAIL_SCALE)
     fun toggleRailCollapsed(collapsed: Boolean): Boolean = !collapsed
     fun shouldShowRail(
         enabled: Boolean,
@@ -232,6 +234,8 @@ internal object TouchHudSettings {
     // Keep serialized v7 defaults unchanged; the live rail uses its fixed compact width.
     const val DEFAULT_RAIL_WIDTH_DP = 96
     const val LIVE_RAIL_WIDTH_DP = 78
+    const val MIN_RAIL_SCALE = 70
+    const val MAX_RAIL_SCALE = 100
     const val MIN_RAIL_WIDTH_DP = 88
     const val MAX_RAIL_WIDTH_DP = 160
     const val MIN_RAIL_HEIGHT_DP = 180
@@ -511,6 +515,7 @@ internal object TouchHudSettings {
         railColors: Map<String, Int> = emptyMap(),
         railOpacity: Int = 95,
         railZoom: Int = 100,
+        railScale: Int = 100,
         railWidthDp: Int = DEFAULT_RAIL_WIDTH_DP,
         railHeightDp: Int = 0,
     ): String = listOf(
@@ -538,6 +543,7 @@ internal object TouchHudSettings {
         "railBorder=${railColors[RAIL_BORDER] ?: 0xFF7C9C7C.toInt()}",
         "railOpacity=${clampRailOpacity(railOpacity)}",
         "railZoom=${clampRailZoom(railZoom)}",
+        "railScale=${clampRailScale(railScale)}",
         "railWidthDp=${clampRailWidthDp(railWidthDp, MAX_RAIL_WIDTH_DP)}",
         "railHeightDp=${railHeightDp.coerceIn(0, MAX_RAIL_HEIGHT_DP)}",
         "scale=${clampScale(scale)}",
@@ -567,6 +573,7 @@ internal object TouchHudSettings {
         val railColors: Map<String, Int>,
         val railOpacity: Int,
         val railZoom: Int,
+        val railScale: Int,
         val railWidthDp: Int,
         val railHeightDp: Int,
     )
@@ -600,7 +607,9 @@ internal object TouchHudSettings {
         val railCollapsed = backupBoolean("railCollapsed", false) ?: return null
         val railOpacity = fields["railOpacity"]?.toIntOrNull() ?: 95
         val railZoom = fields["railZoom"]?.toIntOrNull() ?: 100
+        val railScale = fields["railScale"]?.toIntOrNull() ?: 100
         if (railOpacity !in 25..100 || railZoom !in 75..250) return null
+        if (railScale !in MIN_RAIL_SCALE..MAX_RAIL_SCALE) return null
         val railWidthDp = if (version >= 7) fields["railWidthDp"]?.toIntOrNull() ?: return null else DEFAULT_RAIL_WIDTH_DP
         val railHeightDp = if (version >= 7) fields["railHeightDp"]?.toIntOrNull() ?: return null else 0
         if (railWidthDp !in MIN_RAIL_WIDTH_DP..MAX_RAIL_WIDTH_DP || railHeightDp !in 0..MAX_RAIL_HEIGHT_DP) return null
@@ -633,6 +642,7 @@ internal object TouchHudSettings {
             railColors,
             if (version >= 6) clampRailOpacity(railOpacity) else 95,
             if (version >= 6) clampRailZoom(railZoom) else 100,
+            clampRailScale(railScale),
             railWidthDp,
             railHeightDp,
         )
