@@ -804,3 +804,9 @@ Updated: 2026-12-15
 - Both `vera20k-app-leaf` regression configurations passed (standard and `perf`); the workflow's test-only mode intentionally skipped native preflight, ARM64 compilation and APK packaging.
 - Watch Guard reconciled the run to `completed` and its terminal event was acknowledged. No APK was published.
 - A Xiaomi device is currently visible to ADB. Live device smoke testing remains outstanding because this focused workflow did not package an installable APK; validate drawer visibility, dragging, collapse/restore, scrolling and zoom on device with a later approved testing candidate.
+
+## Compact SKEYS signed testing candidate in progress - 2026-12-15
+
+- Owner requested a new APK for device testing. Advanced candidate metadata from versionCode 323 to 324 and labeled the build `B105-SKEYS-COMPACT`.
+- Updated the B105 candidate notes to remove the obsolete pinch-resize claims and describe the fixed-width rail and tile-only zoom.
+- The prior `testing` prerelease is still versionCode 323 (`B105-SKEYS-INPUT-RESIZE`). A connected Xiaomi device is available. Full signed release-candidate validation and testing-only publication are pending.
