@@ -180,6 +180,9 @@ internal class TouchHudOverlay(
 
     private fun createShortcutRail() {
         val host = FrameLayout(activity).apply { clipChildren = false; elevation = 8 * density }
+        val railScale = TouchHudSettings.clampRailScale(
+            preferences.getInt(TouchHudSettings.RAIL_SCALE, 100),
+        )
         val grip = TextView(activity).apply {
             text = "SKEYS"
             gravity = Gravity.CENTER
@@ -198,9 +201,6 @@ internal class TouchHudOverlay(
             isVerticalScrollBarEnabled = true
         }
         val list = LinearLayout(activity).apply { orientation = LinearLayout.VERTICAL }
-        val railScale = TouchHudSettings.clampRailScale(
-            preferences.getInt(TouchHudSettings.RAIL_SCALE, 100),
-        )
         val visible = TouchHudSettings.railVisibleIds(preferences)
         TouchHudSettings.parseRailOrder(preferences.getString(TouchHudSettings.RAIL_ORDER, null))
             .filter { it in visible }

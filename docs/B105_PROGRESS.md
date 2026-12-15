@@ -824,3 +824,4 @@ Updated: 2026-12-15
 - Kept layout backup format v7. The new optional `railScale` field defaults to 100 when importing an older v7 file; invalid scale values are rejected.
 - Added Robolectric tests for touching the real Android size slider and saving its preference, measured drawer resizing at minimum scale, zoom preserving the selected footprint, and v7 compatibility.
 - Source version is 0.5.0, versionCode 325, label `B105-SKEYS-SCALE-MODERN`. Focused Android JVM validation and the signed testing candidate are pending; no APK has been published for these changes yet.
+- Focused run `49469649009` exposed one Kotlin compile error: `railScale` was read while creating the grip before its local declaration. All grouped Cargo regression jobs passed. Moved the preference read before grip construction; the corrected focused rerun is pending.
