@@ -1,6 +1,6 @@
 # B105 development checkpoint
 
-Updated: 2026-12-13
+Updated: 2026-12-15
 
 ## Release and source baseline
 
@@ -795,4 +795,12 @@ Updated: 2026-12-13
 - Shortcut zoom now updates only each tile's text size and height. The panel width, height and position remain independent of zoom. Existing ordering, visibility, color and opacity preference keys remain unchanged.
 - Kept the v7 backup schema and serialized width defaults/validation intact; the live 78dp width is separate from the legacy backup default.
 - Added Robolectric tests that measure and lay out the actual Android panel, verify ten visible normal-size shortcuts and scrolling, compare footprint before/after zoom, dispatch drag touch events against the real grip listener, and exercise the collapse toggle.
-- `git diff --check`, `python -m tools.group_tests check`, and `python -m tools.android_ci_matrix validate` passed locally (80 unique filters across 35 package/feature/group configurations). Android JVM tests and CI regressions are pending.
+- `git diff --check`, `python -m tools.group_tests check`, and `python -m tools.android_ci_matrix validate` passed locally (80 unique filters across 35 package/feature/group configurations). CI results are recorded in the validation section below.
+
+## Compact fixed-footprint SKEYS rail focused validation passed - 2026-12-15
+
+- Focused GitHub Actions run `49440802916` completed successfully for exact source SHA `83566686951fc0bbb565f9009e50b47b8020ed03`.
+- Android launcher JVM tests passed. The downloaded Gradle report confirms the new actual-view tests passed: `nativeRailUsesCompactFixedDrawerAndShowsTenNormalZoomTiles`, `shortcutZoomChangesOnlyNativeTilesAndLeavesDrawerFootprintFixed`, and `actualGripTouchMovesRailWithinBoundsAndCollapseToggleRespondsToTap`.
+- Both `vera20k-app-leaf` regression configurations passed (standard and `perf`); the workflow's test-only mode intentionally skipped native preflight, ARM64 compilation and APK packaging.
+- Watch Guard reconciled the run to `completed` and its terminal event was acknowledged. No APK was published.
+- A Xiaomi device is currently visible to ADB. Live device smoke testing remains outstanding because this focused workflow did not package an installable APK; validate drawer visibility, dragging, collapse/restore, scrolling and zoom on device with a later approved testing candidate.
