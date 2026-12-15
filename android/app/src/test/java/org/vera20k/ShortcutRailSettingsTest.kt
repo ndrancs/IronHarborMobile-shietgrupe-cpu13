@@ -1,9 +1,20 @@
 package org.vera20k
 
 import android.content.Context
+import android.graphics.Rect
+import android.view.Gravity
+import android.view.MotionEvent
+import android.view.View
+import android.view.View.MeasureSpec
+import android.widget.FrameLayout
+import android.widget.LinearLayout
+import android.widget.ScrollView
+import android.widget.TextView
 import androidx.test.core.app.ApplicationProvider
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -11,6 +22,90 @@ import org.robolectric.RobolectricTestRunner
 
 @RunWith(RobolectricTestRunner::class)
 class ShortcutRailSettingsTest {
+    @Test
+    fun nativeRailUsesCompactFixedDrawerAndShowsTenNormalZoomTiles() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val density = context.resources.displayMetrics.density
+        val fixture = createRail(context, density, zoom = 100)
+
+        assertEquals(78, ShortcutRailLayout.WIDTH_DP)
+        assertEquals((78 * density).toInt(), fixture.panel.measuredWidth)
+        assertEquals((ShortcutRailLayout.DEFAULT_HEIGHT_DP * density).toInt(), fixture.panel.measuredHeight)
+        assertEquals(2, fixture.panel.childCount)
+        assertSame(fixture.grip, fixture.panel.getChildAt(0))
+        assertSame(fixture.scroller, fixture.panel.getChildAt(1))
+        assertEquals((22 * density).toInt(), fixture.grip.measuredHeight)
+        assertTrue(fixture.scroller.canScrollVertically(1))
+
+        val stride = (25 * density).toInt() + (4 * density).toInt()
+        assertEquals(10, fixture.scroller.measuredHeight / stride)
+        fixture.scroller.scrollTo(0, fixture.scroller.getChildAt(0).height)
+        assertTrue("shortcut list must scroll inside the fixed drawer", fixture.scroller.scrollY > 0)
+    }
+
+    @Test
+    fun shortcutZoomChangesOnlyNativeTilesAndLeavesDrawerFootprintFixed() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val density = context.resources.displayMetrics.density
+        val fixture = createRail(context, density, zoom = 100)
+        val width = fixture.panel.measuredWidth
+        val height = fixture.panel.measuredHeight
+        val firstTile = fixture.tiles.first()
+        val normalTileHeight = firstTile.measuredHeight
+        val normalTextSize = firstTile.textSize
+
+        fixture.tiles.forEach { ShortcutRailLayout.applyTileZoom(it, 160) }
+        measureRail(fixture.root, width, height)
+
+        assertEquals(width, fixture.panel.measuredWidth)
+        assertEquals(height, fixture.panel.measuredHeight)
+        assertNotEquals(normalTileHeight, firstTile.measuredHeight)
+        assertTrue(firstTile.textSize > normalTextSize)
+        assertTrue(fixture.scroller.canScrollVertically(1))
+    }
+
+    @Test
+    fun actualGripTouchMovesRailWithinBoundsAndCollapseToggleRespondsToTap() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val density = context.resources.displayMetrics.density
+        val fixture = createRail(context, density, zoom = 100)
+        val hostParams = fixture.host.layoutParams as FrameLayout.LayoutParams
+        hostParams.leftMargin = 5
+        hostParams.topMargin = 7
+        fixture.host.layoutParams = hostParams
+        var dragging = false
+        var finished = 0
+        ShortcutRailLayout.bindDrag(
+            fixture.grip,
+            fixture.host,
+            bounds = { Rect(0, 0, 60, 70) },
+            onDragging = { dragging = it },
+            onDragFinished = { finished++ },
+        )
+
+        dispatch(fixture.grip, MotionEvent.ACTION_DOWN, 10f, 10f)
+        assertTrue(dragging)
+        dispatch(fixture.grip, MotionEvent.ACTION_MOVE, 40f, 45f)
+        val moved = fixture.host.layoutParams as FrameLayout.LayoutParams
+        assertEquals(35, moved.leftMargin)
+        assertEquals(42, moved.topMargin)
+        dispatch(fixture.grip, MotionEvent.ACTION_MOVE, 100f, 120f)
+        val bounded = fixture.host.layoutParams as FrameLayout.LayoutParams
+        assertEquals(60, bounded.leftMargin)
+        assertEquals(70, bounded.topMargin)
+        dispatch(fixture.grip, MotionEvent.ACTION_UP, 100f, 120f)
+        assertFalse(dragging)
+        assertEquals(1, finished)
+
+        val toggle = TextView(context)
+        var collapsed = false
+        ShortcutRailLayout.bindCollapseToggle(toggle, { collapsed }) { collapsed = it }
+        assertTrue(toggle.performClick())
+        assertTrue(collapsed)
+        assertTrue(toggle.performClick())
+        assertFalse(collapsed)
+    }
+
     @Test
     fun visibleRailSwitchDefaultsOffAndEnablesDrawerWithoutFloatingHud() {
         val context = ApplicationProvider.getApplicationContext<Context>()
@@ -39,4 +134,54 @@ class ShortcutRailSettingsTest {
         assertEquals(1, reloads)
         preferences.edit().clear().commit()
     }
+
+    private fun createRail(context: Context, density: Float, zoom: Int): RailFixture {
+        val grip = TextView(context).apply { text = "SKEYS"; isClickable = true }
+        val scroller = ScrollView(context)
+        val list = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
+        val tiles = (1..20).map { index ->
+            TextView(context).apply {
+                text = "C$index"
+                textSize = 10f
+                layoutParams = LinearLayout.LayoutParams(-1, ShortcutRailLayout.tileHeightPx(density, zoom)).apply {
+                    setMargins((5 * density).toInt(), (2 * density).toInt(), (5 * density).toInt(), (2 * density).toInt())
+                }
+                ShortcutRailLayout.applyTileZoom(this, zoom)
+                list.addView(this)
+            }
+        }
+        scroller.addView(list)
+        val panel = ShortcutRailLayout.createPanel(context, grip, scroller, density, 0xFF102030.toInt(), 0xFFABCDEF.toInt())
+        val host = FrameLayout(context).apply {
+            addView(panel, FrameLayout.LayoutParams((78 * density).toInt(), -1, Gravity.START))
+        }
+        val root = FrameLayout(context).apply {
+            addView(host, FrameLayout.LayoutParams((78 * density).toInt(), (ShortcutRailLayout.DEFAULT_HEIGHT_DP * density).toInt()))
+        }
+        measureRail(root, (78 * density).toInt(), (ShortcutRailLayout.DEFAULT_HEIGHT_DP * density).toInt())
+        return RailFixture(root, host, panel, grip, scroller, tiles)
+    }
+
+    private fun measureRail(root: View, width: Int, height: Int) {
+        root.measure(MeasureSpec.makeMeasureSpec(width, MeasureSpec.EXACTLY), MeasureSpec.makeMeasureSpec(height, MeasureSpec.EXACTLY))
+        root.layout(0, 0, width, height)
+    }
+
+    private fun dispatch(view: View, action: Int, x: Float, y: Float) {
+        val event = MotionEvent.obtain(1L, 2L, action, x, y, 0)
+        try {
+            assertTrue("grip should consume action $action", view.dispatchTouchEvent(event))
+        } finally {
+            event.recycle()
+        }
+    }
+
+    private data class RailFixture(
+        val root: FrameLayout,
+        val host: FrameLayout,
+        val panel: LinearLayout,
+        val grip: TextView,
+        val scroller: ScrollView,
+        val tiles: List<TextView>,
+    )
 }

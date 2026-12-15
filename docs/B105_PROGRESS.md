@@ -787,3 +787,12 @@ Updated: 2026-12-13
 - APK SHA-256 `19266eebfc9bbd0d8caf0183e8144dd8131d74dfb8379ddd7131cd8081ae155b` matches the manifest and `SHA256SUMS.txt`. `aapt` confirmed package/version, `apksigner` confirmed the official certificate SHA-256 `7440ad6a732f410f570b55b8d7e0138b0a9ab318ce5553afc02e8e0527ce1711`, and `zipalign -c -P 16 -v 4` passed.
 - Installed over the existing app on the connected Xiaomi device. PackageManager reports versionCode `323`; `LauncherRetail` is the resumed activity and the captured post-launch log window contains no fatal exception.
 - Testing APK: [IronHarborMobile.testing.apk](https://github.com/shietgrupe-cpu13/IronHarborMobile/releases/download/testing/IronHarborMobile.testing.apk). Device verification of shortcut behavior, C1 repeated-tap centering, rail dragging and pinch resize remains with the owner.
+
+## Compact fixed-footprint SKEYS rail implementation in progress - 2026-12-15
+
+- Replaced the resizable rail with a fixed 78dp native drawer, a 22dp movement grip, and a 312dp default footprint sized for ten 25dp tiles with their spacing. Shorter available screen areas cap the drawer height; the shortcut list remains vertically scrollable.
+- Removed the pinch handle and all live width/height resizing state. The small edge toggle collapses/restores the drawer. Dragging is wired through the native grip and bounded to the system-bar/cutout safe area.
+- Shortcut zoom now updates only each tile's text size and height. The panel width, height and position remain independent of zoom. Existing ordering, visibility, color and opacity preference keys remain unchanged.
+- Kept the v7 backup schema and serialized width defaults/validation intact; the live 78dp width is separate from the legacy backup default.
+- Added Robolectric tests that measure and lay out the actual Android panel, verify ten visible normal-size shortcuts and scrolling, compare footprint before/after zoom, dispatch drag touch events against the real grip listener, and exercise the collapse toggle.
+- `git diff --check`, `python -m tools.group_tests check`, and `python -m tools.android_ci_matrix validate` passed locally (80 unique filters across 35 package/feature/group configurations). Android JVM tests and CI regressions are pending.

@@ -229,7 +229,9 @@ internal object TouchHudSettings {
     fun clampRailPosition(x: Float, y: Float): Pair<Float, Float> =
         x.coerceIn(0f, 1f) to y.coerceIn(0f, 1f)
 
+    // Keep serialized v7 defaults unchanged; the live rail uses its fixed compact width.
     const val DEFAULT_RAIL_WIDTH_DP = 96
+    const val LIVE_RAIL_WIDTH_DP = 78
     const val MIN_RAIL_WIDTH_DP = 88
     const val MAX_RAIL_WIDTH_DP = 160
     const val MIN_RAIL_HEIGHT_DP = 180
@@ -275,9 +277,8 @@ internal object TouchHudSettings {
         (basePx.toLong() * clampRailZoom(zoom) / 100).coerceAtLeast(1).toInt()
     data class RailBounds(val left: Int, val top: Int, val width: Int, val height: Int)
     fun railBounds(screenWidth: Int, screenHeight: Int, density: Float): RailBounds {
-        val width = ((DEFAULT_RAIL_WIDTH_DP + 22) * density).toInt().coerceAtLeast(1)
-        val height = minOf((screenHeight * 0.60f).toInt(), (480 * density).toInt())
-            .coerceAtMost(screenHeight).coerceAtLeast(1)
+        val width = (LIVE_RAIL_WIDTH_DP * density).toInt().coerceAtLeast(1)
+        val height = screenHeight.coerceAtLeast(1)
         return RailBounds((10 * density).toInt(), (screenHeight - height) / 2, width, height)
     }
     fun railHitIndex(
