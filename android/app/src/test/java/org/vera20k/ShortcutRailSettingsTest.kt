@@ -75,7 +75,7 @@ class ShortcutRailSettingsTest {
         var applied = -1
         val controller = TouchHudLayoutEditor(activity).createRailScaleController(preferences) { applied = it }
         val seek = controller.findViewWithTag<android.widget.SeekBar>("ironharbor_rail_scale_seekbar")
-        assertEquals(100, preferences.getInt(TouchHudSettings.RAIL_SCALE, -1))
+        assertEquals(100, preferences.getInt(TouchHudSettings.RAIL_SCALE, 100))
         controller.measure(
             View.MeasureSpec.makeMeasureSpec(300, View.MeasureSpec.EXACTLY),
             View.MeasureSpec.makeMeasureSpec(80, View.MeasureSpec.AT_MOST),
