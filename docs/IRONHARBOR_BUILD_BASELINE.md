@@ -9,6 +9,7 @@ Both successful runs built the same source revision (`1293fb441727e2522f6a284d88
 | [45861918181](https://github.com/shietgrupe-cpu13/IronHarborMobile/actions/runs/45861918181) | 3m18s | 44s | 26s | 237 hits / 0 misses (100%) | `No cache found` |
 | [45868706157](https://github.com/shietgrupe-cpu13/IronHarborMobile/actions/runs/45868706157) | 21m12s | 17m55s | 1m25s | 2 hits / 235 misses (0.84%) | `No cache found` |
 | [47824748277](https://github.com/shietgrupe-cpu13/IronHarborMobile/actions/runs/47824748277) | 14m27s | 10m06s | 2m02s | 142 hits / 95 misses (59.92%) | `No cache found` |
+| [50762186401](https://github.com/shietgrupe-cpu13/IronHarborMobile/actions/runs/50762186401) | 14m14s | 9m56s | 1m47s | 0 hits / 237 misses (0%) | versioned cache miss; 1s restore |
 
 On these runs, cargo-ndk 4.1.2 was compiled from crates.io during setup (about 26–38 seconds). Run 45861918181 reported 100% sccache hits and finished the native build in 44 seconds. The next run, 46 minutes later, used the same source SHA but reported only 2 Rust hits and took 17m55s to compile. This proves the long builds are native cache misses, but the preserved logs do not identify why the sccache objects were unavailable. The workflow also reported `No cache found` for the Rust target cache in all three runs. Run 45861918181 uploaded a 399 MB Rust cache archive, but the same key missed on the later run. Cache eviction, scope behavior, or a cache-version mismatch remain possible; none is confirmed by these logs.
 
@@ -23,7 +24,7 @@ The three runs span 3m18s to 21m12s for the same source SHA; Cargo varies from 4
 - The workflow now reports the exact Cargo cache hit, cargo-ndk cache/install time, native compile time, Android JVM/APK time, existing Gradle profile and sccache statistics. The manifest records the same per-phase values with the source SHA.
 - The pinned cargo-ndk command now skips installation when version 4.1.2 is already present in Cargo's restored bin cache; its existing locked install remains the fallback.
 
-The cache retention and timing changes need an ARM64 GitHub Actions run before any speedup can be claimed. The garrison regression needs its focused Linux test before full ARM64 validation. Follow-up measurements should compare an unchanged warm debug run and a small Rust edit against these historical results. The next run must record exact rust-cache hit, sccache statistics, Cargo and Gradle phase times, and cache key so the cache-disappearance cause can be narrowed down.
+Run 50762186401 is the first build after the versioned cache change: the new key missed, native compile took 9m56s, and the APK passed CI verification. It is a cold bootstrap measurement, not evidence of a speedup. Run 50768723558 is the unchanged warm-cache measurement. The first focused Linux dispatch (50762227679) reported success but matched zero tests; the workflow was corrected to invoke `tools.cargo_run`, and corrected run 50768628327 is pending. No Rust regression is claimed passed until that corrected run executes the named test.
 
 ## Build configuration verified
 
