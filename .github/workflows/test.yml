@@ -51,7 +51,7 @@ jobs:
           set -euo pipefail
           if [[ -n "$CARGO_TEST_FILTER" ]]; then
             echo "Running focused Rust library test filter: $CARGO_TEST_FILTER"
-            cargo test --workspace --lib --no-fail-fast "$CARGO_TEST_FILTER"
+            python -m tools.cargo_run -- test --workspace --lib --no-fail-fast "$CARGO_TEST_FILTER"
           else
-            cargo test --workspace --lib --no-fail-fast
+            python -m tools.cargo_run -- test --workspace --lib --no-fail-fast
           fi
