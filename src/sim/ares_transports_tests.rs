@@ -4,6 +4,8 @@ use crate::sim::house_state::HouseState;
 use crate::sim::passenger::PassengerRole;
 
 const RULES: &str = "\
+[General]
+ThreatPerOccupant=10
 [InfantryTypes]
 0=INIT
 1=E1
@@ -145,6 +147,35 @@ fn initial_payload_fills_a_transport_once_and_garrisons_infantry_only() {
         let rider = sim.entities().get(id).unwrap();
         assert!(rider.lifecycle.in_limbo());
         assert_eq!(rider.passenger_role().inside_transport_id(), Some(bunker));
+    }
+}
+
+#[test]
+fn initial_bunker_garrison_publishes_once_when_discovered_during_placement() {
+    let _ares = crate::rules::ares_switch::read_ares_way(true);
+    let rules = rules();
+    for visible_during_placement in [true, false] {
+        let mut sim = arena(&rules);
+        let player = sim.interner.get("Americans").unwrap();
+        let enemy = sim.interner.get("YuriCountry").unwrap();
+        if visible_during_placement {
+            sim.session.set_current_house_for_test(Some(player));
+            sim.fog = crate::sim::vision::FogState::new(32, 32);
+            sim.fog.mark_visible_for_owner(player, 10, 10);
+        }
+
+        let bunker = spawn(&mut sim, &rules, "NABNKR", "Americans", 10, 10);
+        let entity = sim.substrate.entities.get(bunker).unwrap();
+        assert_eq!(entity.passenger_role().occupants().count(), 4);
+        assert_eq!(entity.cached_spatial_threat(), Some(40));
+        assert_eq!(
+            sim.houses[&enemy]
+                .spatial_threat_values()
+                .iter()
+                .max(),
+            Some(&40),
+            "visible during placement: {visible_during_placement}"
+        );
     }
 }
 

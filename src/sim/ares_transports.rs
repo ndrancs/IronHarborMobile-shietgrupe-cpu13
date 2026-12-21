@@ -70,7 +70,7 @@ impl Simulation {
     ///   a negative count frees slots and makes nothing);
     /// - each one is CreateObject for the owner (a constructor draw), then
     ///   - an occupiable building appends it to its occupants and refreshes
-    ///     its cell threat (no EVA, raid or garrison art: AddGarrisonOccupant
+    ///     its already-published cell threat (no EVA, raid or garrison art: AddGarrisonOccupant
     ///     does not run);
     ///   - another building puts it in its cargo: an `InfantryAbsorb=` one
     ///     marks it absorbed (Absorbed `+0x439`, the counted-total latch
@@ -82,8 +82,9 @@ impl Simulation {
     ///     `0x00710470`), Transporter is the transport, and AddPassenger
     ///     (vt+0x394, a `Gunner=` transport's gunner included) runs with
     ///     VocClass::VoicesEnabled cleared, so no EnterTransportSound;
-    /// - after each entry an occupied building refreshes its cell threat
-    ///   again (its UpdatePlacement(Redraw) is presentation).
+    /// - after each entry an occupied building refreshes its cell threat when
+    ///   placement has published it; placement publishes the completed garrison
+    ///   once after an early discovery (its UpdatePlacement(Redraw) is presentation).
     pub(crate) fn create_ares_initial_payload(
         &mut self,
         id: u64,
@@ -117,6 +118,16 @@ impl Simulation {
         }
         let building = entity.category() == EntityCategory::Structure;
         let occupiable = building && object.can_be_occupied;
+        // Discovery can open a building while its footprint is still being
+        // placed. Placement publishes the complete garrison in that case;
+        // only a later opening has a threat contribution to replace.
+        let threat_published = building
+            && self
+                .substrate
+                .entities
+                .get(id)
+                .and_then(|entity| entity.cached_spatial_threat())
+                .is_some();
         let mut free_slots = if occupiable {
             (object.max_number_occupants as i32)
                 .wrapping_sub(entity.passenger_role().occupants().count())
@@ -162,7 +173,9 @@ impl Simulation {
                 // Remove (vt+0xD4) finds the new object in limbo already.
                 if occupiable {
                     self.substrate.attach_garrison_occupant(id, payload);
-                    self.refresh_spatial_threat(id, rules, None);
+                    if threat_published {
+                        self.refresh_spatial_threat(id, rules, None);
+                    }
                 } else if building {
                     if infantry_absorb {
                         self.substrate.set_infantry_absorber_entry(payload, true);
@@ -218,7 +231,7 @@ impl Simulation {
                     );
                 }
             }
-            if building
+            if threat_published
                 && self
                     .substrate
                     .entities

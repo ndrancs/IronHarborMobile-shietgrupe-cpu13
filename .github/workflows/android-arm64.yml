@@ -127,11 +127,24 @@ jobs:
           distribution: temurin
           java-version: "17"
 
+      - name: Start Gradle cache restore timer
+        id: gradle-cache-start
+        shell: bash
+        run: echo "epoch=$(date +%s)" >> "$GITHUB_OUTPUT"
+
       - name: Configure Gradle and GitHub-hosted cache
+        id: gradle-cache
         uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
         with:
           cache-provider: basic
           cache-read-only: ${{ github.event_name == 'pull_request' }}
+
+      - name: Measure Gradle cache restore
+        id: gradle-cache-duration
+        shell: bash
+        env:
+          CACHE_START: ${{ steps.gradle-cache-start.outputs.epoch }}
+        run: echo "seconds=$(($(date +%s) - CACHE_START))" >> "$GITHUB_OUTPUT"
 
       - name: Set up Android SDK
         uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd # v4.0.4
@@ -163,14 +176,40 @@ jobs:
           rustc -vV >> build-logs/rust-toolchain.txt
           cargo -V >> build-logs/rust-toolchain.txt
 
+      - name: Start Cargo cache restore timer
+        id: cargo-cache-start
+        shell: bash
+        run: echo "epoch=$(date +%s)" >> "$GITHUB_OUTPUT"
+
       - name: Cache Cargo dependencies and profile artifacts
+        id: cargo-cache
         uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           shared-key: ironharbor-android-arm64
-          key: ${{ (github.event_name == 'push' && startsWith(github.ref, 'refs/tags/ironharbor-v') || inputs.build_type == 'release') && 'shipping-phobos' || 'fast-phobos' }}
+          key: ${{ (github.event_name == 'push' && startsWith(github.ref, 'refs/tags/ironharbor-v') || inputs.build_type == 'release') && 'shipping-phobos' || 'fast-phobos-incremental-v1' }}
           cache-targets: ${{ !((github.event_name == 'push' && startsWith(github.ref, 'refs/tags/ironharbor-v')) || inputs.build_type == 'release') }}
+          cache-workspace-crates: ${{ !((github.event_name == 'push' && startsWith(github.ref, 'refs/tags/ironharbor-v')) || inputs.build_type == 'release') }}
           env-vars: CARGO_TARGET_DIR CARGO_PROFILE_SHIPPING_STRIP
           save-if: ${{ github.event_name != 'pull_request' }}
+
+      - name: Measure Cargo cache restore
+        id: cargo-cache-duration
+        shell: bash
+        env:
+          CACHE_START: ${{ steps.cargo-cache-start.outputs.epoch }}
+        run: echo "seconds=$(($(date +%s) - CACHE_START))" >> "$GITHUB_OUTPUT"
+
+      - name: Report Rust cache restore
+        shell: bash
+        env:
+          CARGO_CACHE_HIT: ${{ steps.cargo-cache.outputs.cache-hit }}
+        run: |
+          {
+            echo "### Rust cache"
+            echo "- Exact Cargo cache hit: ${CARGO_CACHE_HIT:-false}; restore step: ${{ steps.cargo-cache-duration.outputs.seconds }} s"
+            echo "- Debug caches retain incremental workspace crates; release keeps its separate shipping cache."
+            echo "- sccache results are reported separately after compilation."
+          } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Set up sccache for Rust compiler caching
         uses: mozilla-actions/sccache-action@fc920bf0ec8de6ee65d409111f7ec508035751ba # v0.0.11
@@ -178,11 +217,20 @@ jobs:
           version: v0.16.0
 
       - name: Install cargo-ndk
+        id: cargo-ndk
         shell: bash
         run: |
           set -euo pipefail
-          cargo install cargo-ndk --version 4.1.2 --locked 2>&1 | tee build-logs/cargo-ndk-install.log
+          install_started=$SECONDS
+          if cargo ndk --version 2>/dev/null | grep -Fxq 'cargo-ndk 4.1.2'; then
+            echo "cargo-ndk 4.1.2 already restored from Cargo's cached bin directory." | tee build-logs/cargo-ndk-install.log
+            echo "cache_hit=true" >> "$GITHUB_OUTPUT"
+          else
+            cargo install cargo-ndk --version 4.1.2 --locked 2>&1 | tee build-logs/cargo-ndk-install.log
+            echo "cache_hit=false" >> "$GITHUB_OUTPUT"
+          fi
           cargo ndk --version | tee -a build-logs/rust-toolchain.txt
+          echo "seconds=$((SECONDS - install_started))" >> "$GITHUB_OUTPUT"
 
       - name: Record native compiler cache applicability
         shell: bash
@@ -234,12 +282,14 @@ jobs:
           } >> "$GITHUB_ENV"
 
       - name: Build Android ARM64 Rust library
+        id: native-build
         env:
           BUILD_TYPE: ${{ steps.meta.outputs.build_type }}
           RUSTC_WRAPPER: sccache
         shell: bash
         run: |
           set -euo pipefail
+          native_started=$SECONDS
           if [[ "$BUILD_TYPE" == release ]]; then
             cargo ndk -t arm64-v8a --platform 26 -o android/app/src/main/jniLibs build \
               --message-format=json-render-diagnostics --locked --profile shipping \
@@ -251,6 +301,7 @@ jobs:
               -p vera20k-android --no-default-features --features phobos \
               2>&1 | tee build-logs/rust-android-arm64.log
           fi
+          echo "seconds=$((SECONDS - native_started))" >> "$GITHUB_OUTPUT"
 
       - name: Create ephemeral CI debug signing key
         if: steps.meta.outputs.build_type == 'debug'
@@ -272,12 +323,14 @@ jobs:
           } >> "$GITHUB_ENV"
 
       - name: Run Android JVM tests and package APK
+        id: android-package
         env:
           BUILD_TYPE: ${{ steps.meta.outputs.build_type }}
           VERSION_NAME: ${{ steps.meta.outputs.version_name }}
         shell: bash
         run: |
           set -euo pipefail
+          gradle_started=$SECONDS
           cd android
           if [[ "$BUILD_TYPE" == release ]]; then
             ./gradlew :app:testDebugUnitTest :app:assembleRelease \
@@ -295,8 +348,10 @@ jobs:
           fi
           cd ..
           cp android/build/reports/profile/*.html build-logs/ 2>/dev/null || true
+          echo "seconds=$((SECONDS - gradle_started))" >> "$GITHUB_OUTPUT"
 
       - name: Verify APK, package identity, signature, ABI, and 16 KB alignment
+        id: verify-apk
         env:
           BUILD_TYPE: ${{ steps.meta.outputs.build_type }}
           VERSION_NAME: ${{ steps.meta.outputs.version_name }}
@@ -346,6 +401,7 @@ jobs:
           "$zipalign" -c -P 16 4 "$apk" | tee build-logs/zipalign.txt
           "$apksigner" verify --verbose --print-certs "$apk" 2>&1 | tee build-logs/apksigner.txt
           sha256sum "$apk" | tee dist/SHA256SUMS.txt
+          apk_size_bytes="$(stat -c '%s' "$apk")"
           {
             echo "### APK verification"
             echo "- Package: $expected_id"
@@ -354,7 +410,9 @@ jobs:
             echo "- ELF LOAD alignment: at least 16 KB"
             echo "- APK ZIP alignment: 16 KB"
             echo "- APK signature and game-file exclusion: passed"
+            echo "- APK size: $apk_size_bytes bytes"
           } >> "$GITHUB_STEP_SUMMARY"
+          echo "apk_size_bytes=$apk_size_bytes" >> "$GITHUB_OUTPUT"
 
       - name: Generate changelog and build log manifest
         if: always()
@@ -384,7 +442,25 @@ jobs:
             printf 'build_type=%s\nversion_name=%s\nbuild_label=%s\nsource_sha=%s\n' "$BUILD_TYPE" "$VERSION_NAME" "$BUILD_LABEL" "$SOURCE_SHA"
             printf 'runner=ubuntu-latest-standard\n'
             printf 'workflow_run=%s\n' "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+            printf 'rust_cache_hit=%s\n' '${{ steps.cargo-cache.outputs.cache-hit }}'
+            printf 'rust_cache_restore_seconds=%s\n' '${{ steps.cargo-cache-duration.outputs.seconds }}'
+            printf 'gradle_cache_restore_seconds=%s\n' '${{ steps.gradle-cache-duration.outputs.seconds }}'
+            printf 'cargo_ndk_cache_hit=%s\n' '${{ steps.cargo-ndk.outputs.cache_hit }}'
+            printf 'cargo_ndk_install_seconds=%s\n' '${{ steps.cargo-ndk.outputs.seconds }}'
+            printf 'native_build_seconds=%s\n' '${{ steps.native-build.outputs.seconds }}'
+            printf 'android_package_seconds=%s\n' '${{ steps.android-package.outputs.seconds }}'
+            printf 'apk_size_bytes=%s\n' '${{ steps.verify-apk.outputs.apk_size_bytes }}'
           } > build-logs/build-manifest.txt
+          {
+            echo "### Build phase timings"
+            echo "- Cargo target cache exact hit: ${{ steps.cargo-cache.outputs.cache-hit || 'false' }}"
+            echo "- Cargo cache restore: ${{ steps.cargo-cache-duration.outputs.seconds || 'n/a' }} s"
+            echo "- Gradle cache restore: ${{ steps.gradle-cache-duration.outputs.seconds || 'n/a' }} s"
+            echo "- cargo-ndk 4.1.2 cache hit: ${{ steps.cargo-ndk.outputs.cache_hit || 'false' }} (${{ steps.cargo-ndk.outputs.seconds || 'n/a' }} s)"
+            echo "- ARM64 native compile: ${{ steps.native-build.outputs.seconds || 'n/a' }} s"
+            echo "- Android JVM tests and APK packaging: ${{ steps.android-package.outputs.seconds || 'n/a' }} s"
+            echo "- Gradle's detailed profile and sccache statistics are attached to the build artifact."
+          } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Report sccache statistics
         if: always()
@@ -392,8 +468,24 @@ jobs:
         run: |
           if command -v sccache >/dev/null 2>&1; then
             sccache --show-stats 2>&1 | tee build-logs/sccache-stats.txt
+            sccache --show-stats --stats-format=json > build-logs/sccache-stats.json
+            python3 - <<'PY'
+          import json
+          import os
+          from pathlib import Path
+
+          stats = json.loads(Path("build-logs/sccache-stats.json").read_text())["stats"]
+          hits = stats.get("cache_hits", {}).get("counts", {}).get("Rust", 0)
+          misses = stats.get("cache_misses", {}).get("counts", {}).get("Rust", 0)
+          requests = hits + misses
+          rate = 100.0 * hits / requests if requests else 0.0
+          print(f"Rust sccache: {hits} hits, {misses} misses ({rate:.2f}% hit rate)")
+          with Path(os.environ["GITHUB_STEP_SUMMARY"]).open("a", encoding="utf-8") as summary:
+              summary.write(f"- Rust sccache: {hits} hits, {misses} misses ({rate:.2f}% hit rate).\n")
+          PY
           else
             echo "sccache was not installed" | tee build-logs/sccache-stats.txt
+            echo "- Rust sccache: unavailable" >> "$GITHUB_STEP_SUMMARY"
           fi
 
       - name: Upload APK and diagnostics artifact

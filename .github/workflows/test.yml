@@ -12,6 +12,11 @@ on:
       os:
         required: true
         type: string
+      filter:
+        description: Optional Rust test-name filter; empty keeps the full library suite.
+        required: false
+        default: ""
+        type: string
 
 env:
   # rust-lld ships with rustup and links the large test binary much faster
@@ -39,4 +44,14 @@ jobs:
       - name: Library tests
         # Each package's tests run even after another package's fail, so a
         # failed run lists every failure, not only the first package's.
-        run: cargo test --workspace --lib --no-fail-fast
+        env:
+          CARGO_TEST_FILTER: ${{ inputs.filter }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ -n "$CARGO_TEST_FILTER" ]]; then
+            echo "Running focused Rust library test filter: $CARGO_TEST_FILTER"
+            cargo test --workspace --lib --no-fail-fast "$CARGO_TEST_FILTER"
+          else
+            cargo test --workspace --lib --no-fail-fast
+          fi

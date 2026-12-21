@@ -5,9 +5,16 @@ name: Linux
 # `gh workflow run linux.yml --ref <branch>`.
 on:
   workflow_dispatch:
+    inputs:
+      filter:
+        description: Optional Rust test-name filter (empty runs the full Linux library suite)
+        required: false
+        type: string
+        default: ""
 
 jobs:
   test:
     uses: ./.github/workflows/test.yml
     with:
       os: ubuntu-latest
+      filter: ${{ inputs.filter }}
